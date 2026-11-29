@@ -1,0 +1,118 @@
+# miniworld-mcp 2.0 迁移说明
+
+本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程。完整的工具面兼容契约见 `knowledge/compat-map.md`。
+
+## 2.0 工具面
+
+2.0.0 在 `tools/list` 中注册 **120 个工具**：**52 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目）。
+
+另有 **14 个官方名**折叠成适配行。它们保留在兼容映射里，但不会出现在 `tools/list`，调用方需要按 `knowledge/compat-map.md` 换成对应的原生工具。
+
+工具数量不再靠文档手工维护。`tools/check_docs.py` 从 `tool_defs.py` 和官方目录读取真实数字，任何文档里的计数过期都会让 `tools/check.sh` 失败。
+
+## 破坏性变更
+
+### 1. MCP 服务器默认绑定地址 (P3 安全)
+
+- **以前**：绑定 `0.0.0.0:11460`，局域网或远程客户端可以直接连接。
+- **现在**：默认绑定 `127.0.0.1:11460`，只监听本机。
+- **恢复远程访问**：设置环境变量 `MWRC_MCP_HOST=0.0.0.0`，端口用 `MWRC_MCP_PORT=11460` 覆盖。
+
+> 这个插件暴露 `exec_code` / `exec_ugc_code` 任意代码执行能力，默认收口到回环地址是有意的安全改进。确实需要远程使用时，请先确认网络环境可信。
+
+### 2. 工具错误返回格式 (P1)
+
+- **以前**：分发失败返回普通结果 `{"success": false, "result": "..."}`，客户端要在成功响应里检查 `success`。
+- **现在**：`success` 不是 `true` 的结果统一变成 MCP tool error，协议层带 `isError: true`。结构化内容仍保留 `success` 和 `result`，并增加一个机器可读的 `error` 对象，字段为 `code`、`message`、`outcome`、`retryable`、`upstream_code` 和 `upstream_message`。
+
+工具内部的业务结果（例如 `save_component_code` 的校验失败）仍然以 `{"success": false, ...}` 返回，只是外层信封会映射成 `isError: true`。依赖旧格式解析的提示词可能需要调整。
+
+### 3. 折叠工具名不再注册
+
+`set_node_props`、`set_transform`、`array_add_item` 等 14 个旧名不再出现在 `tools/list`。迁移方法写在 `knowledge/compat-map.md` 的适配表里，每个旧名都对应一个可直接调用的新工具。
+
+## 架构变化（对使用者透明）
+
+| 组件 | 以前 | 现在 |
+|---|---|---|
+| `plugin.py` | 大量手写工具闭包 | 数据驱动 `tool_defs.py` 加 handler 工厂 |
+| `request_manager.py` | 模块级全局状态 | `RequestManager` 类，负责订阅、退订、日志和取消 |
+| `client.lua` | 手写单文件 | `src/lua/` 多个模块拼接出的构建产物 |
+| 官方工具 | 未接入 | 68 个桥接工具在游戏进程内运行，schema 来自官方目录 |
+
+修复的旧 bug：`ScriptSourceType.DevTrigger = (2,)`（一元组）改成 `2`。
+
+## 为什么不走游戏内置的 HTTP MCP
+
+插件不通过游戏内置 MCP 的 HTTP 端口（默认 `localhost:7800`）通信。这个边界是设计选择，不是临时缺口：
+
+1. 端口、鉴权和生命周期由游戏控制。旧版本或未启用 MCP 的客户端上，插件不能假设这个服务存在。
+2. 多一次 HTTP 跳会多出超时、重试和错误映射三层边界。插件需要统一的 `isError` 语义和固定超时，直接调用更容易保证。
+3. 插件独有的能力（组件脚本、调试日志、MWRC 集成）根本不在官方目录里。
+
+2.0 的桥接仍然遵守这个边界。`src/lua/21_bridge_dispatch.lua` 在游戏进程内直接调用官方模块的 `run(args)`，参数按官方 `inputSchema` 校验，schema 数据由 `tools/gen_official_contract.py` 生成到 `src/lua/21_tool_contract.lua`。整个过程不经过官方 HTTP 服务。
+
+UI 编辑器工具集（官方模块 `luascript.ugc.mcp.tools.UINodeTools`）也通过同一层桥接注册。旧版游戏没有这个模块时，工具仍然可见，调用会返回 "UINodeTools module not available" 错误，插件本身不会崩溃。
+
+## 开发流程
+
+### Lua 侧
+
+`client.lua` 是构建产物。MWRC 热重载只监听这个文件，所以不要直接编辑它。改游戏端逻辑请编辑 `src/lua/` 下的模块，然后运行：
+
+```bash
+python tools/build_client.py   # 拼接 + 语法校验 + 写回 client.lua
+```
+
+构建顺序是 `00_util`、`01_registry`、`02_session`、`10_tools_query`、`11_tools_prefab`、`12_tools_node`、`13_tools_component`、`14_tools_asset`、`15_tools_preset`、`16_tools_validation`、`17_tools_blueprint`、`18_tools_debuglog`、`21_tool_contract`、`21_bridge_dispatch`。跨模块共享符号通过拼接产物里的 `M` 表传递：模块内 `M.xxx = ...` 导出，依赖方用 `local xxx = M.xxx` 导入。
+
+### Python 工具契约
+
+工具定义在 `tool_defs.py` 的 `TOOL_DEFS` 表。修改参数或新增工具后，用测试文件自带的生成器刷新基线：
+
+```bash
+python tests/test_tool_snapshot.py    # 写回 tests/tool_snapshot.json
+python -m pytest tests/ -q
+```
+
+`tests/test_tool_snapshot.py` 是唯一快照生成器。它覆盖 120 个工具的 name、event、参数、默认值、schema 哈希和 annotations，并验证运行时 `tools/list` 与快照一致。
+
+### 官方契约
+
+官方工具的 schema 和折叠关系落在 `contract/official_catalog.json`。需要重新提取时：
+
+```bash
+python tools/gen_official_contract.py          # 重新生成 JSON 和 Lua 数据表
+python tools/gen_official_contract.py --check  # 只校验，不写文件
+```
+
+`--check` 始终验证 Lua 表是否由 JSON 纯派生。设置了 `MWRC_DUMPS` 时，它还会从 dump 重新提取并逐字节比较；没设置时跳过 dump 部分，离线仓库仍可校验这一对文件。
+
+### 文档检查
+
+```bash
+python tools/check_docs.py
+bash tools/check.sh
+```
+
+`tools/check_docs.py` 检查 `knowledge/` 下的 Markdown 文件和 `README.md` 里的路径引用与工具计数。它已经接入 `tools/check.sh`，在 ruff、pytest、客户端构建和官方契约检查之后运行。
+
+## dump 布局
+
+`MWRC_DUMPS` 指向反编译客户端 dump 的根目录。仓库里不记录机器相关的绝对路径，也不保留 dump 副本或硬链接。
+
+文档里的 dump 路径都相对这个根目录：
+
+- `luascript/api_init.lua`：客户端 Lua 入口。
+- `luascript/services/`：44 个游戏服务模块。
+- `luascript/ugc/`：UGC 框架、触发器和组件逻辑。
+- `luascript/ugc/mcp/mcpserver.lua`：官方 MCP 注册入口。
+- `luascript/ugc/mcp/tools/`：官方工具实现。
+
+旧版文档提到的扁平函数表 genv.txt 不在当前 dump 中，已从路径列表移除。
+
+没有设置 `MWRC_DUMPS` 时，依赖 dump 的测试和 `tools/check_docs.py` 会明确跳过 dump 引用，仓库内的路径仍然照常校验。这样离线 checkout 不会因为缺 dump 而误报。
+
+## 工具数量口径
+
+`mcp_tools_design.md` 里的分类统计只统计原生工具，所以合计是 52。完整注册面是 120，等于 52 个原生工具加 68 个桥接工具。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。

@@ -1,0 +1,435 @@
+-- 13_tools_component.lua — component/property/schema/array operations
+-- Dependencies: 00_util (make_success, make_error), 02_session (Resolver, with_session), 01_registry (MiniWorldMCP)
+-- Registers: add_component, remove_component, list_node_components, set_property, get_component_schema_for_node, array_op
+
+ ---------------------------------------------------------------------------
+-- Tools: Component Operations (add_component, remove_component, list_node_components)
+---------------------------------------------------------------------------
+
+MiniWorldMCP.register('add_component', with_session(function(args)
+    local prefab, node, err = Resolver.ResolveNode(args)
+    if err then return make_error(err) end
+
+    if not args.component_name or args.component_name == "" then
+        return make_error("Missing component_name")
+    end
+
+    if node:GetComponentByName(args.component_name) then
+        return make_error("Component already exists on node: " .. args.component_name)
+    end
+
+    local comp = node:CreateComponent(args.component_name)
+    if not comp then
+        return make_error("CreateComponent failed; check that component name is valid")
+    end
+
+    return make_success({ component = Resolver.ComponentMeta(comp) })
+end))
+
+MiniWorldMCP.register('remove_component', with_session(function(args)
+    if not args or args.confirm ~= true then
+        return make_error("remove_component requires confirm=true", "CONFIRM_REQUIRED")
+    end
+
+    local prefab, node, err = Resolver.ResolveNode(args)
+    if err then return make_error(err) end
+
+    if not args.component_name or args.component_name == "" then
+        return make_error("Missing component_name")
+    end
+
+    if not node:GetComponentByName(args.component_name) then
+        return make_error("Component not found on node: " .. args.component_name)
+    end
+
+    local ok = node:DeleteComponentByName(args.component_name)
+    if not ok then
+        return make_error("DeleteComponentByName returned false")
+    end
+
+    return make_success({
+        removed = true,
+        component_name = args.component_name,
+        node_uuid = args.node_uuid,
+    })
+end))
+
+MiniWorldMCP.register('list_node_components', with_session(function(args)
+    local prefab, node, err = Resolver.ResolveNode(args)
+    if err then return make_error(err) end
+
+    local list = {}
+    if node.components then
+        for i = 1, #node.components do
+            list[#list + 1] = Resolver.ComponentMeta(node.components[i])
+        end
+    end
+
+    return make_success({
+        node_uuid = args.node_uuid,
+        components = list,
+        total = #list,
+    })
+end))
+
+ ---------------------------------------------------------------------------
+-- Tools: set_property, get_component_schema_for_node, array_op
+---------------------------------------------------------------------------
+
+-- CSV-backed property helpers (lazy-loads UGCCsvToPrefabToolMgr)
+
+local function GetCsvToPrefabMgr()
+    if type(GetInst) ~= "function" then return nil end
+
+    if ClassList and not ClassList.UGCCsvToPrefabToolMgr
+        and LuaInterface and type(LuaInterface.dofile) == "function" then
+        pcall(function()
+            LuaInterface:dofile("luascript/ugc/utils/UGCCsvToPrefabToolMgr.lua")
+        end)
+    end
+
+    local ok, mgr = pcall(function()
+        return GetInst("UGCCsvToPrefabToolMgr")
+    end)
+
+    return ok and mgr or nil
+end
+
+local function GetCsvPropertyInfo(componentName, propertyName)
+    local mgr = GetCsvToPrefabMgr()
+    if not mgr or not mgr.data or not mgr.data.propertyoriginalnone then return nil end
+    if type(mgr.GetComponentPropertyMap) ~= "function" then return nil end
+
+    local ok, propertyMap = pcall(function()
+        return mgr:GetComponentPropertyMap(componentName)
+    end)
+    if not ok or not propertyMap or not propertyMap[propertyName] then return nil end
+
+    local defs = mgr.data.propertyoriginalnone[componentName]
+    if type(defs) ~= "table" then return nil end
+
+    for _, propertyInfo in pairs(defs) do
+        if propertyInfo.name == propertyName then
+            return propertyInfo
+        end
+    end
+
+    return nil
+end
+
+local function EnsureCsvBackedProperty(comp, componentName, propertyName)
+    if not comp or not comp.GetProperty then return nil, false end
+
+    local property = comp:GetProperty(propertyName)
+    if property then return property, false end
+
+    local propertyInfo = GetCsvPropertyInfo(componentName, propertyName)
+    if not propertyInfo then return nil, false end
+
+    local mgr = GetCsvToPrefabMgr()
+    if not mgr or type(mgr.AddPropertyToPrefab) ~= "function" then return nil, false end
+
+    local ok = pcall(function()
+        mgr:AddPropertyToPrefab(comp, propertyInfo)
+    end)
+    if not ok then return nil, false end
+
+    property = comp:GetProperty(propertyName)
+    return property, property ~= nil
+end
+
+-- Array property helpers
+
+local function IsArrayProperty(property)
+    if not property then return false end
+    local arrayType = SceneTreeDefine and SceneTreeDefine.DataType
+        and SceneTreeDefine.DataType.Array and SceneTreeDefine.DataType.Array.type
+    return property.__type__ == "Array"
+        or (arrayType ~= nil and property.__type__ == arrayType)
+        or type(property.CreateItem) == "function"
+        or type(property.GetItems) == "function"
+end
+
+local function ResolveArrayProperty(args)
+    local prefab, node, err, comp = Resolver.ResolveNodeAndComp(args)
+    if err then return nil, nil, nil, nil, err end
+
+    if args.property_name == nil or args.property_name == "" then
+        return nil, nil, nil, nil, "property_name required"
+    end
+
+    local property = comp:GetProperty(args.property_name)
+    if not property then
+        return nil, nil, nil, nil,
+            string.format("property '%s' not found on component '%s'", args.property_name, args.component_name)
+    end
+
+    if not IsArrayProperty(property) then
+        return nil, nil, nil, nil,
+            string.format("property '%s.%s' is not a SceneDataArray", args.component_name, args.property_name)
+    end
+
+    return prefab, node, comp, property, nil
+end
+
+local function ArrayItems(property)
+    if property and property.GetItems then
+        local ok, items = pcall(function() return property:GetItems() end)
+        if ok and type(items) == "table" then return items end
+    end
+    if property and type(property.value) == "table" then return property.value end
+    return {}
+end
+
+local function ItemValueForJson(item)
+    if type(item) == "table" and item.GetBaseTypeValue then
+        local ok, value = pcall(function() return item:GetBaseTypeValue() end)
+        if ok then return Resolver.SanitizeForJson(value) end
+    end
+    if type(item) == "table" and item.GetValue then
+        local ok, value = pcall(function() return item:GetValue() end)
+        if ok then return Resolver.SanitizeForJson(value) end
+    end
+    if type(item) == "table" and item.value ~= nil then
+        return Resolver.SanitizeForJson(item.value)
+    end
+    return Resolver.SanitizeForJson(item)
+end
+
+local function ArrayMeta(property)
+    local items = ArrayItems(property)
+    local out = {}
+    for i = 1, #items do
+        local item = items[i]
+        out[#out + 1] = {
+            index = i,
+            type = type(item) == "table" and item.__type__ or type(item),
+            value = ItemValueForJson(item),
+        }
+    end
+
+    local itemType
+    if property.GetItemtype then
+        local ok, value = pcall(function() return property:GetItemtype() end)
+        if ok then itemType = value end
+    end
+    itemType = itemType or property.itemtype or property.itemType
+
+    return {
+        name = property.name,
+        type = property.__type__,
+        itemType = itemType,
+        customDef = Resolver.SanitizeForJson(property.customDef),
+        items = out,
+        total = #out,
+    }
+end
+
+local function ValidateArrayIndex(index, required)
+    if index == nil then
+        if required then return nil, "index required" end
+        return nil
+    end
+    if type(index) ~= "number" or index < 1 or index ~= math.floor(index) then
+        return nil, "index must be a 1-based positive integer"
+    end
+    return index
+end
+
+-- set_property
+
+MiniWorldMCP.register('set_property', with_session(function(args)
+    local prefab, node, err, comp = Resolver.ResolveNodeAndComp(args)
+    if err then return make_error(err) end
+
+    if args.property_name == nil or args.property_name == "" then
+        return make_error("property_name required")
+    end
+
+    local property, csvPropertyAdded = EnsureCsvBackedProperty(comp, args.component_name, args.property_name)
+    if not property then
+        return make_error(string.format("property '%s' not found on component '%s'",
+            args.property_name, args.component_name))
+    end
+
+    if IsArrayProperty(property) then
+        return make_error(string.format(
+            "property '%s' is a SceneDataArray; use array_op instead",
+            args.property_name
+        ), "INVALID_PARAMS")
+    end
+
+    property:SetValue(args.value)
+
+    return make_success({
+        applied = {
+            component = args.component_name,
+            property = args.property_name,
+            value = Resolver.PropertyValueForJson(property),
+            csv_property_added = csvPropertyAdded == true,
+        },
+        component = Resolver.ComponentMeta(comp),
+    })
+end))
+
+-- get_component_schema_for_node
+
+MiniWorldMCP.register('get_component_schema_for_node', with_session(function(args)
+    local prefab, node, err, comp = Resolver.ResolveNodeAndComp(args)
+    if err then return make_error(err) end
+
+    local SchemaExporter = UGCGetInst("SchemaExporter")
+    if not SchemaExporter then return make_error("SchemaExporter not available") end
+
+    local catalog = SchemaExporter:BuildComponentCatalog()
+    local registry = catalog and catalog[args.component_name] or {}
+    local properties = {}
+
+    if comp.properties then
+        for i = 1, #comp.properties do
+            local p = comp.properties[i]
+            local regProp = registry.properties and registry.properties[p.name] or {}
+            properties[p.name] = {
+                type = p.__type__,
+                current_value = Resolver.PropertyValueForJson(p),
+                default = Resolver.SanitizeForJson(regProp.default),
+                sptype = regProp.sptype,
+                sptype_name = regProp.sptype_name,
+                enumDef = Resolver.SanitizeForJson(regProp.enumDef),
+                itemType = regProp.itemType,
+                itemType_name = regProp.itemType_name,
+                customDef = Resolver.SanitizeForJson(regProp.customDef),
+            }
+        end
+    end
+
+    return make_success({
+        component_name = args.component_name,
+        displayName = comp.displayName or registry.displayName,
+        properties = properties,
+    })
+end))
+
+-- array_op: unified action-based array operations
+
+MiniWorldMCP.register('array_op', with_session(function(args)
+    local prefab, node, comp, property, err = ResolveArrayProperty(args or {})
+    if err then return make_error(err) end
+
+    local action = args.action
+    if not action or action == "" then
+        return make_error("action required: add/set_member/remove/clear/list")
+    end
+
+    if action == "list" then
+        return make_success({ array = ArrayMeta(property) })
+    end
+
+    if action == "add" then
+        local index, indexErr = ValidateArrayIndex(args.index, false)
+        if indexErr then return make_error(indexErr) end
+
+        local ok, itemOrErr = pcall(function()
+            if index then
+                return property:CreateItem(index, args.replace_when_index_equal_size == true)
+            end
+            return property:CreateItem()
+        end)
+        if not ok then return make_error(tostring(itemOrErr)) end
+        if not itemOrErr then return make_error("CreateItem returned nil") end
+
+        local items = ArrayItems(property)
+        local newIndex = index or #items
+
+        local valueApplied = false
+        if args.value ~= nil then
+            local appliedOk, appliedErr = pcall(function()
+                if property.SetItemValue then
+                    return property:SetItemValue(newIndex, args.value)
+                end
+                if type(itemOrErr) == "table" and itemOrErr.SetValue then
+                    return itemOrErr:SetValue(args.value)
+                end
+                error("array item does not support plain value assignment")
+            end)
+            if not appliedOk then return make_error(tostring(appliedErr)) end
+            valueApplied = true
+        end
+
+        return make_success({
+            added = true,
+            index = newIndex,
+            value_applied = valueApplied,
+            item = {
+                index = newIndex,
+                type = type(itemOrErr) == "table" and itemOrErr.__type__ or type(itemOrErr),
+                value = ItemValueForJson(itemOrErr),
+            },
+            array = ArrayMeta(property),
+        })
+    end
+
+    if action == "set_member" then
+        local index, indexErr = ValidateArrayIndex(args.index, true)
+        if indexErr then return make_error(indexErr) end
+
+        if not args.member_name or args.member_name == "" then
+            return make_error("member_name required")
+        end
+
+        local ok, result = pcall(function()
+            return property:SetItemMemberValue(index, args.member_name, args.value, args.extraData)
+        end)
+        if not ok then return make_error(tostring(result)) end
+        if result == false then return make_error("SetItemMemberValue returned false") end
+
+        return make_success({
+            applied = true,
+            index = index,
+            member_name = args.member_name,
+            value = Resolver.SanitizeForJson(args.value),
+            array = ArrayMeta(property),
+        })
+    end
+
+    if action == "remove" then
+        local index, indexErr = ValidateArrayIndex(args.index, true)
+        if indexErr then return make_error(indexErr) end
+
+        local ok, result = pcall(function()
+            if property.RemoveItem then return property:RemoveItem(index) end
+            if property.DeleteItemByIndex then return property:DeleteItemByIndex(index) end
+            return false
+        end)
+        if not ok then return make_error(tostring(result)) end
+        if result == false then return make_error("RemoveItem returned false") end
+
+        return make_success({
+            removed = true,
+            index = index,
+            array = ArrayMeta(property),
+        })
+    end
+
+    if action == "clear" then
+        local before = #ArrayItems(property)
+        local ok, clearErr = pcall(function()
+            if property.RemoveItem then
+                for i = before, 1, -1 do property:RemoveItem(i) end
+            elseif property.ClearAllItem then
+                property:ClearAllItem()
+            else
+                error("array property has no RemoveItem/ClearAllItem method")
+            end
+        end)
+        if not ok then return make_error(tostring(clearErr)) end
+
+        return make_success({
+            cleared = true,
+            removed_count = before,
+            array = ArrayMeta(property),
+        })
+    end
+
+    return make_error("unknown action: " .. tostring(action) .. "; expected: add/set_member/remove/clear/list")
+end))

@@ -1,0 +1,4110 @@
+{
+  "accept_ai_tree": {
+    "name": "accept_ai_tree",
+    "surface": "bridged",
+    "event": "accept_ai_tree",
+    "params": [
+      "expected_revision",
+      "owid",
+      "strict",
+      "tree_uuid"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 120,
+    "aliases": [],
+    "schema_sha256": "20c836bf0672045be14ace60d932edee56076f6b16fdb3904738f61917b18a3c"
+  },
+  "accept_prefab": {
+    "name": "accept_prefab",
+    "surface": "native",
+    "event": "accept_prefab",
+    "params": [
+      "uuid",
+      "name",
+      "preset_id",
+      "owid",
+      "libdir",
+      "include_components",
+      "expected"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "int",
+      "str",
+      "bool",
+      "dict"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 120,
+    "aliases": [],
+    "schema_sha256": "567f29e7c43a8bb38907383442462b0dcd42507072799f3b879a6c524731276f"
+  },
+  "accept_resources_by_prefix": {
+    "name": "accept_resources_by_prefix",
+    "surface": "native",
+    "event": "accept_resources_by_prefix",
+    "params": [
+      "name_prefix",
+      "owid",
+      "libdir",
+      "asset_kind",
+      "include_prefabs",
+      "include_non_prefabs",
+      "dedupe",
+      "strict",
+      "limit"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      true,
+      true,
+      true,
+      false,
+      100
+    ],
+    "types": [
+      "str",
+      "int",
+      "str",
+      "str",
+      "bool",
+      "bool",
+      "bool",
+      "bool",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 120,
+    "aliases": [],
+    "schema_sha256": "e02715e39b361f7be16c1439e5ac38422a8f6ad466606b2a12594bb610a5aef8"
+  },
+  "accept_skill_bundle": {
+    "name": "accept_skill_bundle",
+    "surface": "bridged",
+    "event": "accept_skill_bundle",
+    "params": [
+      "item_id",
+      "owid",
+      "prefab_id",
+      "skill_name"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 120,
+    "aliases": [],
+    "schema_sha256": "8f68c19e61507201370b9e04e0dd1b4a85f15bb6fe10ab929d8df161954e2044"
+  },
+  "add_ai_node": {
+    "name": "add_ai_node",
+    "surface": "bridged",
+    "event": "add_ai_node",
+    "params": [
+      "expected_revision",
+      "index",
+      "node_type_id",
+      "owid",
+      "parent_uuid",
+      "position",
+      "relation",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "bec0915d3090d5b9f337a58e742cf79933a81aa448f3dc08252a1ad05bdb4955"
+  },
+  "add_component": {
+    "name": "add_component",
+    "surface": "native",
+    "event": "add_component",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "component_name",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "47bf1272bf358c281852acb663ac4ff8f3e1a9bc40e122f4962053e9f0b87f2c"
+  },
+  "add_node": {
+    "name": "add_node",
+    "surface": "native",
+    "event": "add_node",
+    "params": [
+      "prefab_uuid",
+      "owid",
+      "libdir",
+      "name",
+      "node_type",
+      "parent_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str",
+      "str",
+      "str",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "601f2fc00f296eca7a9e7a088e6aa6a14979df9c1af35b3e60e44367dd284115"
+  },
+  "add_prefab_refer": {
+    "name": "add_prefab_refer",
+    "surface": "native",
+    "event": "add_prefab_refer",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "target_prefab_uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "f7029e77da55953660c5432b1db1c60c65679e364d489b0ff09220ce61361546"
+  },
+  "add_timeline_node": {
+    "name": "add_timeline_node",
+    "surface": "bridged",
+    "event": "add_timeline_node",
+    "params": [
+      "container_path",
+      "expected_revision",
+      "fork_from_global",
+      "index",
+      "node_id",
+      "node_type",
+      "owid",
+      "params",
+      "save",
+      "timeline_id"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "45a563ddafb6baf716c10673701f17eadc14291b1b3753f908165821d437bda2"
+  },
+  "add_ui_node": {
+    "name": "add_ui_node",
+    "surface": "bridged",
+    "event": "add_ui_node",
+    "params": [
+      "attrs",
+      "children",
+      "name",
+      "parent_id",
+      "ui_type",
+      "uiid"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "678024d411fabfcf4b40de9e9eddd1d122ea6e30a2b30629808d10664a1361c8"
+  },
+  "ai_status": {
+    "name": "ai_status",
+    "surface": "bridged",
+    "event": "ai_status",
+    "params": [
+      "owid"
+    ],
+    "required": [
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "691836fb922b49058f05d6e1e0faf08091962b16acbcf1472845b69c0e1a1924"
+  },
+  "arrange_ai_tree": {
+    "name": "arrange_ai_tree",
+    "surface": "bridged",
+    "event": "arrange_ai_tree",
+    "params": [
+      "expected_revision",
+      "owid",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "d519d997a20faaac5cfd28b76e0a8ce2a00bb9824636127490ac338a9cbfef77"
+  },
+  "array_op": {
+    "name": "array_op",
+    "surface": "native",
+    "event": "array_op",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "component_name",
+      "property_name",
+      "action",
+      "owid",
+      "libdir",
+      "index",
+      "member_name",
+      "value",
+      "extraData",
+      "replace_when_index_equal_size"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "str",
+      "str",
+      "int",
+      "str",
+      "int",
+      "str",
+      "any",
+      "any",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "b4be127fed94854aa7932e4e209b4b38bb513fd6b4544d79413c57b785278ba8"
+  },
+  "bind_ai_node_param": {
+    "name": "bind_ai_node_param",
+    "surface": "bridged",
+    "event": "bind_ai_node_param",
+    "params": [
+      "binding",
+      "expected_revision",
+      "node_uuid",
+      "owid",
+      "param_key",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "c906f72462c2ba57c9eaf242db291437d3969008e2bdecd72ad6a3873d1556e5"
+  },
+  "bind_item_skills": {
+    "name": "bind_item_skills",
+    "surface": "bridged",
+    "event": "bind_item_skills",
+    "params": [
+      "expected_revision",
+      "item_id",
+      "mode",
+      "owid",
+      "prefab_id",
+      "skills"
+    ],
+    "required": [
+      true,
+      false,
+      true,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "f33328f2507f7943f3e7514a0148185366d48c9377cb3c18380530390c7d70c9"
+  },
+  "close_prefab": {
+    "name": "close_prefab",
+    "surface": "bridged",
+    "event": "close_prefab",
+    "params": [],
+    "required": [],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "c8a1ac469a826ea3547ac220c7bbfdcd6b58080d4ec596ff2a0149c5ccb9b699"
+  },
+  "close_ui_project": {
+    "name": "close_ui_project",
+    "surface": "bridged",
+    "event": "close_ui_project",
+    "params": [
+      "uiid"
+    ],
+    "required": [
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "2a6ce49596afa4efa2e2d3a189a92da0487eef52230a78cbb97d5638c227b2b7"
+  },
+  "create_ai_blackboard_variable": {
+    "name": "create_ai_blackboard_variable",
+    "surface": "bridged",
+    "event": "create_ai_blackboard_variable",
+    "params": [
+      "default_value",
+      "expected_revision",
+      "name",
+      "owid",
+      "tree_uuid",
+      "uuid",
+      "var_type"
+    ],
+    "required": [
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "7b836815de06c076570f60a49de9fbfd7a26a162d70924aea876a95a0d6cee1a"
+  },
+  "create_ai_tree": {
+    "name": "create_ai_tree",
+    "surface": "native",
+    "event": "create_ai_tree",
+    "params": [
+      "owid",
+      "name",
+      "libdir",
+      "open_editor",
+      "fromId"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      false,
+      1
+    ],
+    "types": [
+      "int",
+      "str",
+      "str",
+      "bool",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "31aa65a7a78451529c81c9c3c6501d5f4cd58980559beeb62a972a3939d9fd24"
+  },
+  "create_asset_from_preset": {
+    "name": "create_asset_from_preset",
+    "surface": "bridged",
+    "event": "create_asset_from_preset",
+    "params": [
+      "accept",
+      "allow_concurrent_async",
+      "allow_open_editor",
+      "asset_names",
+      "continue_on_error",
+      "create_args",
+      "libdir",
+      "name",
+      "name_prefix",
+      "names",
+      "open_editor",
+      "owid",
+      "prefix",
+      "preset_id",
+      "step_args",
+      "step_index",
+      "step_key",
+      "wait_saved"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "bea6e69c5964438db265c2865ffea401f92a9a7bd9c399cd9db9a58bd44b05dd"
+  },
+  "create_block_prefab": {
+    "name": "create_block_prefab",
+    "surface": "bridged",
+    "event": "create_block_prefab",
+    "params": [
+      "block_kind",
+      "folderIdx",
+      "libdir",
+      "name",
+      "owid",
+      "properties",
+      "save",
+      "validate"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "0ba73ba87cf510bd1d18ff35a3650eb10dca1ee8a1399ec53059a91d9dc7c214"
+  },
+  "create_config_asset": {
+    "name": "create_config_asset",
+    "surface": "native",
+    "event": "create_config_asset",
+    "params": [
+      "asset_kind",
+      "owid",
+      "name",
+      "folderIdx",
+      "template_index",
+      "version",
+      "reload",
+      "include_fileData",
+      "properties"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      1,
+      null,
+      true,
+      false,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str",
+      "int",
+      "int",
+      "str",
+      "bool",
+      "bool",
+      "dict"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "1bf59db09842b840e66e4a8d8c71417a68b543fd21807aa14f4097ba631fc942"
+  },
+  "create_effect_asset": {
+    "name": "create_effect_asset",
+    "surface": "native",
+    "event": "create_effect_asset",
+    "params": [
+      "owid",
+      "name",
+      "folderIdx"
+    ],
+    "required": [
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "int",
+      "str",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "32f57ca934576d9b927113884966e74b9c140a92e252605a4df1a3e781f181ed"
+  },
+  "create_from_preset": {
+    "name": "create_from_preset",
+    "surface": "native",
+    "event": "create_from_preset",
+    "params": [
+      "preset_id",
+      "owid",
+      "libdir",
+      "name",
+      "save",
+      "validate",
+      "accept",
+      "save_on_validation_error",
+      "wait_saved",
+      "overrides",
+      "create_args"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str",
+      "str",
+      "bool",
+      "bool",
+      "bool",
+      "bool",
+      "bool",
+      "dict",
+      "dict"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "5c887bb413418b8d0e2f8babb820c2bc8f18ba2ef1d5c51b9e4f16eb8347b787"
+  },
+  "create_item_prefab": {
+    "name": "create_item_prefab",
+    "surface": "bridged",
+    "event": "create_item_prefab",
+    "params": [
+      "folderIdx",
+      "item_kind",
+      "libdir",
+      "name",
+      "owid",
+      "properties",
+      "save",
+      "validate"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "eda68b983d291bbbd3edd5adc73fc0ccec5af23fd5eb49a3f32c5099a5b0fd49"
+  },
+  "create_material_asset": {
+    "name": "create_material_asset",
+    "surface": "native",
+    "event": "create_material_asset",
+    "params": [
+      "owid",
+      "name",
+      "folderIdx",
+      "material_kind"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "int",
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "e95388481c5d01f11ffd33c5514639a7ddb89ee9bf9edaa5eb9b028d19dec486"
+  },
+  "create_object_prefab": {
+    "name": "create_object_prefab",
+    "surface": "bridged",
+    "event": "create_object_prefab",
+    "params": [
+      "firstClassId",
+      "folderIdx",
+      "libdir",
+      "name",
+      "object_kind",
+      "owid",
+      "properties",
+      "save",
+      "validate"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "95b90722af465381bb49db2f4934cdf40a21bf6648773cf88123325b4ccce51a"
+  },
+  "create_official_prefab_copy": {
+    "name": "create_official_prefab_copy",
+    "surface": "bridged",
+    "event": "create_official_prefab_copy",
+    "params": [
+      "firstClassId",
+      "folderIdx",
+      "libdir",
+      "name",
+      "owid",
+      "properties",
+      "resource_name",
+      "save",
+      "validate"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "72d93b0ced2802feb6af0d77aae010f090c5aaeb7ad776c0311f201be95501e7"
+  },
+  "create_prefab": {
+    "name": "create_prefab",
+    "surface": "native",
+    "event": "create_prefab",
+    "params": [
+      "name",
+      "classType",
+      "owid",
+      "libdir",
+      "template_id",
+      "official_cfgid",
+      "official_mod_type",
+      "official_fallback_classType",
+      "official_fallback_template_id"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      "new_prefab",
+      "Entity",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "int",
+      "str",
+      "str",
+      "int",
+      "str",
+      "str",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "e7ad8afd6d56ed8f8f772b41a33d71ad3e8ef752cc4815b81087d4a47bb27eb1"
+  },
+  "create_prefab_from_template": {
+    "name": "create_prefab_from_template",
+    "surface": "bridged",
+    "event": "create_prefab_from_template",
+    "params": [
+      "classType",
+      "firstClassId",
+      "folderIdx",
+      "libdir",
+      "name",
+      "owid",
+      "properties",
+      "save",
+      "template_id",
+      "validate"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "bcfa1ba621cf0d9bd0a73c6254ee8103e9af208c01f5fbf73a0008aabca588fc"
+  },
+  "create_preset_batch": {
+    "name": "create_preset_batch",
+    "surface": "native",
+    "event": "create_preset_batch",
+    "params": [
+      "items",
+      "owid",
+      "libdir",
+      "save",
+      "validate",
+      "accept",
+      "continue_on_error",
+      "wait_saved",
+      "max_items"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      true,
+      true,
+      false,
+      true,
+      false,
+      10
+    ],
+    "types": [
+      "list",
+      "int",
+      "str",
+      "bool",
+      "bool",
+      "bool",
+      "bool",
+      "bool",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 120,
+    "aliases": [],
+    "schema_sha256": "779d0c26ff0771899c80a7d5d0bfd57c5d7f885df90ea0bf89c2c9e4906b9b99"
+  },
+  "create_script_component": {
+    "name": "create_script_component",
+    "surface": "native",
+    "event": "create_script_component",
+    "params": [
+      "owid",
+      "name",
+      "display_name",
+      "component_scope",
+      "selectType",
+      "uiid",
+      "code",
+      "open_editor",
+      "run_in_editor",
+      "run_env",
+      "objType"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      null,
+      null
+    ],
+    "types": [
+      "int",
+      "str",
+      "str",
+      "str",
+      "list",
+      "str",
+      "str",
+      "bool",
+      "bool",
+      "str",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "4202349200d191f6804dd76aeef6731c11d895f925fc57688d8e22d6e3597106"
+  },
+  "create_skill_bundle": {
+    "name": "create_skill_bundle",
+    "surface": "bridged",
+    "event": "create_skill_bundle",
+    "params": [
+      "dry_run",
+      "effect_ids",
+      "expected_revision",
+      "item_binding",
+      "owid",
+      "passive_mode",
+      "skill",
+      "skill_name",
+      "template_id",
+      "timeline_prefix",
+      "timelines"
+    ],
+    "required": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "03961d391abfe7eaa70cbdb933f5ac6a7fb25fc6dff6b98a76ed6fc62a06c328"
+  },
+  "create_table_var": {
+    "name": "create_table_var",
+    "surface": "bridged",
+    "event": "create_table_var",
+    "params": [
+      "columns",
+      "id",
+      "name",
+      "row_count",
+      "rows",
+      "scope"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "201df2cb4a4df28d7cfe457517f005679e2cc0635cbc4b4be96c12a5c6c2c48b"
+  },
+  "create_timeline_asset": {
+    "name": "create_timeline_asset",
+    "surface": "bridged",
+    "event": "create_timeline_asset",
+    "params": [
+      "dry_run",
+      "expected_revision",
+      "fork_from_global",
+      "owid",
+      "timeline",
+      "timeline_id"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "19559acf2f7059c88c2ab57a421b7c398dc25b649e1dceac96019582d3e547e2"
+  },
+  "create_trigger_component": {
+    "name": "create_trigger_component",
+    "surface": "native",
+    "event": "create_trigger_component",
+    "params": [
+      "open_editor",
+      "owid",
+      "name",
+      "display_name",
+      "component_scope",
+      "selectType",
+      "uiid",
+      "objType"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "bool",
+      "int",
+      "str",
+      "str",
+      "str",
+      "list",
+      "str",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "ccb73103120ea09868da54c44dd8d53ec59dfc2da45106391d3a02afb972561a"
+  },
+  "create_ui_project": {
+    "name": "create_ui_project",
+    "surface": "native",
+    "event": "create_ui_project",
+    "params": [
+      "owid",
+      "name",
+      "open_editor",
+      "folderIdx",
+      "register_resource",
+      "auto_add_trigger",
+      "close_after_create",
+      "bind_to_scene"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      false,
+      150,
+      false,
+      true,
+      false,
+      true
+    ],
+    "types": [
+      "int",
+      "str",
+      "bool",
+      "int",
+      "bool",
+      "bool",
+      "bool",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "ca5e53d6c52a2a4486ef2a1ffce205026dd2d0f25551e4631d00c78fa407820f"
+  },
+  "create_ui_template_from_node": {
+    "name": "create_ui_template_from_node",
+    "surface": "bridged",
+    "event": "create_ui_template_from_node",
+    "params": [
+      "name",
+      "node_id",
+      "uiid"
+    ],
+    "required": [
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "b87fc430341dccf5615dc346752ba2bb9b49f493946ee939d433ecfaf3889194"
+  },
+  "delete_ai_blackboard_variable": {
+    "name": "delete_ai_blackboard_variable",
+    "surface": "bridged",
+    "event": "delete_ai_blackboard_variable",
+    "params": [
+      "expected_revision",
+      "owid",
+      "tree_uuid",
+      "variable_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "8fb80d263ec234fc055ecfd38d794cbe06dbd056c7495c3d42d904447884bf51"
+  },
+  "delete_prefab": {
+    "name": "delete_prefab",
+    "surface": "native",
+    "event": "delete_prefab",
+    "params": [
+      "uuid",
+      "confirm",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "bool",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "fa810c79d0c6869a8e903027176768032768d73b7e0e54b6b7cb5f33105265a1"
+  },
+  "delete_resource": {
+    "name": "delete_resource",
+    "surface": "native",
+    "event": "delete_resource",
+    "params": [
+      "uuid",
+      "confirm",
+      "allow_prefab",
+      "safe_name_prefix"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      false,
+      null
+    ],
+    "types": [
+      "str",
+      "bool",
+      "bool",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "93bcbe34c17504dbb704b699983f2edb6e518e2c12328cf1b47adce40a1bc749"
+  },
+  "delete_skill_bundle": {
+    "name": "delete_skill_bundle",
+    "surface": "bridged",
+    "event": "delete_skill_bundle",
+    "params": [
+      "confirm",
+      "expected_bundle_revision",
+      "owid",
+      "skill_name",
+      "timeline_ids"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      true,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "3bf55b612ca8ae519715a4d1bc30d3540417ad50ac3b945ed4fc4dd8b4f6f0a2"
+  },
+  "delete_timeline_asset": {
+    "name": "delete_timeline_asset",
+    "surface": "bridged",
+    "event": "delete_timeline_asset",
+    "params": [
+      "confirm",
+      "expected_revision",
+      "owid",
+      "timeline_id"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "721bfd667b3403b90799efd610af03a60190b7cb4119d993fb07d28d03ce1a85"
+  },
+  "exec_code": {
+    "name": "exec_code",
+    "surface": "native",
+    "event": "exec_code",
+    "params": [
+      "code",
+      "name"
+    ],
+    "required": [
+      true,
+      false
+    ],
+    "defaults": [
+      null,
+      "agent_lua"
+    ],
+    "types": [
+      "str",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "62d670b1f09f6146ce7cdda8b67749f3cfbfe5b0500aae7632915f214c865217"
+  },
+  "exec_ugc_code": {
+    "name": "exec_ugc_code",
+    "surface": "native",
+    "event": "exec_ugc_code",
+    "params": [
+      "code",
+      "name",
+      "mod_id",
+      "script_source_type"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      "agent_lua",
+      null,
+      "ScriptSourceType.DevScript"
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "enum"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "3c3372033b0e24fadbb223aee93d8f43899341d9a843a2356631317a1c3e2fc4"
+  },
+  "finalize_ai_tree": {
+    "name": "finalize_ai_tree",
+    "surface": "bridged",
+    "event": "finalize_ai_tree",
+    "params": [
+      "expected_revision",
+      "force",
+      "layout_mode",
+      "owid",
+      "save",
+      "strict",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "8ec65bbfc3c02330acc7212203ffad664cd55cdc55511b7838c87974d7ce67ab"
+  },
+  "find_prefab_refers": {
+    "name": "find_prefab_refers",
+    "surface": "native",
+    "event": "find_prefab_refers",
+    "params": [
+      "prefab_uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "15852115e4533b3b0af87212ed5d6f149176c1659599bf59038f0dd29c14ff84"
+  },
+  "get_ai_node": {
+    "name": "get_ai_node",
+    "surface": "bridged",
+    "event": "get_ai_node",
+    "params": [
+      "node_uuid",
+      "owid",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "4655085074f9c79db3d727f423e583f46eef9d34f59e9b14ca53c058a15ff889"
+  },
+  "get_ai_node_schema": {
+    "name": "get_ai_node_schema",
+    "surface": "bridged",
+    "event": "get_ai_node_schema",
+    "params": [
+      "node_type_id"
+    ],
+    "required": [
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "620564a04bd6df35353b1dd860abcfe58fded1c75333624fe8f3e85103bd41dc"
+  },
+  "get_ai_tree": {
+    "name": "get_ai_tree",
+    "surface": "bridged",
+    "event": "get_ai_tree",
+    "params": [
+      "include_schema",
+      "owid",
+      "tree_uuid"
+    ],
+    "required": [
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "1a8bf81785a19480d9dc0af50c0002f7f467b7366449545bceedcdb140baf31d"
+  },
+  "get_component_code": {
+    "name": "get_component_code",
+    "surface": "native",
+    "event": "get_component_code",
+    "params": [
+      "component_id",
+      "mod_id"
+    ],
+    "required": [
+      true,
+      false
+    ],
+    "defaults": [
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "f014b8993fd59b8e9b2fb81b3be742d72a6063aa1ea44e1e2138d05ad272cfd3"
+  },
+  "get_component_info": {
+    "name": "get_component_info",
+    "surface": "native",
+    "event": "get_component_info",
+    "params": [
+      "component_id",
+      "mod_id"
+    ],
+    "required": [
+      true,
+      false
+    ],
+    "defaults": [
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "0b56c0208df5e6df14c93f5fe19a248020b6eef5f1c36fe8010742782fde8733"
+  },
+  "get_component_schema_for_node": {
+    "name": "get_component_schema_for_node",
+    "surface": "native",
+    "event": "get_component_schema_for_node",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "component_name",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "47bf1272bf358c281852acb663ac4ff8f3e1a9bc40e122f4962053e9f0b87f2c"
+  },
+  "get_cur_map_mods": {
+    "name": "get_cur_map_mods",
+    "surface": "native",
+    "event": "get_cur_map_mods",
+    "params": [],
+    "required": [],
+    "defaults": [],
+    "types": [],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa"
+  },
+  "get_node": {
+    "name": "get_node",
+    "surface": "bridged",
+    "event": "get_node",
+    "params": [
+      "libdir",
+      "node_uuid",
+      "owid",
+      "prefab_uuid"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "7badbfb41ae98340573b47c5264f43b4edc8bd32f33cbecca12c7ff77a8fe07a"
+  },
+  "get_prefab_dependencies": {
+    "name": "get_prefab_dependencies",
+    "surface": "native",
+    "event": "get_prefab_dependencies",
+    "params": [
+      "uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "b7dcf6f2f13b87de89b8ea30fe1dcb312bbb32be4fc109fc25dd189abbeaa114"
+  },
+  "get_prefab_refer": {
+    "name": "get_prefab_refer",
+    "surface": "native",
+    "event": "get_prefab_refer",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "5a7f0e03d1eb25f74311d1992faf2ff4488c7e8f3c428e434207c5fa13c13f98"
+  },
+  "get_prefab_tree": {
+    "name": "get_prefab_tree",
+    "surface": "native",
+    "event": "get_prefab_tree",
+    "params": [
+      "uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "b7dcf6f2f13b87de89b8ea30fe1dcb312bbb32be4fc109fc25dd189abbeaa114"
+  },
+  "get_preset": {
+    "name": "get_preset",
+    "surface": "native",
+    "event": "get_preset",
+    "params": [
+      "preset_id",
+      "include_defaults",
+      "include_acceptance"
+    ],
+    "required": [
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      true,
+      true
+    ],
+    "types": [
+      "str",
+      "bool",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "61a9f6698160222eb6df4f11a26e1015475804492118ae01ed36bc4011ad9b55"
+  },
+  "get_skill_bundle": {
+    "name": "get_skill_bundle",
+    "surface": "bridged",
+    "event": "get_skill_bundle",
+    "params": [
+      "owid",
+      "skill_name"
+    ],
+    "required": [
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "766d7941cf4819fe26b665d19f8c036e82e3982c54b5c3c475b9fd847003d829"
+  },
+  "get_state": {
+    "name": "get_state",
+    "surface": "native",
+    "event": "get_state",
+    "params": [],
+    "required": [],
+    "defaults": [],
+    "types": [],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa"
+  },
+  "get_timeline_asset": {
+    "name": "get_timeline_asset",
+    "surface": "bridged",
+    "event": "get_timeline_asset",
+    "params": [
+      "owid",
+      "timeline_id"
+    ],
+    "required": [
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "3b2a776b269795778d38257b810a65fb3d7f732b52229a42a81739d92e2fbb7d"
+  },
+  "get_timeline_node": {
+    "name": "get_timeline_node",
+    "surface": "bridged",
+    "event": "get_timeline_node",
+    "params": [
+      "node_id",
+      "owid",
+      "timeline_id"
+    ],
+    "required": [
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "a75fd175aaaaf612ab2da93a2df31cb1ca7f44fd7bea588b69daa5bea95e4fed"
+  },
+  "get_timeline_node_schema": {
+    "name": "get_timeline_node_schema",
+    "surface": "bridged",
+    "event": "get_timeline_node_schema",
+    "params": [
+      "node_type",
+      "owid"
+    ],
+    "required": [
+      true,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "f7aea38bead34af3f5cd8b87bc3a58b4fd5662706be493bfab4e4123a1db8444"
+  },
+  "get_ui_node": {
+    "name": "get_ui_node",
+    "surface": "bridged",
+    "event": "get_ui_node",
+    "params": [
+      "node_id",
+      "uiid"
+    ],
+    "required": [
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "bbc91f1818d00e5642df3729217de1294397b780116d1fecc3f08e90684d131c"
+  },
+  "get_ui_tree": {
+    "name": "get_ui_tree",
+    "surface": "bridged",
+    "event": "get_ui_tree",
+    "params": [
+      "uiid"
+    ],
+    "required": [
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "0567df6e3fd859da80bf685e063559bbcdd2d68b4cef8782497a85343bfe9297"
+  },
+  "init_ai_session": {
+    "name": "init_ai_session",
+    "surface": "bridged",
+    "event": "init_ai_session",
+    "params": [
+      "owid"
+    ],
+    "required": [
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "37b4092be4a85b94254e2ebc2485df6c023921d9df978c989f4be10d914ca817"
+  },
+  "init_session": {
+    "name": "init_session",
+    "surface": "bridged",
+    "event": "init_session",
+    "params": [
+      "owid",
+      "uin"
+    ],
+    "required": [
+      true,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "55ff61d6845c579b60bad9a8ca3c1e676cd56e76489628071b91be0040d97c8a"
+  },
+  "list_ai_blackboard_variables": {
+    "name": "list_ai_blackboard_variables",
+    "surface": "bridged",
+    "event": "list_ai_blackboard_variables",
+    "params": [
+      "owid",
+      "tree_uuid"
+    ],
+    "required": [
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "4c34754129b1f3013b4cbd83a2f43d16b79390e04246994e8a6a196b306f3bf7"
+  },
+  "list_ai_node_types": {
+    "name": "list_ai_node_types",
+    "surface": "bridged",
+    "event": "list_ai_node_types",
+    "params": [
+      "category",
+      "keyword",
+      "limit",
+      "offset"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "c7b4f1162f7358a0ac51dd687b64a123e80e702ba6e0ab4210aa954d53743978"
+  },
+  "list_ai_trees": {
+    "name": "list_ai_trees",
+    "surface": "bridged",
+    "event": "list_ai_trees",
+    "params": [
+      "keyword",
+      "limit",
+      "offset",
+      "owid"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "2ea0c1a429b9100d085641f9528b8c47256162688b8c63cd9174e9ee0edaeb11"
+  },
+  "list_blueprints": {
+    "name": "list_blueprints",
+    "surface": "native",
+    "event": "list_blueprints",
+    "params": [
+      "blueprint_type",
+      "key",
+      "name",
+      "key_prefix",
+      "name_prefix",
+      "key_contains",
+      "name_contains",
+      "limit"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      100
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "str",
+      "str",
+      "str",
+      "str",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "9bbfcfa93bbc6b5eb500fd814073c509c1137a1c329d5260669a087f371e9da8"
+  },
+  "list_component_types": {
+    "name": "list_component_types",
+    "surface": "native",
+    "event": "list_component_types",
+    "params": [
+      "name_filter",
+      "limit"
+    ],
+    "required": [
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      100
+    ],
+    "types": [
+      "str",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "664a5049e779dc571aae5d08b11d5b83a0f09c6f95d8d56f83b83b163085331b"
+  },
+  "list_node_components": {
+    "name": "list_node_components",
+    "surface": "native",
+    "event": "list_node_components",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "6969180a9f0ff4b65a48028a87a3cd4072f33f86fd817863b3a8e1a03556997e"
+  },
+  "list_nodes": {
+    "name": "list_nodes",
+    "surface": "native",
+    "event": "list_nodes",
+    "params": [
+      "prefab_uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "6f6b7257c2869399823cb6cd426c07fdd378f06545a25627a77cda565ea1547c"
+  },
+  "list_prefab_capabilities": {
+    "name": "list_prefab_capabilities",
+    "surface": "bridged",
+    "event": "list_prefab_capabilities",
+    "params": [
+      "category",
+      "include_official_variants"
+    ],
+    "required": [
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "0d97ac12d86526481228dc8bf414a5615aa095232c4c693e9aaf160cea2f1d53"
+  },
+  "list_prefabs": {
+    "name": "list_prefabs",
+    "surface": "native",
+    "event": "list_prefabs",
+    "params": [
+      "owid",
+      "libdir",
+      "limit"
+    ],
+    "required": [
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      200
+    ],
+    "types": [
+      "int",
+      "str",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "089e270fffecc5a6795276c54768288ca8830ee77d657fa18d284f8ce29df23c"
+  },
+  "list_presets": {
+    "name": "list_presets",
+    "surface": "native",
+    "event": "list_presets",
+    "params": [
+      "category",
+      "include_unverified",
+      "include_steps"
+    ],
+    "required": [
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      false,
+      false
+    ],
+    "types": [
+      "str",
+      "bool",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "ba4e949a13bcb358d91badf584a0534b1c4d2f38929c66d2c1c40481903cec61"
+  },
+  "list_resources": {
+    "name": "list_resources",
+    "surface": "native",
+    "event": "list_resources",
+    "params": [
+      "uuid",
+      "owid",
+      "asset_kind",
+      "assetType",
+      "firstClassify",
+      "folderIdx",
+      "owner_only",
+      "name",
+      "name_prefix",
+      "name_contains",
+      "dedupe",
+      "include_fileData",
+      "limit",
+      "offset"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      null,
+      null,
+      null,
+      true,
+      false,
+      100,
+      0
+    ],
+    "types": [
+      "str",
+      "int",
+      "str",
+      "int",
+      "int",
+      "int",
+      "bool",
+      "str",
+      "str",
+      "str",
+      "bool",
+      "bool",
+      "int",
+      "int"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "fa63ce8f265b1f87b326ff4484d0b61de0a3b151181498a6f0f273651cbbf4ce"
+  },
+  "list_scene_data_types": {
+    "name": "list_scene_data_types",
+    "surface": "native",
+    "event": "list_scene_data_types",
+    "params": [],
+    "required": [],
+    "defaults": [],
+    "types": [],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa"
+  },
+  "list_skill_assets": {
+    "name": "list_skill_assets",
+    "surface": "bridged",
+    "event": "list_skill_assets",
+    "params": [
+      "asset_type",
+      "owid"
+    ],
+    "required": [
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "e9ee3bd10b8cf9ed00415da6cc6aacc4c43b549d8969fb5657badbd91ac2122d"
+  },
+  "list_skill_capabilities": {
+    "name": "list_skill_capabilities",
+    "surface": "bridged",
+    "event": "list_skill_capabilities",
+    "params": [
+      "owid"
+    ],
+    "required": [
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "cee5cea6204f5397ab4c969b60cefe1332f38af0573d8b88be7dc6d341a06c0f"
+  },
+  "list_timeline_node_types": {
+    "name": "list_timeline_node_types",
+    "surface": "bridged",
+    "event": "list_timeline_node_types",
+    "params": [
+      "kind",
+      "owid"
+    ],
+    "required": [
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "559241276b22e86b5acfab83007eb5bfa5df0d665b7dd3138254a020e1a93a7b"
+  },
+  "list_ui_component_types": {
+    "name": "list_ui_component_types",
+    "surface": "bridged",
+    "event": "list_ui_component_types",
+    "params": [],
+    "required": [],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "c8a1ac469a826ea3547ac220c7bbfdcd6b58080d4ec596ff2a0149c5ccb9b699"
+  },
+  "list_ui_images": {
+    "name": "list_ui_images",
+    "surface": "bridged",
+    "event": "list_ui_images",
+    "params": [
+      "category",
+      "limit",
+      "name_contains"
+    ],
+    "required": [
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "c06f32f94a430e8f0cf00f443632d524d0e11d021f351374bf8f1ce71de51f7d"
+  },
+  "mcp_status": {
+    "name": "mcp_status",
+    "surface": "native",
+    "event": "mcp_status",
+    "params": [],
+    "required": [],
+    "defaults": [],
+    "types": [],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa"
+  },
+  "move_ai_node": {
+    "name": "move_ai_node",
+    "surface": "bridged",
+    "event": "move_ai_node",
+    "params": [
+      "expected_revision",
+      "index",
+      "new_parent_uuid",
+      "node_uuid",
+      "owid",
+      "position",
+      "relation",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "7e891f8877a62552c07f15426b84b45e2d4de1c08e2c3d8d847a1cfc6fc7b672"
+  },
+  "move_timeline_node": {
+    "name": "move_timeline_node",
+    "surface": "bridged",
+    "event": "move_timeline_node",
+    "params": [
+      "container_path",
+      "destination_container_path",
+      "expected_revision",
+      "fork_from_global",
+      "index",
+      "node_id",
+      "owid",
+      "save",
+      "timeline_id"
+    ],
+    "required": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "6ce6ef21e6f5e2e0ee6553e1e5f85d0fed8ad5aab9724c7be4790484c5a95d2f"
+  },
+  "move_ui_node": {
+    "name": "move_ui_node",
+    "surface": "bridged",
+    "event": "move_ui_node",
+    "params": [
+      "index",
+      "new_parent_id",
+      "node_id",
+      "uiid"
+    ],
+    "required": [
+      false,
+      true,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "4295065a9111617bfbb51e8ffcb1ef61e0f956c68fb83333426508f710350972"
+  },
+  "open_prefab": {
+    "name": "open_prefab",
+    "surface": "bridged",
+    "event": "open_prefab",
+    "params": [
+      "libdir",
+      "owid",
+      "uuid"
+    ],
+    "required": [
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "fa208558815cd26c8362f90f1fd25eb98e0209b3829510ba4d926fbdd817d724"
+  },
+  "ping": {
+    "name": "ping",
+    "surface": "native",
+    "event": "ping",
+    "params": [],
+    "required": [],
+    "defaults": [],
+    "types": [],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 10,
+    "aliases": [],
+    "schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa"
+  },
+  "place_blueprint": {
+    "name": "place_blueprint",
+    "surface": "native",
+    "event": "place_blueprint",
+    "params": [
+      "key",
+      "name",
+      "name_contains",
+      "blueprint_type",
+      "modPath",
+      "x",
+      "y",
+      "z",
+      "position",
+      "distance",
+      "rotate",
+      "rotateAngle",
+      "mirrorX",
+      "replaceAll"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "str",
+      "str",
+      "int",
+      "int",
+      "int",
+      "dict",
+      "int",
+      "int",
+      "int",
+      "bool",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "4cd2f2637f22c164efbb43b65e2297a371a9de2ae2f11f36cd96663acb248328"
+  },
+  "read_debug_log": {
+    "name": "read_debug_log",
+    "surface": "native",
+    "event": "read_debug_log",
+    "params": [
+      "level",
+      "limit",
+      "script_type",
+      "clear",
+      "grep"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      50,
+      null,
+      false,
+      null
+    ],
+    "types": [
+      "int",
+      "int",
+      "str",
+      "bool",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "a08f2ffc1166a3b64de491eb036f999cd817cfaf3bb22854732214886a5dee29"
+  },
+  "remove_ai_node": {
+    "name": "remove_ai_node",
+    "surface": "bridged",
+    "event": "remove_ai_node",
+    "params": [
+      "expected_revision",
+      "node_uuid",
+      "owid",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "71c8d1cbaa525c89d8324b44a3c37e80307c2b85a32d52e7b588119d654fa0c5"
+  },
+  "remove_component": {
+    "name": "remove_component",
+    "surface": "native",
+    "event": "remove_component",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "component_name",
+      "confirm",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "bool",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "71044c630eca0ae5eb2fccc24cc3aee8e27338b78ff029f750e7467690f3f568"
+  },
+  "remove_node": {
+    "name": "remove_node",
+    "surface": "native",
+    "event": "remove_node",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "confirm",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "bool",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "0fb6ee2b13b918ad109e934e0ea18c36cd4ec7ef398c7b8711dc3e1641760205"
+  },
+  "remove_prefab_refer": {
+    "name": "remove_prefab_refer",
+    "surface": "native",
+    "event": "remove_prefab_refer",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "1238c44e6859e0b1e341ee1874798174b86dff5dafc3b26bb4bba48ed3a6476b"
+  },
+  "remove_timeline_node": {
+    "name": "remove_timeline_node",
+    "surface": "bridged",
+    "event": "remove_timeline_node",
+    "params": [
+      "container_path",
+      "expected_revision",
+      "fork_from_global",
+      "node_id",
+      "owid",
+      "save",
+      "timeline_id"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "9c878d4cef1fdf5dd3918827f9b4b55bb6a534ca7fbf3882fffdf20e4c78ec08"
+  },
+  "remove_ui_node": {
+    "name": "remove_ui_node",
+    "surface": "bridged",
+    "event": "remove_ui_node",
+    "params": [
+      "confirm",
+      "node_id",
+      "uiid"
+    ],
+    "required": [
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "a3606d466b6597d27cad91d083393207f561512dd8e51b5b78706dd6bbc98cf2"
+  },
+  "run_acceptance_batch": {
+    "name": "run_acceptance_batch",
+    "surface": "native",
+    "event": "run_acceptance_batch",
+    "params": [
+      "items",
+      "owid",
+      "libdir",
+      "include_details",
+      "strict"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      true,
+      false
+    ],
+    "types": [
+      "list",
+      "int",
+      "str",
+      "bool",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 120,
+    "aliases": [],
+    "schema_sha256": "b0ce1a1b97e88465f551bf78d7f26f1a7e94b8c4551fe674d2dbf7eb7ec0b73c"
+  },
+  "save_ai_tree": {
+    "name": "save_ai_tree",
+    "surface": "bridged",
+    "event": "save_ai_tree",
+    "params": [
+      "expected_revision",
+      "owid",
+      "strict",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "04276c4670f1638b6337213694838d6440afd9d04e36c79494d16671e8f8f32b"
+  },
+  "save_component_code": {
+    "name": "save_component_code",
+    "surface": "native",
+    "event": "save_component_code",
+    "params": [
+      "component_id",
+      "content",
+      "select_type",
+      "display_name",
+      "check"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      true
+    ],
+    "types": [
+      "str",
+      "str",
+      "list",
+      "str",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "0925fa17441ca60d050398ec43406ed085f29270f7e688d4ed67cb2becc3e768"
+  },
+  "save_prefab": {
+    "name": "save_prefab",
+    "surface": "native",
+    "event": "save_prefab",
+    "params": [
+      "uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "61294a777ed95fe555b30740aed35932d47254c7137d6708204c6e3099641fa7"
+  },
+  "save_ui_project": {
+    "name": "save_ui_project",
+    "surface": "bridged",
+    "event": "save_ui_project",
+    "params": [
+      "uiid"
+    ],
+    "required": [
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "0567df6e3fd859da80bf685e063559bbcdd2d68b4cef8782497a85343bfe9297"
+  },
+  "screenshot_prefab": {
+    "name": "screenshot_prefab",
+    "surface": "bridged",
+    "event": "screenshot_prefab",
+    "params": [
+      "libdir",
+      "owid",
+      "prefab_uuid"
+    ],
+    "required": [
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "f3b664414d507d406bd5236d6d6c4e6209decbc3546977713761b62f0313fceb"
+  },
+  "set_ai_node_param": {
+    "name": "set_ai_node_param",
+    "surface": "bridged",
+    "event": "set_ai_node_param",
+    "params": [
+      "expected_revision",
+      "node_uuid",
+      "owid",
+      "param_key",
+      "tree_uuid",
+      "value"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      true,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "7e881782943cc7e52107325ca277babff98adfdb97d7aa5d0523a20b00c17db3"
+  },
+  "set_property": {
+    "name": "set_property",
+    "surface": "native",
+    "event": "set_property",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "component_name",
+      "property_name",
+      "value",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "str",
+      "any",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "dc3907c7f2ccc21d2ddd3ab63653ce05ca3e0194390c6eff3a24ba06314ebc3b"
+  },
+  "set_timeline_node_params": {
+    "name": "set_timeline_node_params",
+    "surface": "bridged",
+    "event": "set_timeline_node_params",
+    "params": [
+      "container_path",
+      "expected_revision",
+      "fork_from_global",
+      "node_id",
+      "owid",
+      "params",
+      "save",
+      "timeline_id"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "8361412bbd95f28999d1a0629fbf004bb0bedc3fe35a60f9c195964150ef5af5"
+  },
+  "set_ui_component_property": {
+    "name": "set_ui_component_property",
+    "surface": "bridged",
+    "event": "set_ui_component_property",
+    "params": [
+      "node_id",
+      "property",
+      "uiid",
+      "value"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "495493b55ca0f9437a00f40f0173a039f75ed0607073e4257254c820b05b9ebe"
+  },
+  "set_ui_node_props": {
+    "name": "set_ui_node_props",
+    "surface": "bridged",
+    "event": "set_ui_node_props",
+    "params": [
+      "node_id",
+      "props",
+      "uiid"
+    ],
+    "required": [
+      true,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "10380e9494cd6c3177207d4e4d0043a548ea8354bbdba252c1f677224098ebde"
+  },
+  "unbind_ai_node_param": {
+    "name": "unbind_ai_node_param",
+    "surface": "bridged",
+    "event": "unbind_ai_node_param",
+    "params": [
+      "expected_revision",
+      "fallback_value",
+      "node_uuid",
+      "owid",
+      "param_key",
+      "tree_uuid"
+    ],
+    "required": [
+      true,
+      false,
+      true,
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "7401b49dd34d94db580df6555a8f8fa5400da381588777ec268d6e4c1a5bd029"
+  },
+  "update_ai_blackboard_variable": {
+    "name": "update_ai_blackboard_variable",
+    "surface": "bridged",
+    "event": "update_ai_blackboard_variable",
+    "params": [
+      "default_value",
+      "expected_revision",
+      "name",
+      "owid",
+      "tree_uuid",
+      "var_type",
+      "variable_uuid"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "993ef0f6d76c513b4fcc65cb907725385cf531fe5152e8afeb565ced001d73f3"
+  },
+  "update_node": {
+    "name": "update_node",
+    "surface": "native",
+    "event": "update_node",
+    "params": [
+      "prefab_uuid",
+      "node_uuid",
+      "owid",
+      "libdir",
+      "name",
+      "active",
+      "position",
+      "rotation",
+      "scale"
+    ],
+    "required": [
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "str",
+      "int",
+      "str",
+      "str",
+      "bool",
+      "list",
+      "list",
+      "list"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "c4e1b13d12585930200f6ebafb294edbed616f465c6bf1b7322530bb397c6e09"
+  },
+  "update_skill_asset": {
+    "name": "update_skill_asset",
+    "surface": "bridged",
+    "event": "update_skill_asset",
+    "params": [
+      "active_modules",
+      "base_property_patch",
+      "consumptions",
+      "dry_run",
+      "expected_revision",
+      "fork_from_global",
+      "owid",
+      "passive_modules",
+      "skill_name"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "20e36bdf8fddde243aaac0abe74ba87251c6b4bba126fc969c0a3cc123130e38"
+  },
+  "update_timeline_asset": {
+    "name": "update_timeline_asset",
+    "surface": "bridged",
+    "event": "update_timeline_asset",
+    "params": [
+      "dry_run",
+      "expected_revision",
+      "fork_from_global",
+      "owid",
+      "patch",
+      "timeline_id"
+    ],
+    "required": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "7a366f754de418d00c58f097fed3580ff172f1def7b88035a014f73621de44af"
+  },
+  "validate_ai_tree": {
+    "name": "validate_ai_tree",
+    "surface": "bridged",
+    "event": "validate_ai_tree",
+    "params": [
+      "owid",
+      "revision",
+      "strict",
+      "tree_uuid"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "621eefcc0830d13e5e19e9ca0bb2e276e8b5560439b5070b8f7268dc1533bd06"
+  },
+  "validate_prefab": {
+    "name": "validate_prefab",
+    "surface": "native",
+    "event": "validate_prefab",
+    "params": [
+      "prefab_uuid",
+      "owid",
+      "libdir"
+    ],
+    "required": [
+      true,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null
+    ],
+    "types": [
+      "str",
+      "int",
+      "str"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "ab0a8a21a6f6693f773db63185158a14356b1a92de3731fda5d7f08d40d7269c"
+  },
+  "validate_skill_bundle": {
+    "name": "validate_skill_bundle",
+    "surface": "bridged",
+    "event": "validate_skill_bundle",
+    "params": [
+      "bundle",
+      "owid",
+      "skill_name",
+      "strict"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "21504e8f18cccf8548c6bff08161500c85e79d8a47f5261e7ad78391722788d0"
+  },
+  "wait_prefab_saved": {
+    "name": "wait_prefab_saved",
+    "surface": "bridged",
+    "event": "wait_prefab_saved",
+    "params": [
+      "libdir",
+      "owid",
+      "uuid"
+    ],
+    "required": [
+      false,
+      false,
+      true
+    ],
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "7eeccb7c83f1b0787985473df6fa225504ab961d05777101da0b68069b862f55"
+  },
+  "wait_saved": {
+    "name": "wait_saved",
+    "surface": "native",
+    "event": "wait_saved",
+    "params": [
+      "request_id",
+      "uuid",
+      "name",
+      "name_prefix",
+      "asset_kind",
+      "limit",
+      "dedupe"
+    ],
+    "required": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "defaults": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      20,
+      true
+    ],
+    "types": [
+      "str",
+      "str",
+      "str",
+      "str",
+      "str",
+      "int",
+      "bool"
+    ],
+    "handler": null,
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "timeout": 60,
+    "aliases": [],
+    "schema_sha256": "8eae7b0b8204c253a02822c952797aa30d97d06daf1cd3976454837f4b7b498b"
+  }
+}

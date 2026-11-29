@@ -1,0 +1,53 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "workspace.maxPreload": 100,
+  "runtime.version": "LuaJIT",
+  "diagnostics": {
+    "globals": [
+      "GetInst",
+      "UGCGetInst",
+      "AccountManager",
+      "WorldMgr",
+      "ModPacksDataManager",
+      "Service",
+      "CurMainPlayer",
+      "UGCBluePrintMgrIns",
+      "BLOCK_SIZE",
+      "cjson",
+      "MWRCClient",
+      "MWRCWebSocket",
+      "threadpool",
+      "SceneTreeDefine",
+      "ObjType",
+      "ObjType2ModType",
+      "UgcAssetType",
+      "ComponentSourceType",
+      "ModScriptSourceType",
+      "ComponentRunEnv",
+      "CmpLogType",
+      "CmpEnvEnum",
+      "Mod_Block",
+      "Mod_Item",
+      "Mod_Monster",
+      "Mod_Status",
+      "Mod_Actor",
+      "EnvSetData",
+      "VisualCodeDef",
+      "UGCResourceDef",
+      "ClassList",
+      "UGCClassList",
+      "LuaInterface",
+      "ModPackEditorMgr",
+      "SceneTreeFileMgr",
+      "copy_table",
+      "g_developerUI",
+      "UIEditorDef"
+    ],
+    "disable": [
+      "undefined-global"
+    ]
+  },
+  "workspace.ignoreDir": [
+    ".omo"
+  ]
+}

@@ -1,0 +1,1610 @@
+"""Declarative tool definitions for the Mini World MCP server.
+
+``TOOL_DEFS`` holds the 52 native tools; each maps 1:1 to an entry in
+``tests/tool_snapshot.json``.  The 68 bridged tools are read verbatim from
+``contract/official_catalog.json`` by ``load_bridged_tool_defs`` so their
+official ``inputSchema`` is the only source for their parameters.  Together
+they are the 120 advertised tools.  The 14 folded official names are adapter
+rows in ``knowledge/compat-map.md`` and are never advertised.
+
+The test ``tests/test_tool_snapshot.py`` validates name/event/params/required/
+schema hash/annotations/timeout/surface/aliases for the whole registry.
+"""
+
+import json
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+# ---------------------------------------------------------------------------
+# Sentinel for optional parameters whose snapshot default is null.
+# ``Param.default`` must be non-None for optional params (test requirement),
+# but the handler signature should use ``None`` for these params so the
+# Lua side receives ``nil`` (maintaining ``args or {}`` compatibility).
+# ---------------------------------------------------------------------------
+
+
+class _Unset:
+    """Singleton sentinel — ``is not None`` yet semantically 'unset'."""
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self) -> str:
+        return "<UNSET>"
+
+    def __bool__(self) -> bool:
+        return False
+
+
+_UNSET: Any = _Unset()
+
+
+# ---------------------------------------------------------------------------
+# Script source type enum (shared with plugin.py)
+# ---------------------------------------------------------------------------
+
+
+class ScriptSourceType(Enum):
+    Official = 1
+    DevTrigger = 2  # was (2,) — bug fixed
+    DevScript = 3
+
+
+# ---------------------------------------------------------------------------
+# Data classes
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Param:
+    name: str
+    type: str  # "str"|"int"|"bool"|"list"|"dict"|"any"|"enum"
+    required: bool = False
+    default: Any = None
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class ToolDef:
+    name: str
+    event: str
+    description: str
+    params: tuple[Param, ...] = ()
+    read_only: bool = False
+    destructive: bool = False
+    idempotent: bool = False
+    open_world: bool = False
+    # How long the game is given to answer before the MCP call fails with
+    # TIMEOUT.  Only the four honest classes 10/30/60/120 are used: 10 for
+    # trivial reads, 30 for ordinary edits, 60 for saves/serialization and
+    # 120 for multi-item acceptance batches.  FastMCP gets timeout + 10s so
+    # this server-side deadline always fires first.
+    timeout: int = 30
+
+    def annotations(self) -> dict[str, bool]:
+        """Return the four MCP hints for this tool (worst case, never per-arg)."""
+        return {
+            "readOnlyHint": self.read_only,
+            "destructiveHint": self.destructive,
+            "idempotentHint": self.idempotent,
+            "openWorldHint": self.open_world,
+        }
+
+
+@dataclass(frozen=True)
+class BridgedToolDef:
+    """One official tool dispatched through its module and symbol.
+
+    ``parameters`` is the catalog's ``inputSchema`` object, unchanged.  There
+    is deliberately no second schema representation: the generated Lua table
+    and this Python view both come from the same JSON file.
+    """
+
+    name: str
+    module: str
+    symbol: str
+    description: str
+    parameters: dict[str, Any]
+    timeout: int
+    read_only: bool
+    destructive: bool
+    idempotent: bool
+    open_world: bool
+    aliases: tuple[str, ...] = ()
+
+    @property
+    def event(self) -> str:
+        return self.name
+
+    def annotations(self) -> dict[str, bool]:
+        return {
+            "readOnlyHint": self.read_only,
+            "destructiveHint": self.destructive,
+            "idempotentHint": self.idempotent,
+            "openWorldHint": self.open_world,
+        }
+
+
+CATALOG_PATH = Path(__file__).with_name("contract") / "official_catalog.json"
+
+
+# ---------------------------------------------------------------------------
+# TOOL_DEFS — 52 native tools, one entry per snapshot key
+# ---------------------------------------------------------------------------
+
+TOOL_DEFS: tuple[ToolDef, ...] = (
+    # ── 1. get_state ────────────────────────────────────────────────────────
+    ToolDef(
+        name="get_state",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_state",
+        description=(
+            "Return the current player identity and world context. "
+            "Includes the numeric uin, display name, map id, map name and "
+            "owid. Use this as a quick connectivity test, or to obtain the "
+            "owid that other tools accept as an explicit argument."
+        ),
+    ),
+    # ── 2. get_component_info ───────────────────────────────────────────────
+    ToolDef(
+        name="get_component_info",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_component_info",
+        description=(
+            "Read the metadata JSON of a registered script/trigger component "
+            "by its component_id. Returns the full ComponentInfo structure "
+            "including sourceType, selectType and displayName. "
+            "Pass mod_id to scope to a specific mod; omit for the current map."
+        ),
+        params=(
+            Param(
+                "component_id",
+                "str",
+                required=True,
+                description="The unique component id (uiid) to look up.",
+            ),
+            Param(
+                "mod_id",
+                "str",
+                default=_UNSET,
+                description="Optional mod scope; defaults to current map.",
+            ),
+        ),
+    ),
+    # ── 3. get_component_code ───────────────────────────────────────────────
+    ToolDef(
+        name="get_component_code",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_component_code",
+        description=(
+            "Read the Lua source code of a registered script/trigger component. "
+            "Returns the raw code string. Pass mod_id to scope to a specific mod."
+        ),
+        params=(
+            Param(
+                "component_id",
+                "str",
+                required=True,
+                description="The unique component id (uiid) to read code from.",
+            ),
+            Param(
+                "mod_id",
+                "str",
+                default=_UNSET,
+                description="Optional mod scope; defaults to current map.",
+            ),
+        ),
+    ),
+    # ── 4. get_cur_map_mods ─────────────────────────────────────────────────
+    ToolDef(
+        name="get_cur_map_mods",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_cur_map_mods",
+        description=(
+            "List all mod packs currently loaded in the active map. "
+            "Returns the ModPacksDataManager map store mods table. "
+            "Useful for discovering which mod_ids are available."
+        ),
+    ),
+    # ── 5. save_component_code ──────────────────────────────────────────────
+    ToolDef(
+        name="save_component_code",
+        timeout=60,
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="save_component_code",
+        description=(
+            "Write new Lua source code to an existing script/trigger component. "
+            "The component must already exist and have sourceType=ScriptDev. "
+            "When check=true (default), the code is syntax-checked via "
+            "CheckCmpCode before saving."
+        ),
+        params=(
+            Param("component_id", "str", required=True, description="Target component id (uiid)."),
+            Param("content", "str", required=True, description="Full Lua source code to write."),
+            Param(
+                "select_type",
+                "list",
+                default=_UNSET,
+                description="Override selectType array (rare).",
+            ),
+            Param("display_name", "str", default=_UNSET, description="Override display name."),
+            Param("check", "bool", default=True, description="Run CheckCmpCode before saving."),
+        ),
+    ),
+    # ── 6. exec_ugc_code ────────────────────────────────────────────────────
+    ToolDef(
+        name="exec_ugc_code",
+        timeout=60,
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="exec_ugc_code",
+        description=(
+            "Execute a Lua snippet inside the UGC 3.0 sandboxed script "
+            "environment. The sandbox exposes all registered UGC APIs but "
+            "restricts debug/io/loadstring. To access restricted modules, "
+            "read them from the GlobalEnv table injected before execution. "
+            "script_source_type controls the fenv; default is DevScript."
+        ),
+        params=(
+            Param("code", "str", required=True, description="Lua source code to execute."),
+            Param("name", "str", default="agent_lua", description="Chunk name for error messages."),
+            Param(
+                "mod_id",
+                "str",
+                default=_UNSET,
+                description="Mod id for fenv resolution; None uses map default.",
+            ),
+            Param(
+                "script_source_type",
+                "enum",
+                default=ScriptSourceType.DevScript,
+                description="ScriptSourceType enum value.",
+            ),
+        ),
+    ),
+    # ── 7. exec_code ────────────────────────────────────────────────────────
+    ToolDef(
+        name="exec_code",
+        timeout=60,
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="exec_code",
+        description=(
+            "Execute a Lua snippet in the **global** Lua environment (_G), "
+            "outside the UGC sandbox. Use this for low-level debugging or "
+            "accessing engine internals that the sandbox blocks. "
+            "Returns {success, result} where result is the first pcall return."
+        ),
+        params=(
+            Param("code", "str", required=True, description="Lua source code to execute."),
+            Param("name", "str", default="agent_lua", description="Chunk name for error messages."),
+        ),
+    ),
+    # ── 8. ping ─────────────────────────────────────────────────────────────
+    ToolDef(
+        name="ping",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="ping",
+        description=(
+            "Health check. Returns the game client's os.time() and a fixed "
+            "'pong' string. Use to verify the event bus round-trip is alive."
+        ),
+    ),
+    # ── 9. mcp_status ───────────────────────────────────────────────────────
+    ToolDef(
+        name="mcp_status",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="mcp_status",
+        description=(
+            "Report the full MCP bridge health: current uin/owid, whether "
+            "ScenePrefabMgr is loaded and logged on, the currently opened "
+            "prefab (if any), and all loaded lib directories with prefab counts."
+        ),
+    ),
+    # ── 10. list_component_types ────────────────────────────────────────────
+    ToolDef(
+        name="list_component_types",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_component_types",
+        description=(
+            "List every component type available in the current runtime via "
+            "SchemaExporter:BuildComponentCatalog(). Each entry includes "
+            "property definitions, types and defaults. "
+            "Pass name_filter to substring-match component names (case-insensitive)."
+        ),
+        params=(
+            Param(
+                "name_filter",
+                "str",
+                default=_UNSET,
+                description="Case-insensitive substring to filter component names.",
+            ),
+            Param(
+                "limit",
+                "int",
+                default=100,
+                description="Max component entries (1-1000); total reports the match count.",
+            ),
+        ),
+    ),
+    # ── 11. list_scene_data_types ───────────────────────────────────────────
+    ToolDef(
+        name="list_scene_data_types",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_scene_data_types",
+        description=(
+            "List all SceneData primitive types (Number, Vector3, Color, "
+            "Enum, Array, etc.) via SchemaExporter:BuildSceneDataTypeList(). "
+            "Useful for understanding what types a component property can hold."
+        ),
+    ),
+    # ── 12. list_prefabs ────────────────────────────────────────────────────
+    ToolDef(
+        name="list_prefabs",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_prefabs",
+        description=(
+            "List the prefabs currently loaded in the map's default lib for "
+            "the given owid. Returns UUID, name, classType and node count per "
+            "prefab, plus total and truncated so a large library can be paged "
+            "by raising limit. If owid is omitted the current world id is used."
+        ),
+        params=(
+            Param(
+                "owid", "int", default=_UNSET, description="Owner world id; defaults to current."
+            ),
+            Param(
+                "libdir",
+                "str",
+                default=_UNSET,
+                description="Explicit lib directory; overrides owid.",
+            ),
+            Param(
+                "limit",
+                "int",
+                default=200,
+                description="Maximum prefabs to return (1-1000); total reports the library size.",
+            ),
+        ),
+    ),
+    # ── 13. create_prefab ───────────────────────────────────────────────────
+    ToolDef(
+        name="create_prefab",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_prefab",
+        description=(
+            "Create a new empty prefab and add it to the map's lib. "
+            "Supports three creation paths: from an official template "
+            "(official_cfgid + official_mod_type), from a template_id string, "
+            "or a plain NewPrefab by classType. The official path falls back "
+            "to fallback_template_id or fallback_classType when the official "
+            "template is not found. UUID is auto-generated. "
+            "For template/kind prefabs prefer create_prefab_from_template, "
+            "create_block_prefab, create_item_prefab, create_object_prefab or "
+            "create_official_prefab_copy, which use the official template pipeline."
+        ),
+        params=(
+            Param("name", "str", default="new_prefab", description="Prefab name."),
+            Param("classType", "str", default="Entity", description="ObjType name or number."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("template_id", "str", default=_UNSET, description="CreateProjectByTemplate id."),
+            Param("official_cfgid", "int", default=_UNSET, description="Official template cfg id."),
+            Param(
+                "official_mod_type",
+                "str",
+                default=_UNSET,
+                description="Mod type for official template (block/item/monster/...).",
+            ),
+            Param(
+                "official_fallback_classType",
+                "str",
+                default=_UNSET,
+                description="Fallback classType when official template fails.",
+            ),
+            Param(
+                "official_fallback_template_id",
+                "str",
+                default=_UNSET,
+                description="Fallback template id when official template fails.",
+            ),
+        ),
+    ),
+    # ── 14. save_prefab ─────────────────────────────────────────────────────
+    ToolDef(
+        name="save_prefab",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="save_prefab",
+        description=(
+            "Serialize a prefab to JSON and write it to disk as .uprefab via "
+            "UGCMapResourceMgr:SaveContent(). Returns the byte count and a "
+            "save_status snapshot showing memory/resource/mod-definition readiness."
+        ),
+        params=(
+            Param("uuid", "str", required=True, description="Prefab UUID to save."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 15. delete_prefab ───────────────────────────────────────────────────
+    ToolDef(
+        name="delete_prefab",
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="delete_prefab",
+        description=(
+            "Delete a prefab from the lib and from disk. **Destructive** — "
+            "requires confirm=true. Checks ownership (uin match) before "
+            "deleting. The prefab is removed from ScenePrefabMgr.LibDB."
+        ),
+        params=(
+            Param("uuid", "str", required=True, description="Prefab UUID to delete."),
+            Param("confirm", "bool", required=True, description="Must be true to proceed."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 16. get_prefab_tree ─────────────────────────────────────────────────
+    ToolDef(
+        name="get_prefab_tree",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_prefab_tree",
+        description=(
+            "Return the full serialized prefab tree (Prefab → Node → "
+            "Component → SceneData) as JSON using NormalSerialize format. "
+            "Use this to inspect the complete structure of a prefab."
+        ),
+        params=(
+            Param("uuid", "str", required=True, description="Prefab UUID."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 17. get_prefab_dependencies ─────────────────────────────────────────
+    ToolDef(
+        name="get_prefab_dependencies",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_prefab_dependencies",
+        description=(
+            "Scan a prefab for external UGC resource dependencies (Model, "
+            "Material, Item, PrefabRefer, etc.) using DependencyScanner. "
+            "Returns a list of resource ids the prefab depends on."
+        ),
+        params=(
+            Param("uuid", "str", required=True, description="Prefab UUID."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 18. add_node ────────────────────────────────────────────────────────
+    ToolDef(
+        name="add_node",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="add_node",
+        description=(
+            "Add a node to a prefab. If the prefab has no root yet, omit "
+            "parent_uuid and the new node becomes the root. Otherwise "
+            "parent_uuid is required. Default node_type is 'emptynode'."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("name", "str", default=_UNSET, description="Node display name."),
+            Param(
+                "node_type", "str", default=_UNSET, description="Node type (default 'emptynode')."
+            ),
+            Param(
+                "parent_uuid", "str", default=_UNSET, description="Parent node UUID; omit for root."
+            ),
+        ),
+    ),
+    # ── 19. remove_node ─────────────────────────────────────────────────────
+    ToolDef(
+        name="remove_node",
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="remove_node",
+        description=(
+            "Remove a node and its entire subtree from a prefab. **Destructive** "
+            "— requires confirm=true. No live instance is needed. If the node "
+            "is the prefab root, the root is set to nil."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Node UUID to remove."),
+            Param("confirm", "bool", required=True, description="Must be true to proceed."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 20. list_nodes ──────────────────────────────────────────────────────
+    ToolDef(
+        name="list_nodes",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_nodes",
+        description=(
+            "List all nodes in a prefab as a flat array with parent_uuid "
+            "information for hierarchy reconstruction. Includes uuid, name, "
+            "active state, children and component names per node."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 21. update_node ─────────────────────────────────────────────────────
+    ToolDef(
+        name="update_node",
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="update_node",
+        description=(
+            "Set basic node properties and/or transform. Supports name, "
+            "active, position, rotation and scale. Transform vectors are "
+            "[x, y, z] arrays. A Transform component is auto-created if "
+            "missing when position/rotation/scale are provided."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("name", "str", default=_UNSET, description="New node name."),
+            Param("active", "bool", default=_UNSET, description="Active state."),
+            Param("position", "list", default=_UNSET, description="[x, y, z] position."),
+            Param("rotation", "list", default=_UNSET, description="[x, y, z] rotation."),
+            Param("scale", "list", default=_UNSET, description="[x, y, z] scale."),
+        ),
+    ),
+    # ── 22. add_component ───────────────────────────────────────────────────
+    ToolDef(
+        name="add_component",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="add_component",
+        description=(
+            "Add a component to a node by name. The component must not "
+            "already exist on the node. Default property values are merged "
+            "automatically from the component schema."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            Param("component_name", "str", required=True, description="Component type name."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 23. remove_component ────────────────────────────────────────────────
+    ToolDef(
+        name="remove_component",
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="remove_component",
+        description=(
+            "Remove a component from a node by name. **Destructive** — "
+            "requires confirm=true. The component must exist on the node."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            Param(
+                "component_name", "str", required=True, description="Component type name to remove."
+            ),
+            Param("confirm", "bool", required=True, description="Must be true to proceed."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 24. list_node_components ────────────────────────────────────────────
+    ToolDef(
+        name="list_node_components",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_node_components",
+        description=(
+            "List all components on a node with their current property "
+            "values. Returns component name, displayName and properties array."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 25. set_property ────────────────────────────────────────────────────
+    ToolDef(
+        name="set_property",
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="set_property",
+        description=(
+            "Set a property value on a component. The value format depends "
+            "on the SceneData type (number, string, bool, array, etc.). "
+            "CSV-backed properties are auto-created if missing. "
+            "Array properties should use array_op instead."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            Param("component_name", "str", required=True, description="Component type name."),
+            Param("property_name", "str", required=True, description="Property name to set."),
+            Param(
+                "value",
+                "any",
+                required=True,
+                description="New value (type depends on SceneData type).",
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 26. get_component_schema_for_node ───────────────────────────────────
+    ToolDef(
+        name="get_component_schema_for_node",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_component_schema_for_node",
+        description=(
+            "Return the merged schema of a component as installed on a "
+            "specific node. Combines the registry definition with the "
+            "current property values, including sptype, enumDef and customDef."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            Param("component_name", "str", required=True, description="Component type name."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 27. array_op ────────────────────────────────────────────────────────
+    ToolDef(
+        name="array_op",
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="array_op",
+        description=(
+            "Unified array property operations: add, set_member, remove, "
+            "clear and list. The action parameter selects the operation. "
+            "For add/set_member/remove, index is required (1-based). "
+            "For add, value initializes the new item; for set_member it is "
+            "the member value. extraData is passed through to SetItemMemberValue."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            Param("component_name", "str", required=True, description="Component type name."),
+            Param("property_name", "str", required=True, description="Array property name."),
+            Param(
+                "action",
+                "str",
+                required=True,
+                description="Action: add/set_member/remove/clear/list.",
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("index", "int", default=_UNSET, description="1-based array index."),
+            Param(
+                "member_name",
+                "str",
+                default=_UNSET,
+                description="Member name for set_member action.",
+            ),
+            Param(
+                "value",
+                "any",
+                default=_UNSET,
+                description="Value for the add (initial item value) or set_member action.",
+            ),
+            Param(
+                "extraData", "any", default=_UNSET, description="Extra data for set_member action."
+            ),
+            Param(
+                "replace_when_index_equal_size",
+                "bool",
+                default=False,
+                description="Replace last item when index equals array size.",
+            ),
+        ),
+    ),
+    # ── 28. add_prefab_refer ────────────────────────────────────────────────
+    ToolDef(
+        name="add_prefab_refer",
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="add_prefab_refer",
+        description=(
+            "Attach a PrefabRefer on a node, pointing to another prefab's "
+            "root. Rejects self-reference and cyclic references. "
+            "The target prefab must exist in the lib."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Source prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Node to attach refer on."),
+            Param("target_prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 29. remove_prefab_refer ─────────────────────────────────────────────
+    ToolDef(
+        name="remove_prefab_refer",
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="remove_prefab_refer",
+        description=(
+            "Disconnect the PrefabRefer on a node. The node itself remains; "
+            "only the reference is removed. Returns the previous target UUID."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Node with the refer."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 30. get_prefab_refer ────────────────────────────────────────────────
+    ToolDef(
+        name="get_prefab_refer",
+        timeout=10,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_prefab_refer",
+        description=(
+            "Read the PrefabRefer info on a node (if any). Returns "
+            "target_prefab_uuid, target_root_index and whether the target "
+            "exists in the current lib."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            Param("node_uuid", "str", required=True, description="Node to inspect."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 31. find_prefab_refers ──────────────────────────────────────────────
+    ToolDef(
+        name="find_prefab_refers",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="find_prefab_refers",
+        description=(
+            "Walk a prefab and list every PrefabRefer in it. Marks which "
+            "targets are dangling (missing from the lib). Useful for "
+            "dependency auditing before deletion."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Prefab UUID to scan."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 32. create_config_asset ─────────────────────────────────────────────
+    ToolDef(
+        name="create_config_asset",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_config_asset",
+        description=(
+            "Create a map-owned config asset (skybox, filter or emitter) "
+            "without opening the editor. Builds asset data from built-in "
+            "templates, merges optional properties, and writes via "
+            "ResourceDataMgr:NewAssetFileData()."
+        ),
+        params=(
+            Param(
+                "asset_kind",
+                "str",
+                required=True,
+                description="Asset kind: skybox, filter or emitter.",
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("name", "str", default=_UNSET, description="Asset name."),
+            Param(
+                "folderIdx",
+                "int",
+                default=_UNSET,
+                description="Folder index (150 for skybox/filter, 109 for emitter).",
+            ),
+            Param(
+                "template_index", "int", default=1, description="Template index for skybox/filter."
+            ),
+            Param(
+                "version",
+                "str",
+                default=_UNSET,
+                description="Version string; defaults to current editor version.",
+            ),
+            Param(
+                "reload", "bool", default=True, description="Reload resource data after creation."
+            ),
+            Param(
+                "include_fileData",
+                "bool",
+                default=False,
+                description="Include raw file data in response.",
+            ),
+            Param(
+                "properties",
+                "dict",
+                default=_UNSET,
+                description="Extra properties to merge into asset data.",
+            ),
+        ),
+    ),
+    # ── 33. create_material_asset ───────────────────────────────────────────
+    ToolDef(
+        name="create_material_asset",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_material_asset",
+        description=(
+            "Create a default material asset via UGCResourceServerV3. "
+            "This is asynchronous — the response includes a request_id; "
+            "poll wait_saved with that id to check completion."
+        ),
+        params=(
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("name", "str", default=_UNSET, description="Material name."),
+            Param("folderIdx", "int", default=_UNSET, description="Folder index."),
+            Param(
+                "material_kind",
+                "str",
+                default=_UNSET,
+                description="Material kind (object, block, etc.).",
+            ),
+        ),
+    ),
+    # ── 34. create_effect_asset ─────────────────────────────────────────────
+    ToolDef(
+        name="create_effect_asset",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_effect_asset",
+        description=(
+            "Create a default particle effect asset via UGCResourceServerV3. "
+            "This is asynchronous — poll wait_saved with the returned "
+            "request_id to check completion."
+        ),
+        params=(
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("name", "str", default=_UNSET, description="Effect name."),
+            Param("folderIdx", "int", default=_UNSET, description="Folder index."),
+        ),
+    ),
+    # ── 35. create_script_component ─────────────────────────────────────────
+    ToolDef(
+        name="create_script_component",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_script_component",
+        description=(
+            "Create a developer script component resource. By default this "
+            "is headless and writes the default script file. Pass "
+            "open_editor=true to open VisualCode. component_scope maps to "
+            "ObjType (world/entity/player/block/...). Pass code to save "
+            "initial source instead of the template."
+        ),
+        params=(
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("name", "str", default=_UNSET, description="Component name."),
+            Param(
+                "display_name", "str", default=_UNSET, description="Display name for the component."
+            ),
+            Param(
+                "component_scope",
+                "str",
+                default=_UNSET,
+                description="ObjType scope: world/entity/player/block/...",
+            ),
+            Param(
+                "selectType",
+                "list",
+                default=_UNSET,
+                description="Explicit selectType array (overrides scope).",
+            ),
+            Param(
+                "uiid",
+                "str",
+                default=_UNSET,
+                description="Explicit component id; auto-generated if omitted.",
+            ),
+            Param("code", "str", default=_UNSET, description="Initial Lua source code."),
+            Param(
+                "open_editor", "bool", default=False, description="Open VisualCode after creation."
+            ),
+            Param("run_in_editor", "bool", default=False, description="Set runEnv to RunAndEdit."),
+            Param(
+                "run_env",
+                "str",
+                default=_UNSET,
+                description="Run environment: RunAndEdit/OnlyEdit/OnlyRun.",
+            ),
+            Param(
+                "objType",
+                "int",
+                default=_UNSET,
+                description="Explicit ObjType number (overrides scope).",
+            ),
+        ),
+    ),
+    # ── 36. create_trigger_component ────────────────────────────────────────
+    ToolDef(
+        name="create_trigger_component",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_trigger_component",
+        description=(
+            "Create a developer trigger component resource. Requires "
+            "open_editor=true because trigger resources need a VisualCode "
+            "project/content file. component_scope maps to ObjType."
+        ),
+        params=(
+            Param(
+                "open_editor",
+                "bool",
+                default=True,
+                description="Must be true for trigger components.",
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("name", "str", default=_UNSET, description="Component name."),
+            Param(
+                "display_name", "str", default=_UNSET, description="Display name for the component."
+            ),
+            Param(
+                "component_scope",
+                "str",
+                default=_UNSET,
+                description="ObjType scope: world/entity/player/block/...",
+            ),
+            Param(
+                "selectType",
+                "list",
+                default=_UNSET,
+                description="Explicit selectType array (overrides scope).",
+            ),
+            Param(
+                "uiid",
+                "str",
+                default=_UNSET,
+                description="Explicit component id; auto-generated if omitted.",
+            ),
+            Param(
+                "objType",
+                "int",
+                default=_UNSET,
+                description="Explicit ObjType number (overrides scope).",
+            ),
+        ),
+    ),
+    # ── 37. create_ui_project ───────────────────────────────────────────────
+    ToolDef(
+        name="create_ui_project",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_ui_project",
+        description=(
+            "Create a map UI project. By default the project is created "
+            "headlessly; pass open_editor=true to show the UI editor. "
+            "The project is saved and optionally closed after creation."
+        ),
+        params=(
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("name", "str", default=_UNSET, description="Project name."),
+            Param(
+                "open_editor", "bool", default=False, description="Open UI editor after creation."
+            ),
+            Param("folderIdx", "int", default=150, description="Folder index."),
+            Param(
+                "register_resource", "bool", default=False, description="Register as map resource."
+            ),
+            Param(
+                "auto_add_trigger", "bool", default=True, description="Auto-add trigger component."
+            ),
+            Param(
+                "close_after_create",
+                "bool",
+                default=False,
+                description="Close editor after creation.",
+            ),
+            Param("bind_to_scene", "bool", default=True, description="Bind UI to current scene."),
+        ),
+    ),
+    # ── 38. create_ai_tree ──────────────────────────────────────────────────
+    ToolDef(
+        name="create_ai_tree",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_ai_tree",
+        description=(
+            "Create an AI behavior tree project. Defaults to headless "
+            "creation and save; pass open_editor=true to enter the AI "
+            "editor. The tree is created in the map's CustomAI lib directory."
+        ),
+        params=(
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("name", "str", default=_UNSET, description="AI tree name."),
+            Param("libdir", "str", default=_UNSET, description="Explicit AI lib directory."),
+            Param(
+                "open_editor", "bool", default=False, description="Open AI editor after creation."
+            ),
+            Param("fromId", "int", default=1, description="From id for AI editor."),
+        ),
+    ),
+    # ── 39. list_resources ──────────────────────────────────────────────────
+    ToolDef(
+        name="list_resources",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_resources",
+        description=(
+            "List ResourceDataMgr and current-map resources with optional "
+            "filters. Combines results from both data sources and deduplicates. "
+            "Returns resource metadata (uuid, name, assetType, folderIdx). "
+            "Pass uuid to get the folded get_resource_info contract: a single "
+            "resource with found/source/resource (and fileData when "
+            "include_fileData=true)."
+        ),
+        params=(
+            Param(
+                "uuid",
+                "str",
+                default=_UNSET,
+                description="Return one resource by UUID instead of a list (get_resource_info).",
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param(
+                "asset_kind",
+                "str",
+                default=_UNSET,
+                description="Asset kind filter (prefab/skybox/filter/...).",
+            ),
+            Param("assetType", "int", default=_UNSET, description="Numeric asset type filter."),
+            Param("firstClassify", "int", default=_UNSET, description="First classify filter."),
+            Param("folderIdx", "int", default=_UNSET, description="Folder index filter."),
+            Param("owner_only", "bool", default=False, description="Only show owned resources."),
+            Param("name", "str", default=_UNSET, description="Exact name match."),
+            Param("name_prefix", "str", default=_UNSET, description="Name prefix filter."),
+            Param("name_contains", "str", default=_UNSET, description="Name substring filter."),
+            Param("dedupe", "bool", default=True, description="Remove duplicate UUIDs."),
+            Param(
+                "include_fileData",
+                "bool",
+                default=False,
+                description="Include raw fileData in the single-resource response.",
+            ),
+            Param("limit", "int", default=100, description="Max results per page (1-500)."),
+            Param(
+                "offset",
+                "int",
+                default=0,
+                description="Matches to skip before the page; use it to page past limit.",
+            ),
+        ),
+    ),
+    # ── 40. wait_saved ──────────────────────────────────────────────────────
+    ToolDef(
+        name="wait_saved",
+        timeout=60,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="wait_saved",
+        description=(
+            "Poll resource creation/save status. For async "
+            "create_material_asset/create_effect_asset, pass request_id. "
+            "Can also filter by uuid, name, name_prefix or asset_kind."
+        ),
+        params=(
+            Param("request_id", "str", default=_UNSET, description="Async creation request id."),
+            Param("uuid", "str", default=_UNSET, description="Resource UUID to check."),
+            Param("name", "str", default=_UNSET, description="Resource name filter."),
+            Param("name_prefix", "str", default=_UNSET, description="Name prefix filter."),
+            Param("asset_kind", "str", default=_UNSET, description="Asset kind filter."),
+            Param("limit", "int", default=20, description="Max results."),
+            Param("dedupe", "bool", default=True, description="Remove duplicate UUIDs."),
+        ),
+    ),
+    # ── 41. delete_resource ─────────────────────────────────────────────────
+    ToolDef(
+        name="delete_resource",
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="delete_resource",
+        description=(
+            "Delete a non-prefab map resource asset. **Destructive** — "
+            "requires confirm=true. Prefab resources should use delete_prefab "
+            "instead unless allow_prefab=true. Optionally enforce a "
+            "safe_name_prefix guard."
+        ),
+        params=(
+            Param("uuid", "str", required=True, description="Resource UUID to delete."),
+            Param("confirm", "bool", required=True, description="Must be true to proceed."),
+            Param(
+                "allow_prefab",
+                "bool",
+                default=False,
+                description="Allow deleting PREFAB resources.",
+            ),
+            Param(
+                "safe_name_prefix",
+                "str",
+                default=_UNSET,
+                description="Only delete if name starts with this prefix.",
+            ),
+        ),
+    ),
+    # ── 42. list_presets ────────────────────────────────────────────────────
+    ToolDef(
+        name="list_presets",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_presets",
+        description=(
+            "List high-level MCP prefab presets that can create configured "
+            "prefabs from a preset_id. Each preset defines a create step, "
+            "component defaults and acceptance criteria."
+        ),
+        params=(
+            Param("category", "str", default=_UNSET, description="Filter by category."),
+            Param(
+                "include_unverified",
+                "bool",
+                default=False,
+                description="Include unverified presets.",
+            ),
+            Param("include_steps", "bool", default=False, description="Include step details."),
+        ),
+    ),
+    # ── 43. get_preset ──────────────────────────────────────────────────────
+    ToolDef(
+        name="get_preset",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_preset",
+        description=(
+            "Return one preset definition by preset_id, including create "
+            "step, component defaults, arrays and acceptance hints. "
+            "Use include_defaults/include_acceptance to control output."
+        ),
+        params=(
+            Param("preset_id", "str", required=True, description="Preset id to retrieve."),
+            Param(
+                "include_defaults",
+                "bool",
+                default=True,
+                description="Include default component/property values.",
+            ),
+            Param(
+                "include_acceptance",
+                "bool",
+                default=True,
+                description="Include acceptance criteria.",
+            ),
+        ),
+    ),
+    # ── 44. create_from_preset ──────────────────────────────────────────────
+    ToolDef(
+        name="create_from_preset",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_from_preset",
+        description=(
+            "Create, configure, validate and optionally save a prefab from "
+            "a high-level preset_id. Supports property overrides and "
+            "create_args for the initial creation step."
+        ),
+        params=(
+            Param("preset_id", "str", required=True, description="Preset id to create from."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("name", "str", default=_UNSET, description="Prefab name override."),
+            Param("save", "bool", default=True, description="Save after creation."),
+            Param("validate", "bool", default=True, description="Run validation."),
+            Param("accept", "bool", default=False, description="Run acceptance checks."),
+            Param(
+                "save_on_validation_error",
+                "bool",
+                default=False,
+                description="Save even if validation fails.",
+            ),
+            Param("wait_saved", "bool", default=False, description="Wait for save completion."),
+            Param("overrides", "dict", default=_UNSET, description="Property/component overrides."),
+            Param(
+                "create_args", "dict", default=_UNSET, description="Arguments for the create step."
+            ),
+        ),
+    ),
+    # ── 45. create_preset_batch ─────────────────────────────────────────────
+    ToolDef(
+        name="create_preset_batch",
+        timeout=120,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_preset_batch",
+        description=(
+            "Create up to max_items preset resources in sequence. "
+            "Each item in the items array has its own preset_id and "
+            "optional overrides. continue_on_error controls whether to "
+            "proceed after a failure."
+        ),
+        params=(
+            Param(
+                "items",
+                "list",
+                required=True,
+                description="Array of {preset_id, ...overrides} items.",
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("save", "bool", default=True, description="Save after each creation."),
+            Param("validate", "bool", default=True, description="Run validation."),
+            Param("accept", "bool", default=False, description="Run acceptance checks."),
+            Param(
+                "continue_on_error", "bool", default=True, description="Continue after a failure."
+            ),
+            Param("wait_saved", "bool", default=False, description="Wait for save completion."),
+            Param("max_items", "int", default=10, description="Max items to process."),
+        ),
+    ),
+    # ── 46. validate_prefab ─────────────────────────────────────────────────
+    ToolDef(
+        name="validate_prefab",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="validate_prefab",
+        description=(
+            "Statically validate a prefab: duplicate UUIDs, unknown "
+            "components, dangling refers, cyclic refers and illegal "
+            "SceneData types. Returns a validation report."
+        ),
+        params=(
+            Param("prefab_uuid", "str", required=True, description="Prefab UUID to validate."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 47. accept_prefab ───────────────────────────────────────────────────
+    ToolDef(
+        name="accept_prefab",
+        timeout=120,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="accept_prefab",
+        description=(
+            "Run read-only acceptance checks for one prefab: validate, "
+            "save visibility, dependencies, refers and components. "
+            "Identify by uuid, name or preset_id."
+        ),
+        params=(
+            Param("uuid", "str", default=_UNSET, description="Prefab UUID."),
+            Param("name", "str", default=_UNSET, description="Prefab name."),
+            Param("preset_id", "str", default=_UNSET, description="Preset id to match."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param(
+                "include_components",
+                "bool",
+                default=False,
+                description="Include per-component checks.",
+            ),
+            Param(
+                "expected", "dict", default=_UNSET, description="Expected values to check against."
+            ),
+        ),
+    ),
+    # ── 48. accept_resources_by_prefix ──────────────────────────────────────
+    ToolDef(
+        name="accept_resources_by_prefix",
+        timeout=120,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="accept_resources_by_prefix",
+        description=(
+            "List resources by name_prefix and run batch acceptance. "
+            "Prefabs receive prefab checks; other resources receive "
+            "resource checks. Returns per-item acceptance results."
+        ),
+        params=(
+            Param(
+                "name_prefix", "str", required=True, description="Name prefix to filter resources."
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("asset_kind", "str", default=_UNSET, description="Asset kind filter."),
+            Param("include_prefabs", "bool", default=True, description="Include prefab resources."),
+            Param(
+                "include_non_prefabs",
+                "bool",
+                default=True,
+                description="Include non-prefab resources.",
+            ),
+            Param("dedupe", "bool", default=True, description="Remove duplicate UUIDs."),
+            Param(
+                "strict",
+                "bool",
+                default=False,
+                description="Treat items that need manual checks as failures.",
+            ),
+            Param("limit", "int", default=100, description="Max resources to process."),
+        ),
+    ),
+    # ── 49. run_acceptance_batch ────────────────────────────────────────────
+    ToolDef(
+        name="run_acceptance_batch",
+        timeout=120,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="run_acceptance_batch",
+        description=(
+            "Run acceptance for an explicit list of prefab/resource items. "
+            "Each item is identified by uuid. Returns per-item acceptance "
+            "results with optional details."
+        ),
+        params=(
+            Param("items", "list", required=True, description="Array of {uuid, ...} items."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+            Param("include_details", "bool", default=True, description="Include per-item details."),
+            Param(
+                "strict",
+                "bool",
+                default=False,
+                description="Treat items that need manual checks as failures.",
+            ),
+        ),
+    ),
+    # ── 50. list_blueprints ─────────────────────────────────────────────────
+    ToolDef(
+        name="list_blueprints",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_blueprints",
+        description=(
+            "List UGC blueprints by type, key, name or prefix. "
+            "This is read-only. Returns blueprint metadata including "
+            "key, name, type and modPath."
+        ),
+        params=(
+            Param("blueprint_type", "str", default=_UNSET, description="Blueprint type filter."),
+            Param("key", "str", default=_UNSET, description="Exact key match."),
+            Param("name", "str", default=_UNSET, description="Exact name match."),
+            Param("key_prefix", "str", default=_UNSET, description="Key prefix filter."),
+            Param("name_prefix", "str", default=_UNSET, description="Name prefix filter."),
+            Param("key_contains", "str", default=_UNSET, description="Key substring filter."),
+            Param("name_contains", "str", default=_UNSET, description="Name substring filter."),
+            Param("limit", "int", default=100, description="Max results."),
+        ),
+    ),
+    # ── 51. place_blueprint ─────────────────────────────────────────────────
+    ToolDef(
+        name="place_blueprint",
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="place_blueprint",
+        description=(
+            "Place a loaded UGC blueprint by key or name at explicit "
+            "block coordinates or in front of the player. Supports "
+            "rotation and mirroring."
+        ),
+        params=(
+            Param("key", "str", default=_UNSET, description="Blueprint key."),
+            Param("name", "str", default=_UNSET, description="Blueprint name."),
+            Param("name_contains", "str", default=_UNSET, description="Name substring match."),
+            Param("blueprint_type", "str", default=_UNSET, description="Blueprint type filter."),
+            Param("modPath", "str", default=_UNSET, description="Mod path for blueprint."),
+            Param("x", "int", default=_UNSET, description="X coordinate."),
+            Param("y", "int", default=_UNSET, description="Y coordinate."),
+            Param("z", "int", default=_UNSET, description="Z coordinate."),
+            Param(
+                "position",
+                "dict",
+                default=_UNSET,
+                description="Position dict {x, y, z} (alternative to x/y/z).",
+            ),
+            Param("distance", "int", default=_UNSET, description="Distance from player."),
+            Param("rotate", "int", default=_UNSET, description="Rotation steps."),
+            Param("rotateAngle", "int", default=_UNSET, description="Rotation angle in degrees."),
+            Param("mirrorX", "bool", default=False, description="Mirror along X axis."),
+            Param(
+                "replaceAll", "bool", default=False, description="Replace all blocks in the region."
+            ),
+        ),
+    ),
+    # ── 52. read_debug_log ──────────────────────────────────────────────────
+    ToolDef(
+        name="read_debug_log",
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="read_debug_log",
+        description=(
+            "Read debug logs from the UGC VisualCode/Trigger debug system. "
+            "Returns structured log entries with event traces, action "
+            "results and error info. Debug logging must be enabled in the "
+            "game first (DebugLog panel or SetOpenDebug(true))."
+        ),
+        params=(
+            Param("level", "int", default=_UNSET, description="Log level filter."),
+            Param("limit", "int", default=50, description="Max log entries to return."),
+            Param("script_type", "str", default=_UNSET, description="Script type filter."),
+            Param("clear", "bool", default=False, description="Clear logs after reading."),
+            Param("grep", "str", default=_UNSET, description="Grep filter for log messages."),
+        ),
+    ),
+)
+
+
+# ---------------------------------------------------------------------------
+# Bridged official tools — verbatim from the generated catalog
+# ---------------------------------------------------------------------------
+
+
+def load_bridged_tool_defs(
+    catalog_path: Path = CATALOG_PATH,
+) -> tuple[BridgedToolDef, ...]:
+    """Return every ``surface == "bridged"`` entry from the catalog."""
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    definitions: list[BridgedToolDef] = []
+    for entry in catalog["tools"]:
+        if entry.get("surface") != "bridged":
+            continue
+        hints = entry["annotations"]
+        definitions.append(
+            BridgedToolDef(
+                name=entry["name"],
+                module=entry["module"],
+                symbol=entry["symbol"],
+                description=entry["description"],
+                parameters=entry["inputSchema"],
+                timeout=int(entry["timeout"]),
+                read_only=bool(hints["readOnlyHint"]),
+                destructive=bool(hints["destructiveHint"]),
+                idempotent=bool(hints["idempotentHint"]),
+                open_world=bool(hints["openWorldHint"]),
+                aliases=tuple(entry.get("aliases") or ()),
+            ),
+        )
+    return tuple(definitions)
+
+
+BRIDGED_TOOL_DEFS: tuple[BridgedToolDef, ...] = load_bridged_tool_defs()
