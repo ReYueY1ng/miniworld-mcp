@@ -281,7 +281,7 @@ async def test_plugin_loads_through_the_core_plugin_manager(app_context: Any) ->
     """
     import asyncio
 
-    # Internal-integration test: a real loader, which mwrc.api has no seam to build.
+    # 内部集成测试：mwrc.api 没有构建真实 loader 的接缝，所以直接触达核心内部。
     from mwrc.pluginmgr import PluginManager
 
     manifest_path = harness.PLUGIN_ROOT / "manifest.json"
