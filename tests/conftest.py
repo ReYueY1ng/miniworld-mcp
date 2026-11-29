@@ -13,6 +13,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def app_context(tmp_path: Path) -> Iterator[Any]:
     """Install a real ``mwrc.context.AppContext``: ``mwrc.api`` reads it globally."""
+    # Standard harness setup, not plugin production code: the facade needs a live context.
     from mwrc.config import AppConfig
     from mwrc.context import init_context, reset_context
     from mwrc.paths import AppPaths
