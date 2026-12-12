@@ -3,12 +3,13 @@
 Version: `2.1.0`.
 
 This file is the migration contract for the public MCP surface. The 2.1.0
-server advertises exactly **120** tools: **52 native** plugin tools and **68**
-tools bridged from the official Mini World MCP catalog. The **14** official
-names in the table below are **not advertised**; each is a documented adapter
-contract satisfied by an advertised plugin tool. The 36 exact-name native
-tools, the 68 bridged tools and the 11 re-pointed UI tools keep their official
-names, so no same-surface rename appears in this map.
+server advertises exactly **40** tools: 28 facades plus 12 standalone tools.
+Under them it keeps **52 native** plugin handlers and **68 tools bridged** from
+the official Mini World MCP catalog, so the old per-operation names remain
+dispatchable through a facade. The **14** official names in the table below
+are adapter-only and never advertised; the **New name** column names the
+underlying handler that a facade now fronts, and the **Adapter mapping** column
+shows the facade call to use.
 
 ## Renames and folds
 
@@ -19,8 +20,8 @@ arguments. The replacement tools appear in `tools/list`; the old names do not.
 
 | Old name | New name | Replacement | Version | Adapter mapping |
 |---|---|---|---|---|
-| `set_node_props` | `update_node` | `update_node` | 2.1.0 | Call `update_node` with the same ids plus `name` and/or `active`. |
-| `set_transform` | `update_node` | `update_node` | 2.1.0 | Call `update_node` with the same ids plus `position`, `rotation` and/or `scale` as `[x, y, z]` arrays. |
+| `set_node_props` | `update_node` | `update_node` | 2.1.0 | Call `prefab_node` with `action="update"` and the same ids plus `name` and/or `active`. |
+| `set_transform` | `update_node` | `update_node` | 2.1.0 | Call `prefab_node` with `action="update"` and the same ids plus `position`, `rotation` and/or `scale` as `[x, y, z]` arrays. |
 | `list_array_items` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="list"` and the same prefab, node, component and property ids. |
 | `array_add_item` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="add"`, optional `index`, `value` and `replace_when_index_equal_size`. |
 | `array_set_item_member` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="set_member"`, plus `index`, `member_name`, `value` and optional `extraData`. |
@@ -28,16 +29,51 @@ arguments. The replacement tools appear in `tools/list`; the old names do not.
 | `array_clear` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="clear"` and the same prefab, node, component and property ids. |
 | `list_map_resources` | `list_resources` | `list_resources` | 2.1.0 | Call `list_resources` with the same filters (`assetType`, `asset_kind`, `firstClassify`, `folderIdx`, `owner_only`, `name`, `name_prefix`, `name_contains`, `dedupe`, `limit`). |
 | `get_resource_info` | `list_resources` | `list_resources` | 2.1.0 | Call `list_resources` with `uuid` and optional `include_fileData`; it returns the single-resource contract (`found`, `source`, `resource`). |
-| `wait_resource_saved` | `wait_saved` | `wait_saved` | 2.1.0 | Call `wait_saved` with `request_id` or the same `uuid`, `name`, `name_prefix`, `asset_kind`, `limit` and `dedupe` filters. |
-| `delete_resource_asset` | `delete_resource` | `delete_resource` | 2.1.0 | Call `delete_resource` with the same `uuid`; `confirm=true` is still required and `allow_prefab` guards prefab deletion. |
-| `list_prefab_presets` | `list_presets` | `list_presets` | 2.1.0 | Call `list_presets` with the same `category`, `include_steps` and `include_unverified` filters. |
-| `get_prefab_preset` | `get_preset` | `get_preset` | 2.1.0 | Call `get_preset` with the same `preset_id`, `include_defaults` and `include_acceptance` arguments. |
-| `create_prefab_from_preset` | `create_from_preset` | `create_from_preset` | 2.1.0 | Call `create_from_preset` with the same `preset_id`, `owid`, `libdir`, `name`, `save`, `validate`, `accept`, `save_on_validation_error`, `wait_saved`, `overrides` and `create_args` arguments. |
+| `wait_resource_saved` | `wait_saved` | `wait_saved` | 2.1.0 | Call `wait_saved` with `kind="resource"` or `kind="auto"`, plus `request_id` or the same filters. |
+| `delete_resource_asset` | `delete_resource` | `delete_resource` | 2.1.0 | Call `delete_asset` with `kind="resource"` and the same `uuid`; `confirm=true` is still required and `allow_prefab` guards prefab deletion. |
+| `list_prefab_presets` | `list_presets` | `list_presets` | 2.1.0 | Call `preset` with `action="list"` and the same `category`, `include_steps` and `include_unverified` filters. |
+| `get_prefab_preset` | `get_preset` | `get_preset` | 2.1.0 | Call `preset` with `action="get"` and the same `preset_id`, `include_defaults` and `include_acceptance` arguments. |
+| `create_prefab_from_preset` | `create_from_preset` | `create_from_preset` | 2.1.0 | Call `preset` with `action="create"` and the same `preset_id`, `owid`, `libdir`, `name`, `save`, `validate`, `accept`, `save_on_validation_error`, `wait_saved`, `overrides` and `create_args` arguments. |
 
 The 14 old names above are the official `surface == "folded"` catalog rows.
-Their catalog `aliases` entry names the replacement, and the generated Lua
+Their catalog `aliases` entry names the underlying handler. The generated Lua
 contract never registers them: only `surface == "bridged"` catalog rows are
 registered by `src/lua/21_bridge_dispatch.lua`.
+
+## Facade map (2.2)
+
+Every other per-operation tool is now reached through one of these facades;
+the facade validates the selector against that target's schema and forwards
+only its parameters.
+
+| Family | Facade | Selector values |
+|---|---|---|
+| Prefab creation | `create_prefab` | `source` = empty, template, block, item, object, official |
+| Prefab lifecycle | `prefab_session` | `action` = open, save, close |
+| Nodes | `prefab_node` | `action` = add, update, remove, list, get |
+| Components | `node_component` | `action` = add, remove, list, info, schema, set |
+| Component source | `component_code` | `action` = get, save |
+| References | `prefab_refer` | `action` = attach, detach, get, scan |
+| Deletion | `delete_asset` | `kind` = prefab, resource, skill, timeline |
+| Validation | `validate` | `target` = prefab, ai_tree, skill |
+| Acceptance | `accept` | `target` = prefab, ai_tree, skill, resources, batch |
+| UI project | `ui_project` | `action` = create, save, close, save_template |
+| UI node | `ui_node` | `action` = add, remove, move, get |
+| UI values | `ui_set` | `target` = node, component |
+| Catalogs | `list_editor_catalog` | `section` = component, scene_data, ui_type, ui_image, ai_node, timeline_node |
+| AI tree | `ai_tree` | `action` = create, init, list, get, save, finalize, arrange |
+| AI node | `ai_node` | `action` = add, remove, move, get, schema |
+| AI parameters | `ai_node_param` | `action` = set, bind, unbind |
+| AI blackboard | `ai_blackboard` | `action` = create, list, update, delete |
+| Skills | `skill` | `action` = create, get, update, delete, bind_item, list, capabilities |
+| Timelines | `timeline` | `action` = create, get, update, delete, list, types |
+| Timeline nodes | `timeline_node` | `action` = add, remove, move, get, set, schema |
+| Lua execution | `exec_lua` | `mode` = ugc, global |
+| Capabilities | `list_capabilities` | `domain` = prefab, skill |
+| Session/status | `status` / `init` | `detail` = bridge, world, ai / `target` = prefab, ai |
+| Assets/components | `create_asset` / `create_component` | `kind` = skybox, filter, emitter, material, effect / script, trigger |
+| Presets/resources | `preset` | `action` = list, get, create, batch, asset |
+| Presets/resources | `preset` | `action=list|get|create|batch|asset` |
 
 ## Behavior change: success=false becomes isError=true
 

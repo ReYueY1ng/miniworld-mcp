@@ -179,6 +179,14 @@ def load_registry() -> dict[str, int]:
         surface = str(row.get("surface", ""))
         by_surface[surface] = by_surface.get(surface, 0) + 1
 
+    merged_path = PLUGIN_DIR / "merged_tools.py"
+    merged_spec = importlib.util.spec_from_file_location("check_docs_merged", merged_path)
+    if merged_spec is None or merged_spec.loader is None:
+        raise RuntimeError(f"cannot load {merged_path}")
+    merged = importlib.util.module_from_spec(merged_spec)
+    sys.modules[merged_spec.name] = merged
+    merged_spec.loader.exec_module(merged)
+
     native = len(module.TOOL_DEFS)
     bridged = by_surface.get("bridged", 0)
     if len(module.BRIDGED_TOOL_DEFS) != bridged:
@@ -192,13 +200,19 @@ def load_registry() -> dict[str, int]:
         )
     catalog_names = {str(row["name"]) for row in rows}
     native_names = {definition.name for definition in module.TOOL_DEFS}
+    covered = {target.tool for facade in merged.FACADES for _, target in facade.targets}
+    covered |= set(merged.RETIRED)
+    advertised = len(merged.FACADES) + len(
+        (native_names | {td.name for td in module.BRIDGED_TOOL_DEFS}) - covered
+    )
     return {
+        "advertised": advertised,
         "bridged": bridged,
         "catalog": len(rows),
         "folded": by_surface.get("folded", 0),
         "native": native,
         "native_exact": len(native_names & catalog_names),
-        "total": native + bridged,
+        "total": advertised,
     }
 
 

@@ -167,7 +167,7 @@ def test_every_ui_tool_has_exactly_one_owner(
     assert UI_TOOL_NAMES.isdisjoint(lua_names)
 
 
-def test_advertised_surface_is_120_unique_names(native_defs, bridged_defs) -> None:
+def test_underlying_registry_is_120_unique_names(native_defs, bridged_defs) -> None:
     native_names = {td.name for td in native_defs}
     bridged_names = {td.name for td in bridged_defs}
 

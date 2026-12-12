@@ -127,18 +127,20 @@ def advertised(plugin: Any) -> tuple[Any, list[Any]]:
     return asyncio.run(_collect())
 
 
-def test_live_tools_list_is_the_120_tool_registry(advertised: tuple[Any, list[Any]]) -> None:
+def test_live_tools_list_is_the_merged_registry(advertised: tuple[Any, list[Any]]) -> None:
     _, tools = advertised
     names = [tool.name for tool in tools]
-    registry = {td.name for td in tool_defs.TOOL_DEFS} | {
-        td.name for td in tool_defs.BRIDGED_TOOL_DEFS
-    }
 
-    assert len(names) == 120
-    assert len(set(names)) == 120
+    assert len(names) == 40
+    assert len(set(names)) == 40
     assert len(tool_defs.TOOL_DEFS) == 52
     assert len(tool_defs.BRIDGED_TOOL_DEFS) == 68
-    assert set(names) == registry
+    assert "create_prefab" in names
+    assert "node_component" in names
+    assert "delete_asset" in names
+    assert "screenshot_prefab" not in names
+    assert "set_property" not in names
+    assert "open_prefab" not in names
 
 
 def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any]]) -> None:
@@ -167,9 +169,13 @@ def test_compat_map_documents_every_fold(
     compat_text: str,
     folded_by_name: dict[str, dict[str, Any]],
     advertised: tuple[Any, list[Any]],
+    plugin: Any,
 ) -> None:
     _, tools = advertised
     advertised_names = {tool.name for tool in tools}
+    facade_targets = {
+        entry["target"] for facade in plugin.facades for entry in facade.resolved.values()
+    }
     rows = _table_with_header(
         compat_text,
         ("Old name", "New name", "Replacement", "Version", "Adapter mapping"),
@@ -197,7 +203,9 @@ def test_compat_map_documents_every_fold(
             f"{old}: replacement must be the catalog alias, got {new!r}/{replacement!r}"
         )
         assert old not in advertised_names, f"{old} is folded but was advertised"
-        assert new in advertised_names, f"{old}: replacement {new!r} is not advertised"
+        assert new in advertised_names or new in facade_targets, (
+            f"{old}: replacement {new!r} is neither advertised nor a facade target"
+        )
 
 
 def test_alias_only_names_never_appear_in_tools_list(

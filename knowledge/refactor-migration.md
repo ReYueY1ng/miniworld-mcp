@@ -4,7 +4,7 @@
 
 ## 2.0 工具面
 
-2.0.0 在 `tools/list` 中注册 **120 个工具**：**52 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目）。
+2.1.0 的 `tools/list` 总计 **40 个工具**：28 个门面加 12 个独立工具。底层仍注册 **52 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目），由 `merged_tools.py` 按选择器转发。
 
 另有 **14 个官方名**折叠成适配行。它们保留在兼容映射里，但不会出现在 `tools/list`，调用方需要按 `knowledge/compat-map.md` 换成对应的原生工具。
 
@@ -44,7 +44,7 @@
 
 ### 5. 官方参数补齐
 
-官方目录的 118 条记录里有 8 个同名工具带项目缺少的参数，现在都已接受，工具名和 120 的数量不变：
+官方目录的 118 条记录里有 8 个同名工具带项目缺少的参数，现在都已接受，底层 handler 仍是 120 个，对外门面是 40 个：
 
 | 工具 | 新增参数 | 行为 |
 |---|---|---|
@@ -101,7 +101,7 @@ python tests/test_tool_snapshot.py    # 写回 tests/tool_snapshot.json
 python -m pytest tests/ -q
 ```
 
-`tests/test_tool_snapshot.py` 是唯一快照生成器。它覆盖 120 个工具的 name、event、参数、默认值、schema 哈希和 annotations，并验证运行时 `tools/list` 与快照一致。
+`tests/test_tool_snapshot.py` 是唯一快照生成器。它覆盖 40 个对外工具的 name、selector、target、参数、schema 哈希和 annotations，并验证运行时 `tools/list` 与快照一致；底层 52+68 个 handler 由 `test_contract.py` 锁定。
 
 ### 官方契约
 
@@ -141,12 +141,12 @@ bash tools/check.sh
 
 ## 工具数量口径
 
-`mcp_tools_design.md` 里的分类统计只统计原生工具，所以合计是 52。完整注册面是 120，等于 52 个原生工具加 68 个桥接工具。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。
+`mcp_tools_design.md` 里的分类统计只统计底层原生 handler，所以合计是 52。底层 handler 面是 120，等于 52 个原生工具加 68 个桥接工具；对外 `tools/list` 是 40 个门面/独立工具。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。
 
 ## 2.1.0 变更
 
 - 8 个官方同名工具的官方参数全部接受（`attach_to_world`、`keep_open`、
-  `template`、`name_prefix`、`allow_open_editor`、`type`），工具面仍是 120 个。
+  `template`、`name_prefix`、`allow_open_editor`、`type`），底层 handler 仍是 120 个，对外门面 40 个。
 - `create_trigger_component.open_editor` 改为必填，与官方 schema 一致；
   这是 2.1.0 唯一的破坏性变更，省略该参数的调用会得到 `INVALID_PARAMS`。
 - `attach_to_world` 与 `template` 通过 `M.official_tool` 委托官方模块，

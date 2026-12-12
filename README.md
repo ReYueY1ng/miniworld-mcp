@@ -22,7 +22,7 @@ Per-tool reference material lives in [`knowledge/`](knowledge/), not here.
 |---|---|
 | `uv` | Python project manager used for the pinned environment. Verified with `uv 0.12.23`. |
 | Python 3.11+ | `pyproject.toml` requires `>=3.11`; `.python-version` pins `3.12`. |
-| MWRC host | The Python host in the sibling `mwrc` checkout. It owns the WebSocket connection to the game and loads this plugin. See [`../mwrc/README.md`](../mwrc/README.md). |
+| MWRC host | The Python host in the sibling `mwrc` checkout. It owns the WebSocket connection to the game and loads this plugin. See that checkout's README. |
 | Mini World game client | A running client with the MWRC Lua client injected and connected to the host (default `127.0.0.1:11455`), plus the UGC editor available. |
 
 A game build that does not ship some official MCP modules still loads the
@@ -126,27 +126,42 @@ before the plugin is loaded.
 
 ## Tool surface
 
-The live registry advertises **120 tools**: **52 native** plugin tools plus
-**68 tools bridged** from the official Mini World MCP catalog. No name is
-registered twice; 14 official names are folded into published adapter tools
-and are therefore not advertised.
+The live registry advertises **40 tools**. Under them sit the same
+**52 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 120 handlers remain registered in the game for
+dispatch, while an MCP client sees one facade per entity and lifecycle. No
+name is registered twice, and 14 official names stay folded into aliases.
 
-The counts come from the registry itself, not from this document:
-`tool_defs.py` defines `TOOL_DEFS` (52) and `BRIDGED_TOOL_DEFS` (68, loaded from
-`contract/official_catalog.json`), and
-`tests/test_contract.py::test_advertised_surface_is_120_unique_names` asserts
-the 120-name union. `tests/test_surface_completeness.py` asserts the same
-counts against a live `tools/list`.
+The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
+(52) and `BRIDGED_TOOL_DEFS` (68, loaded from
+`contract/official_catalog.json`); `merged_tools.py` defines the 28 facades and
+the retired names. `tests/test_contract.py` asserts the 120-handler union,
+`tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
+the 40-tool advertised surface.
 
-The surface covers, at category level:
+A facade takes a selector (`action`, `kind`, `section`, `target`, `source`,
+`detail`, `domain` or `mode`) and forwards only that target's parameters. The
+result echoes `action` and `target_tool` so a caller can confirm which
+operation ran. Examples:
 
-- prefab, node, component, reference, resource and preset editing
-- static validation, batch acceptance, blueprint placement and debug logs
-- UI project and UI node editing
-- AI behaviour trees, skills/timelines, template prefab factory
-- variables, screenshots and editor/world state queries
-- plugin-only tools that have no official counterpart, such as `get_state`
-  and `exec_code`
+- `create_prefab(source=block|item|object|template|official|empty, ...)`
+- `prefab_node(action=add|update|remove|list|get, ...)`
+- `node_component(action=add|remove|list|info|schema|set, ...)`
+- `delete_asset(kind=prefab|resource|skill|timeline, confirm=true)`
+- `ui_project` / `ui_node` / `ui_set`, `ai_tree` / `ai_node` /
+  `ai_node_param` / `ai_blackboard`, `skill`, `timeline`, `timeline_node`
+- `validate(target=...)` and `accept(target=...)`
+- `exec_lua(mode=ugc|global, ...)`
+
+The surface covers prefab, node, component, reference, resource and preset
+editing; static validation and batch acceptance; UI projects and nodes; AI
+behaviour trees, skills and timelines; blueprints, debug logs, variables and
+editor/world state queries. Tools with no natural family stay standalone:
+`ping`, `list_prefabs`, `list_resources`, `get_prefab_tree`,
+`get_prefab_dependencies`, `get_ui_tree`, `array_op`, `create_table_var`,
+`list_blueprints`, `place_blueprint`, `read_debug_log` and `get_cur_map_mods`.
+The old per-operation names are no longer advertised; the mapping is in
+[`knowledge/compat-map.md`](knowledge/compat-map.md).
 
 ### Client contract
 
@@ -195,7 +210,7 @@ Edit the Lua sources, not `client.lua`:
    failed build leaves the previous bundle untouched.
 
 3. With MWRC hot reload running, step 2 happens automatically. The host
-   watcher (`../mwrc/mwrc/hotreload.py` in the core checkout) watches the plugin directory
+   watcher (hotreload.py in the core checkout) watches the plugin directory
    recursively. For a folder plugin that owns `tools/build_client.py`, editing
    any Lua source under `src/lua/` rebuilds the bundle and reloads only the
    client half; changing `plugin.py`, `manifest.json` or `client.lua` reloads the
@@ -215,7 +230,7 @@ manual acceptance steps, not part of `tools/check.sh`.
 - [ ] `/pm load miniworld-mcp` logs `MCP server running on 127.0.0.1:11460`,
       and `/cpm load miniworld-mcp` sends the client bundle to the game.
 - [ ] An MCP client connected to `http://127.0.0.1:11460/mcp` sees exactly
-      120 tools in `tools/list`.
+      40 tools in `tools/list`.
 - [ ] Call `get_state`; it returns the current player and world context.
 - [ ] Call `ping`; it returns the server-side time and the fixed `pong`
       string.
@@ -257,5 +272,5 @@ manual acceptance steps, not part of `tools/check.sh`.
   quickstart.
 - [`contract/official_catalog.json`](contract/official_catalog.json) —
   vendored official tool catalog used to generate the bridged surface.
-- [`../mwrc/docs/PLUGIN_API.md`](../mwrc/docs/PLUGIN_API.md) — the plugin
+- mwrc/docs/PLUGIN_API.md — the plugin
   contract and `mwrc.api` facade the host exposes.

@@ -184,6 +184,40 @@ def _register_docs(mcp: FastMCP, plugin_dir: Path) -> tuple[str, ...]:
     return tuple(sorted(docs))
 
 
+def _build_surface(td_mod: Any, hf_mod: Any) -> tuple[Any, tuple[Any, ...], set[str]]:
+    """Return the facade module, its tools, and the underlying names they cover."""
+    mt_mod = _load_sibling("merged_tools")
+    facades, covered = mt_mod.build_facades(
+        td_mod.TOOL_DEFS,
+        td_mod.BRIDGED_TOOL_DEFS,
+        hf_mod.native_schema,
+        td_mod._UNSET,
+        td_mod.ScriptSourceType,
+    )
+    return mt_mod, facades, covered
+
+
+def _register_merged_tools(
+    mcp: FastMCP,
+    facades: tuple[Any, ...],
+    make_handler: Any,
+    rm: Any,
+    finish: Any,
+) -> None:
+    """Register one FastMCP tool per facade, with the derived union schema."""
+    for facade in facades:
+        mcp.add_tool(
+            FunctionTool(
+                fn=make_handler(facade, rm, finish),
+                name=facade.name,
+                description=facade.description,
+                parameters=facade.parameters,
+                annotations=ToolAnnotations(**facade.annotations()),
+                timeout=facade.timeout + 10,
+            )
+        )
+
+
 def _register_bridged_tools(
     mcp: FastMCP,
     bridged_defs: Any,
@@ -332,31 +366,45 @@ class MiniWorldMCPPlugin(api.BasePlugin):
 
         self._rm: rm_mod.RequestManager = rm_mod.RequestManager()  # type: ignore[attr-defined]
 
-        # Native handlers first: a bridged name must never override one.
+        # Merged facades own the advertised surface; underlying handlers stay
+        # registered in Lua for dispatch but are no longer advertised.
+        mt_mod, self.facades, self.covered_names = _build_surface(td_mod, hf_mod)
+        _register_merged_tools(
+            self._mcp,
+            self.facades,
+            mt_mod.make_handler,
+            self._rm,
+            hf_mod._finish,
+        )
+        native_defs = tuple(td for td in td_mod.TOOL_DEFS if td.name not in self.covered_names)
+        bridged_defs = tuple(
+            td for td in td_mod.BRIDGED_TOOL_DEFS if td.name not in self.covered_names
+        )
         _register_tools(
             self._mcp,
-            td_mod.TOOL_DEFS,
+            native_defs,
             hf_mod.make_handler,
             self._rm,
             td_mod._UNSET,
             td_mod.ScriptSourceType,
         )
-        native_names = {td.name for td in td_mod.TOOL_DEFS}
+        native_names = {td.name for td in native_defs}
         self.shadowed_bridged = _register_bridged_tools(
             self._mcp,
-            td_mod.BRIDGED_TOOL_DEFS,
+            bridged_defs,
             hf_mod.make_bridged_tool,
             self._rm,
             native_names,
         )
         self.advertised_tool_count = (
-            len(td_mod.TOOL_DEFS) + len(td_mod.BRIDGED_TOOL_DEFS) - len(self.shadowed_bridged)
+            len(self.facades) + len(native_defs) + len(bridged_defs) - len(self.shadowed_bridged)
         )
         self.documented_resources = _register_docs(self._mcp, self._plugin_dir)
 
         logger.info(
-            f"{self.name}: registered {len(td_mod.TOOL_DEFS)} native + "
-            f"{len(td_mod.BRIDGED_TOOL_DEFS) - len(self.shadowed_bridged)} bridged "
+            f"{self.name}: registered {len(self.facades)} merged + "
+            f"{len(native_defs)} native + "
+            f"{len(bridged_defs) - len(self.shadowed_bridged)} bridged "
             f"tools ({self.advertised_tool_count} advertised)",
         )
 

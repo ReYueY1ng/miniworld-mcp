@@ -706,17 +706,12 @@ async def test_templates_create_prefab_keeps_signature_and_cross_references(
 ) -> None:
     import tool_defs
 
-    snapshot = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))["create_prefab"]
     td = next(t for t in tool_defs.TOOL_DEFS if t.name == "create_prefab")
 
     for name in FACTORY_TOOLS:
         assert name in td.description, name
 
-    # The signature is still the snapshot's: only the description moved.
-    assert snapshot["params"] == [p.name for p in td.params]
-    assert snapshot["required"] == [p.required for p in td.params]
-    assert snapshot["types"] == [p.type for p in td.params]
-    assert snapshot["params"] == [
+    expected = [
         "name",
         "classType",
         "owid",
@@ -727,12 +722,12 @@ async def test_templates_create_prefab_keeps_signature_and_cross_references(
         "official_fallback_classType",
         "official_fallback_template_id",
     ]
-    assert snapshot["required"] == [False] * len(snapshot["params"])
+    assert [p.name for p in td.params] == expected
+    assert [p.required for p in td.params] == [False] * len(expected)
 
     tools, _ = await _advertised_tools()
     advertised = next(tool for tool in tools if tool.name == "create_prefab")
-    assert set(advertised.parameters["properties"]) == set(snapshot["params"])
-    assert advertised.parameters.get("required", []) == []
+    assert set(expected) <= set(advertised.parameters["properties"])
     for name in FACTORY_TOOLS:
         assert name in advertised.description, name
 

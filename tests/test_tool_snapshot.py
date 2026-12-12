@@ -75,24 +75,31 @@ def _json_default(value: Any) -> Any:
     return value
 
 
+def _build_surface() -> tuple[Any, tuple[Any, ...], set[str]]:
+    return plugin._build_surface(tool_defs, handler_factory)
+
+
 def _build_advertised_tools() -> list[Any]:
     """Build the exact registration plugin.py publishes, then list it."""
     mcp = FastMCP("tool-snapshot", dereference_schemas=False)
     rm = object()
+    mt_mod, facades, covered = _build_surface()
+    plugin._register_merged_tools(mcp, facades, mt_mod.make_handler, rm, handler_factory._finish)
     plugin._register_tools(
         mcp,
-        tool_defs.TOOL_DEFS,
+        tuple(td for td in tool_defs.TOOL_DEFS if td.name not in covered),
         handler_factory.make_handler,
         rm,
         tool_defs._UNSET,
         tool_defs.ScriptSourceType,
     )
+    bridged = tuple(td for td in tool_defs.BRIDGED_TOOL_DEFS if td.name not in covered)
     plugin._register_bridged_tools(
         mcp,
-        tool_defs.BRIDGED_TOOL_DEFS,
+        bridged,
         handler_factory.make_bridged_tool,
         rm,
-        {td.name for td in tool_defs.TOOL_DEFS},
+        {td.name for td in tool_defs.TOOL_DEFS if td.name not in covered},
     )
     return asyncio.run(mcp.list_tools())
 
@@ -109,6 +116,24 @@ def _native_row(td: Any, schema_sha256: str) -> dict[str, Any]:
         "handler": None,
         "annotations": td.annotations(),
         "timeout": td.timeout,
+        "aliases": [],
+        "schema_sha256": schema_sha256,
+    }
+
+
+def _facade_row(facade: Any, schema_sha256: str) -> dict[str, Any]:
+    properties = list(facade.parameters.get("properties") or {})
+    required = set(facade.parameters.get("required") or [])
+    return {
+        "name": facade.name,
+        "surface": "facade",
+        "event": facade.name,
+        "selector": facade.selector,
+        "targets": {selector: entry["target"] for selector, entry in facade.resolved.items()},
+        "params": properties,
+        "required": [name in required for name in properties],
+        "annotations": facade.annotations(),
+        "timeout": facade.timeout,
         "aliases": [],
         "schema_sha256": schema_sha256,
     }
@@ -132,16 +157,25 @@ def _bridged_row(td: Any, schema_sha256: str) -> dict[str, Any]:
 
 def build_snapshot() -> dict[str, dict[str, Any]]:
     """Return the committed snapshot keyed by advertised tool name."""
+    _, facades, covered = _build_surface()
     tools = {tool.name: tool for tool in _build_advertised_tools()}
-    native_names = {td.name for td in tool_defs.TOOL_DEFS}
-    bridged_names = {td.name for td in tool_defs.BRIDGED_TOOL_DEFS}
+    native_names = {td.name for td in tool_defs.TOOL_DEFS if td.name not in covered}
+    bridged_names = {td.name for td in tool_defs.BRIDGED_TOOL_DEFS if td.name not in covered}
+    facade_names = {facade.name for facade in facades}
     assert native_names.isdisjoint(bridged_names)
-    assert set(tools) == native_names | bridged_names
+    assert facade_names.isdisjoint(native_names | bridged_names)
+    assert set(tools) == native_names | bridged_names | facade_names
 
     rows: dict[str, dict[str, Any]] = {}
+    for facade in facades:
+        rows[facade.name] = _facade_row(facade, _canonical_sha256(tools[facade.name].parameters))
     for td in tool_defs.TOOL_DEFS:
+        if td.name in covered:
+            continue
         rows[td.name] = _native_row(td, _canonical_sha256(tools[td.name].parameters))
     for td in tool_defs.BRIDGED_TOOL_DEFS:
+        if td.name in covered:
+            continue
         rows[td.name] = _bridged_row(td, _canonical_sha256(tools[td.name].parameters))
     return {name: rows[name] for name in sorted(rows)}
 
@@ -156,32 +190,33 @@ def advertised_tools() -> list[Any]:
     return _build_advertised_tools()
 
 
-def test_snapshot_covers_the_120_tool_surface(snapshot: dict[str, Any]) -> None:
-    assert len(snapshot) == 120
+def test_snapshot_covers_the_merged_surface(snapshot: dict[str, Any]) -> None:
+    assert len(snapshot) == 40
     assert list(snapshot) == sorted(snapshot)
-    assert len(set(snapshot)) == 120
+    assert len(set(snapshot)) == 40
 
     native = {name for name, row in snapshot.items() if row["surface"] == "native"}
     bridged = {name for name, row in snapshot.items() if row["surface"] == "bridged"}
-    assert len(native) == 52
-    assert len(bridged) == 68
+    facade = {name for name, row in snapshot.items() if row["surface"] == "facade"}
+    assert len(facade) == 28
+    assert len(native) == 10
+    assert len(bridged) == 2
     assert native.isdisjoint(bridged)
-    assert native | bridged == set(snapshot)
+    assert facade.isdisjoint(native | bridged)
+    assert native | bridged | facade == set(snapshot)
 
 
 def test_snapshot_names_match_the_registry(snapshot: dict[str, Any]) -> None:
-    registry = {td.name for td in tool_defs.TOOL_DEFS} | {
-        td.name for td in tool_defs.BRIDGED_TOOL_DEFS
-    }
-    assert set(snapshot) == registry
-    assert len(registry) == 120
+    advertised = {tool.name for tool in _build_advertised_tools()}
+    assert set(snapshot) == advertised
+    assert len(advertised) == 40
 
 
 def test_snapshot_matches_the_live_tools_list(
     snapshot: dict[str, Any], advertised_tools: list[Any]
 ) -> None:
     """Every field must be derived from the registration, never hand-edited."""
-    assert len(advertised_tools) == 120
+    assert len(advertised_tools) == 40
     by_name = {tool.name: tool for tool in advertised_tools}
     assert set(by_name) == set(snapshot)
 
@@ -216,8 +251,9 @@ def test_native_snapshot_keeps_the_legacy_contract(
     snapshot: dict[str, Any],
 ) -> None:
     for td in tool_defs.TOOL_DEFS:
-        row = snapshot[td.name]
-        assert row["surface"] == "native"
+        row = snapshot.get(td.name)
+        if row is None or row["surface"] != "native":
+            continue
         assert row["event"] == td.event
         assert row["params"] == [param.name for param in td.params]
         assert row["required"] == [param.required for param in td.params]
@@ -235,11 +271,12 @@ def test_folded_names_are_never_in_the_snapshot(snapshot: dict[str, Any]) -> Non
 
 
 def test_snapshot_records_real_defaults(snapshot: dict[str, Any]) -> None:
-    """Guard the baseline itself: defaults must not silently be all null again."""
-    save_defaults = snapshot["save_component_code"]["defaults"]
-    assert save_defaults[-1] is True
-    assert snapshot["save_component_code"]["params"] == [
+    component = snapshot["component_code"]
+    assert component["surface"] == "facade"
+    assert component["params"] == [
+        "action",
         "component_id",
+        "mod_id",
         "content",
         "select_type",
         "display_name",
@@ -247,13 +284,9 @@ def test_snapshot_records_real_defaults(snapshot: dict[str, Any]) -> None:
     ]
     assert "uuid" in snapshot["list_resources"]["params"]
     assert "include_fileData" in snapshot["list_resources"]["params"]
-    assert "template" in snapshot["create_ui_project"]["params"]
-    assert snapshot["exec_ugc_code"]["defaults"][-1] == "ScriptSourceType.DevScript"
-    assert snapshot["exec_ugc_code"]["types"][-1] == "enum"
-    non_null = sum(
-        1 for tool in snapshot.values() for value in tool.get("defaults", []) if value is not None
-    )
-    assert non_null > 40, f"snapshot only records {non_null} real defaults"
+    assert "template" in snapshot["ui_project"]["params"]
+    assert "script_source_type" in snapshot["exec_lua"]["params"]
+    assert snapshot["create_prefab"]["targets"]["template"] == "create_prefab_from_template"
 
 
 def _base_annotation(annotation: object) -> object:
