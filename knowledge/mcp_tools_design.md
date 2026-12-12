@@ -4,7 +4,7 @@
 
 ## 2.1 工具面
 
-2.1.0 的 `tools/list` 总计 **40 个工具**：28 个 action/kind 门面加 12 个独立工具。底层仍注册 **52 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.0.0 的 `tools/list` 总计 **40 个工具**：28 个 action/kind 门面加 12 个独立工具。底层仍注册 **52 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 

@@ -1,10 +1,10 @@
 # miniworld-mcp 2.0 迁移说明
 
-本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程，2.1.0 的参数对齐见文末「2.1.0 变更」。完整的工具面兼容契约见 `knowledge/compat-map.md`。
+本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程，2.1.0 的参数对齐见「2.1.0 变更」，3.0.0 的门面合并见「3.0.0 变更」。完整的工具面兼容契约见 `knowledge/compat-map.md`。
 
 ## 2.0 工具面
 
-2.1.0 的 `tools/list` 总计 **40 个工具**：28 个门面加 12 个独立工具。底层仍注册 **52 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目），由 `merged_tools.py` 按选择器转发。
+3.0.0 的 `tools/list` 总计 **40 个工具**：28 个门面加 12 个独立工具。底层仍注册 **52 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目），由 `merged_tools.py` 按选择器转发。
 
 另有 **14 个官方名**折叠成适配行。它们保留在兼容映射里，但不会出现在 `tools/list`，调用方需要按 `knowledge/compat-map.md` 换成对应的原生工具。
 
@@ -151,4 +151,20 @@ bash tools/check.sh
   这是 2.1.0 唯一的破坏性变更，省略该参数的调用会得到 `INVALID_PARAMS`。
 - `attach_to_world` 与 `template` 通过 `M.official_tool` 委托官方模块，
   官方模块缺失时返回 `TOOL_UNAVAILABLE`。
+- 版本号同步到 `manifest.json`、`pyproject.toml` 与 `uv.lock`。
+
+## 3.0.0 变更
+
+- `tools/list` 从 120 个逐操作工具收窄为 40 个：28 个门面加 12 个独立工具。
+  底层 52 原生与 68 桥接 handler 仍注册在游戏内，由门面按
+  `action`/`kind`/`section`/`target`/`source`/`detail`/`domain`/`mode` 转发。
+- 旧工具名不再出现在 `tools/list`；门面映射见 `knowledge/compat-map.md` 的
+  Facade map。门面按目标 schema 校验必填与未知参数，并在成功结果回显
+  `action` 与 `target_tool`。
+- 运行时修复：`set_property` 按 SceneData 类型校验；空 prefab 自动建根；
+  `delete_prefab` 同时清理库、资源索引与当前会话；`list_resources` 跨库去重；
+  缺失 prefab 打开返回 `NOT_FOUND`；`remove_ui_node` 缺 `confirm` 返回
+  `CONFIRM_REQUIRED`；`save_component_code` 返回保存摘要；AI `save` 自动
+  finalize；UI 工程在批量验收中按资源处理；`read_debug_log` 提示改为可操作。
+  `screenshot_prefab` 退役。
 - 版本号同步到 `manifest.json`、`pyproject.toml` 与 `uv.lock`。

@@ -1,8 +1,8 @@
 # Mini World MCP 2.1 compatibility map
 
-Version: `2.1.0`.
+Version: `3.0.0`.
 
-This file is the migration contract for the public MCP surface. The 2.1.0
+This file is the migration contract for the public MCP surface. The 3.0.0
 server advertises exactly **40** tools: 28 facades plus 12 standalone tools.
 Under them it keeps **52 native** plugin handlers and **68 tools bridged** from
 the official Mini World MCP catalog, so the old per-operation names remain
@@ -108,7 +108,7 @@ and `default_error_code` is the code used when no more specific one applies.
 
 ```json
 {
-  "version": "2.1.0",
+  "version": "3.0.0",
   "behavior_change": {
     "failure": {"success": false, "isError": true},
     "success": {"success": true, "isError": false},
