@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import harness
@@ -91,6 +92,11 @@ def plugin_dir(tmp_path: Path, app_context: Any) -> Path:
     plugins_dir = tmp_path / "plugins"
     plugins_dir.mkdir()
     app_context.paths = dataclasses.replace(app_context.paths, plugin_dir=plugins_dir)
+    if app_context.plugins is None:
+        app_context.plugins = SimpleNamespace(
+            is_enabled=lambda name, manifest: True,
+            loaded={},
+        )
     return plugins_dir
 
 
