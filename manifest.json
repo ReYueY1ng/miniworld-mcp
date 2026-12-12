@@ -5,7 +5,7 @@
   "version": "2.1.0",
   "author": "ReYueY1ng",
   "dependencies": [],
-  "enabled": false,
+  "enabled": true,
   "min_mwrc_version": "",
   "entry": "plugin.py"
 }
