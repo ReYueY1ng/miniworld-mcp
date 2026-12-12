@@ -6,10 +6,19 @@
 -- Tools: validate_prefab
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local Resolver = M.Resolver
+local error_code_for = M.error_code_for
+local LoadPresetDef = M.LoadPresetDef
+local CallRegisteredTool = M.CallRegisteredTool
+
 MiniWorldMCP.register('validate_prefab', with_session(function(args)
     args = args or {}
     local prefab, err, libdir = Resolver.ResolvePrefab(args)
-    if not prefab then return make_error(err) end
+    if not prefab then return make_error(err, error_code_for(err)) end
 
     local mgr = Resolver.GetPrefabMgr()
 

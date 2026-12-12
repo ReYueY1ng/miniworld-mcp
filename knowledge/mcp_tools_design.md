@@ -2,9 +2,9 @@
 
 本文档描述 miniworld-mcp 服务器的集成工具设计。
 
-## 2.0 工具面
+## 2.1 工具面
 
-2.0.0 的 `tools/list` 注册 **120 个工具**：**52 个原生工具** 和 **68 个桥接工具**。桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。
+2.1.0 的 `tools/list` 注册 **120 个工具**：**52 个原生工具** 和 **68 个桥接工具**。桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。
 
 ## 架构
 
@@ -21,10 +21,12 @@ client.lua (Game Client, built from src/lua/)
 
 **不通过游戏内置 MCP 的 HTTP 端口 (localhost:7800) 通信。** 原生逻辑在 `client.lua` 里直接调用引擎 API；官方工具在游戏进程内通过桥接层调用模块的 `run(args)`。端口和生命周期不受游戏内 MCP 服务影响，错误和超时也能统一到同一套 `isError` 语义。
 
+工具结果以 `structuredContent` 的 `{"success": true, "result": ...}` 为权威数据；模型直接读到的文本块是它的可读渲染（小结果美化 JSON，大结果摘要加预览）。`MWRC_MCP_TEXT=json` 可恢复旧的一行紧凑信封。
+
 ## 核心设计原则
 
-1. **无 init_session** - 地图 ID 自动获取，首次调用时自动初始化 ScenePrefabMgr
-2. **无 confirm** - 破坏性操作直接执行
+1. **自动会话** - 地图 ID 自动获取，首次调用时自动初始化 ScenePrefabMgr；`init_session` 只用于强制重新登录
+2. **confirm 守卫** - 破坏性工具要求 `confirm=true`，缺失时返回 `CONFIRM_REQUIRED`
 3. **工具统一** - 合并相似功能，减少工具数量
 4. **直接实现** - 调用游戏引擎 API，不依赖可能被移除的官方 HTTP MCP；2.0 只复用官方模块和 schema，不经过 HTTP 服务
 
@@ -1237,6 +1239,8 @@ end
 
 **实现：** `ComponentsMgr:AddMapScriptInfo` + `ComponentsMgr:CreateScriptDefalutFile` / `SaveScript`
 
+**`attach_to_world`：** 该参数为 true 时整次调用委托给官方 `ComponentAssetTools.create_script_component`（世界节点挂载与 world rule 持久化只在官方模块里实现）；官方模块缺失时返回 `TOOL_UNAVAILABLE`。
+
 **实现细节：**
 - **调用的 API：** `UGCCommon:CreateTriggerScriptID()`、`ComponentsMgr:AddMapScriptInfo()`、`ComponentsMgr:CreateScriptDefalutFile()`、`ComponentsMgr:SaveScript()`、`VisualCodeInterface:OpenVisualCode()`、`WorldRuleMgr:ReadData()`、`WorldRuleMgr:WriteData()`
 - **参考代码位置：** `luascript/ugc/mcp/tools/componentassettools.lua` 第 866-996 行（`CreateComponent` 函数）、第 718-801 行（`AttachScriptToWorld` 函数）
@@ -1311,6 +1315,7 @@ end
 | `bind_to_scene` | boolean | 可选 | 绑定到 UIObjectMgr（默认 true） |
 | `register_resource` | boolean | 可选 | 强制在非 Tool3 世界注册资源 |
 | `close_after_create` | boolean | 可选 | 创建后关闭隐藏的 UI 编辑器 |
+| `keep_open` | boolean | 可选 | 无头创建后保持工程打开，便于立即 `add_ui_node` / `set_ui_*`（默认 false） |
 
 **输出格式：**
 ```json
@@ -1332,7 +1337,7 @@ end
 }
 ```
 
-**实现：** `UIEditorModelManager:addEditorModel` + `ApplyUIProjectTemplate`
+**实现：** `UIEditorModelManager:addEditorModel`；带 `template` 时委托官方 `EditorProjectAssetTools.create_ui_project`（内置布局模板只在官方模块里）。`keep_open=true` 时即使 `open_editor` 不为 true 也不关闭工程。
 
 ---
 
@@ -1559,7 +1564,8 @@ end
 | `libdir` | string | 可选 | 显式 lib 目录 |
 | `items` | array | 必填 | 预设创建项数组（每项含 preset_id、name 等） |
 | `max_items` | integer | 可选 | 最大数量（默认 10，上限 10） |
-| `name_prefix` | string | 可选 | 统一名称前缀 |
+| `name_prefix` | string | 可选 | 统一名称前缀；无名称的项取 `前缀 + "_" + preset_id` |
+| `allow_open_editor` | boolean | 可选 | 允许预设步骤打开自己的编辑器（转成 `create_args.open_editor`） |
 | `validate` | boolean | 可选 | 是否验证 |
 | `save` | boolean | 可选 | 是否保存 |
 | `wait_saved` | boolean | 可选 | 是否等待保存 |
@@ -1706,6 +1712,7 @@ end
 | 参数 | 类型 | 必填/可选 | 描述 |
 |------|------|-----------|------|
 | `blueprint_type` | string | 可选 | `custom`/`official`/`res`/`varlib` 或数字类型 ID |
+| `type` | string | 可选 | `blueprint_type` 的官方别名 |
 | `key` | string | 可选 | 精确 key 匹配 |
 | `name` | string | 可选 | 精确名称匹配 |
 | `name_prefix` | string | 可选 | 名称前缀匹配 |
@@ -1764,6 +1771,7 @@ end
 | `name` | string | 可选 | 蓝图名称 |
 | `name_contains` | string | 可选 | 名称包含匹配 |
 | `blueprint_type` | string | 可选 | `custom`/`official`/`varlib` 或数字类型 ID |
+| `type` | string | 可选 | `blueprint_type` 的官方别名 |
 | `modPath` | string | 可选 | Mod 路径 |
 | `x` | integer | 可选 | 块坐标 X |
 | `y` | integer | 可选 | 块坐标 Y |

@@ -2,10 +2,10 @@
   "name": "miniworld-mcp",
   "type": "both",
   "description": "Mini World MCP plugin - bridges external AI tools to Mini World via MCP protocol",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "ReYueY1ng",
   "dependencies": [],
-  "enabled": true,
+  "enabled": false,
   "min_mwrc_version": "",
   "entry": "plugin.py"
 }

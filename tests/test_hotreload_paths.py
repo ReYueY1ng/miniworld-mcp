@@ -74,7 +74,7 @@ class _ClientRecorder:
 
 @pytest.fixture
 def hotreload_mod() -> Any:
-    # 内部集成测试：mwrc.api 没有注入 watch 事件的接缝，所以直接触达核心内部。
+    # 内部集成测试: mwrc.api 没有注入 watch 事件的接缝, 所以直接触达核心内部。
     from mwrc import hotreload
 
     hotreload._debounce.clear()

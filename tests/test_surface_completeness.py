@@ -146,8 +146,8 @@ def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     pyproject = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
 
-    assert manifest["version"] == "2.0.0"
-    assert pyproject["project"]["version"] == "2.0.0"
+    assert manifest["version"] == "2.1.0"
+    assert pyproject["project"]["version"] == "2.1.0"
     assert initialize.serverInfo.version == manifest["version"]
 
 
@@ -192,7 +192,7 @@ def test_compat_map_documents_every_fold(
         assert replacement, f"{old}: compat row is missing a replacement"
         assert version, f"{old}: compat row is missing a version"
         assert adapter, f"{old}: compat row is missing the adapter mapping"
-        assert version == "2.0.0", f"{old}: expected version 2.0.0, got {version!r}"
+        assert version == "2.1.0", f"{old}: expected version 2.1.0, got {version!r}"
         assert new == replacement == folded_by_name[old]["aliases"][0], (
             f"{old}: replacement must be the catalog alias, got {new!r}/{replacement!r}"
         )

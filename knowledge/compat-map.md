@@ -1,8 +1,8 @@
-# Mini World MCP 2.0 compatibility map
+# Mini World MCP 2.1 compatibility map
 
-Version: `2.0.0`.
+Version: `2.1.0`.
 
-This file is the migration contract for the public MCP surface. The 2.0.0
+This file is the migration contract for the public MCP surface. The 2.1.0
 server advertises exactly **120** tools: **52 native** plugin tools and **68**
 tools bridged from the official Mini World MCP catalog. The **14** official
 names in the table below are **not advertised**; each is a documented adapter
@@ -12,27 +12,27 @@ names, so no same-surface rename appears in this map.
 
 ## Renames and folds
 
-Every row is version `2.0.0`. "New name" and "Replacement" name the advertised
-tool that replaces the old official name; "Adapter mapping" shows how to call
-that replacement with the old arguments. The replacement tools appear in
-`tools/list`; the old names do not.
+Every row is version `2.1.0`; the fold itself landed in 2.0.0. "New name"
+and "Replacement" name the advertised tool that replaces the old official
+name; "Adapter mapping" shows how to call that replacement with the old
+arguments. The replacement tools appear in `tools/list`; the old names do not.
 
 | Old name | New name | Replacement | Version | Adapter mapping |
 |---|---|---|---|---|
-| `set_node_props` | `update_node` | `update_node` | 2.0.0 | Call `update_node` with the same ids plus `name` and/or `active`. |
-| `set_transform` | `update_node` | `update_node` | 2.0.0 | Call `update_node` with the same ids plus `position`, `rotation` and/or `scale` as `[x, y, z]` arrays. |
-| `list_array_items` | `array_op` | `array_op` | 2.0.0 | Call `array_op` with `action="list"` and the same prefab, node, component and property ids. |
-| `array_add_item` | `array_op` | `array_op` | 2.0.0 | Call `array_op` with `action="add"`, optional `index`, `value` and `replace_when_index_equal_size`. |
-| `array_set_item_member` | `array_op` | `array_op` | 2.0.0 | Call `array_op` with `action="set_member"`, plus `index`, `member_name`, `value` and optional `extraData`. |
-| `array_remove_item` | `array_op` | `array_op` | 2.0.0 | Call `array_op` with `action="remove"` and the required 1-based `index`. |
-| `array_clear` | `array_op` | `array_op` | 2.0.0 | Call `array_op` with `action="clear"` and the same prefab, node, component and property ids. |
-| `list_map_resources` | `list_resources` | `list_resources` | 2.0.0 | Call `list_resources` with the same filters (`assetType`, `asset_kind`, `firstClassify`, `folderIdx`, `owner_only`, `name`, `name_prefix`, `name_contains`, `dedupe`, `limit`). |
-| `get_resource_info` | `list_resources` | `list_resources` | 2.0.0 | Call `list_resources` with `uuid` and optional `include_fileData`; it returns the single-resource contract (`found`, `source`, `resource`). |
-| `wait_resource_saved` | `wait_saved` | `wait_saved` | 2.0.0 | Call `wait_saved` with `request_id` or the same `uuid`, `name`, `name_prefix`, `asset_kind`, `limit` and `dedupe` filters. |
-| `delete_resource_asset` | `delete_resource` | `delete_resource` | 2.0.0 | Call `delete_resource` with the same `uuid`; `confirm=true` is still required and `allow_prefab` guards prefab deletion. |
-| `list_prefab_presets` | `list_presets` | `list_presets` | 2.0.0 | Call `list_presets` with the same `category`, `include_steps` and `include_unverified` filters. |
-| `get_prefab_preset` | `get_preset` | `get_preset` | 2.0.0 | Call `get_preset` with the same `preset_id`, `include_defaults` and `include_acceptance` arguments. |
-| `create_prefab_from_preset` | `create_from_preset` | `create_from_preset` | 2.0.0 | Call `create_from_preset` with the same `preset_id`, `owid`, `libdir`, `name`, `save`, `validate`, `accept`, `save_on_validation_error`, `wait_saved`, `overrides` and `create_args` arguments. |
+| `set_node_props` | `update_node` | `update_node` | 2.1.0 | Call `update_node` with the same ids plus `name` and/or `active`. |
+| `set_transform` | `update_node` | `update_node` | 2.1.0 | Call `update_node` with the same ids plus `position`, `rotation` and/or `scale` as `[x, y, z]` arrays. |
+| `list_array_items` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="list"` and the same prefab, node, component and property ids. |
+| `array_add_item` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="add"`, optional `index`, `value` and `replace_when_index_equal_size`. |
+| `array_set_item_member` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="set_member"`, plus `index`, `member_name`, `value` and optional `extraData`. |
+| `array_remove_item` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="remove"` and the required 1-based `index`. |
+| `array_clear` | `array_op` | `array_op` | 2.1.0 | Call `array_op` with `action="clear"` and the same prefab, node, component and property ids. |
+| `list_map_resources` | `list_resources` | `list_resources` | 2.1.0 | Call `list_resources` with the same filters (`assetType`, `asset_kind`, `firstClassify`, `folderIdx`, `owner_only`, `name`, `name_prefix`, `name_contains`, `dedupe`, `limit`). |
+| `get_resource_info` | `list_resources` | `list_resources` | 2.1.0 | Call `list_resources` with `uuid` and optional `include_fileData`; it returns the single-resource contract (`found`, `source`, `resource`). |
+| `wait_resource_saved` | `wait_saved` | `wait_saved` | 2.1.0 | Call `wait_saved` with `request_id` or the same `uuid`, `name`, `name_prefix`, `asset_kind`, `limit` and `dedupe` filters. |
+| `delete_resource_asset` | `delete_resource` | `delete_resource` | 2.1.0 | Call `delete_resource` with the same `uuid`; `confirm=true` is still required and `allow_prefab` guards prefab deletion. |
+| `list_prefab_presets` | `list_presets` | `list_presets` | 2.1.0 | Call `list_presets` with the same `category`, `include_steps` and `include_unverified` filters. |
+| `get_prefab_preset` | `get_preset` | `get_preset` | 2.1.0 | Call `get_preset` with the same `preset_id`, `include_defaults` and `include_acceptance` arguments. |
+| `create_prefab_from_preset` | `create_from_preset` | `create_from_preset` | 2.1.0 | Call `create_from_preset` with the same `preset_id`, `owid`, `libdir`, `name`, `save`, `validate`, `accept`, `save_on_validation_error`, `wait_saved`, `overrides` and `create_args` arguments. |
 
 The 14 old names above are the official `surface == "folded"` catalog rows.
 Their catalog `aliases` entry names the replacement, and the generated Lua
@@ -72,7 +72,7 @@ and `default_error_code` is the code used when no more specific one applies.
 
 ```json
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "behavior_change": {
     "failure": {"success": false, "isError": true},
     "success": {"success": true, "isError": false},
@@ -136,6 +136,14 @@ These rules hold for every advertised tool, before, during and after a call.
   `array_op`; it is no longer a successful call that changes nothing.
 - `list_prefabs` takes `limit` (1-1000, default 200) and always returns
   `total` plus `truncated`.
+- Every native tool accepts every parameter its official twin accepts. The
+  official names are added where the plugin used to drop them:
+  `create_script_component.attach_to_world`, `create_ui_project.keep_open` and
+  `create_ui_project.template`, `create_preset_batch.name_prefix` and
+  `create_preset_batch.allow_open_editor`, plus `type` as the official alias
+  of `blueprint_type` on `list_blueprints` and `place_blueprint`.
+  `create_trigger_component.open_editor` is required here too, matching the
+  official schema.
 - `exec_ugc_code` returns `{"returns": [...]}` with every value the chunk
   returned; the leading `pcall` flag is gone.
 - The server publishes `initialize.instructions` and serves the reference

@@ -151,6 +151,31 @@ def test_native_entries_mirror_tool_defs(
         assert entry["annotations"] == definition.annotations()
 
 
+def test_native_tools_accept_every_official_parameter(
+    tools: list[dict[str, Any]], plugin_defs: dict[str, Any]
+) -> None:
+    """A native tool must accept every parameter its official twin accepts.
+
+    An extra native parameter is fine (a superset) and an officially required
+    parameter may stay optional here, but the reverse breaks a client written
+    against the official schema.
+    """
+    for entry in tools:
+        if entry["surface"] != "native":
+            continue
+        schema = entry["inputSchema"]
+        definition = plugin_defs[entry["name"]]
+        native = {param.name: param for param in definition.params}
+        missing = set(schema["properties"]) - set(native)
+        assert missing == set(), f"{entry['name']} drops official parameters: {sorted(missing)}"
+        official_required = set(schema.get("required") or ())
+        native_required = {name for name, param in native.items() if param.required}
+        assert native_required <= official_required, (
+            f"{entry['name']} requires parameters the official tool does not: "
+            f"{sorted(native_required - official_required)}"
+        )
+
+
 def test_ui_tools_are_bridged_under_the_same_names(tools: list[dict[str, Any]]) -> None:
     generator = _load_generator()
     for name in generator.UI_BRIDGED:

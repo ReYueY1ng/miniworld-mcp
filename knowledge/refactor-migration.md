@@ -1,6 +1,6 @@
 # miniworld-mcp 2.0 迁移说明
 
-本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程。完整的工具面兼容契约见 `knowledge/compat-map.md`。
+本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程，2.1.0 的参数对齐见文末「2.1.0 变更」。完整的工具面兼容契约见 `knowledge/compat-map.md`。
 
 ## 2.0 工具面
 
@@ -27,9 +27,35 @@
 
 工具内部的业务结果（例如 `save_component_code` 的校验失败）仍然以 `{"success": false, ...}` 返回，只是外层信封会映射成 `isError: true`。依赖旧格式解析的提示词可能需要调整。
 
+### 4. 成功结果的文本块改为可读渲染
+
+`structuredContent` 不变，仍是 `{"success": true, "result": <payload>}`。变化只在模型直接读到的 `content[0].text`：
+
+- 小结果输出完整的美化 JSON（缩进换行），不再是一行紧凑 JSON；
+- 大结果输出摘要（关键字段、条目数）加一段预览，末尾提示完整数据在 `structuredContent`；
+- 字符串结果（例如组件源码）原样返回，不再加 JSON 引号；
+- 失败结果仍保持 `CODE: message` 文本和 `isError: true`。
+
+需要旧格式的客户端可以设置 `MWRC_MCP_TEXT=json`；`summary` 则强制所有成功结果都走摘要。渲染只发生在 MCP 传输层，游戏和 `client.lua` 的返回值不变。
+
 ### 3. 折叠工具名不再注册
 
 `set_node_props`、`set_transform`、`array_add_item` 等 14 个旧名不再出现在 `tools/list`。迁移方法写在 `knowledge/compat-map.md` 的适配表里，每个旧名都对应一个可直接调用的新工具。
+
+### 5. 官方参数补齐
+
+官方目录的 118 条记录里有 8 个同名工具带项目缺少的参数，现在都已接受，工具名和 120 的数量不变：
+
+| 工具 | 新增参数 | 行为 |
+|---|---|---|
+| `create_script_component` | `attach_to_world` | true 且 scope=world 时整次调用委托官方 `ComponentAssetTools`（挂世界节点 + 保存 world rule） |
+| `create_ui_project` | `keep_open` | 无头创建后不关闭工程，可直接 `add_ui_node` |
+| `create_ui_project` | `template` | 用官方内置布局模板；带该参数时委托官方 `EditorProjectAssetTools` |
+| `create_preset_batch` | `name_prefix` | 无名称的项命名为 `前缀_预设id` |
+| `create_preset_batch` | `allow_open_editor` | 转发为 `create_args.open_editor`，允许预设步骤打开编辑器 |
+| `list_blueprints` / `place_blueprint` | `type` | `blueprint_type` 的官方别名 |
+
+`create_trigger_component.open_editor` 也按官方改为必填（handler 本就只接受 `true`，省缺时从协议层直接拒绝）。两条委托路径在官方模块缺失时返回 `TOOL_UNAVAILABLE`，其余参数仍走原生实现。
 
 ## 架构变化（对使用者透明）
 
@@ -116,3 +142,13 @@ bash tools/check.sh
 ## 工具数量口径
 
 `mcp_tools_design.md` 里的分类统计只统计原生工具，所以合计是 52。完整注册面是 120，等于 52 个原生工具加 68 个桥接工具。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。
+
+## 2.1.0 变更
+
+- 8 个官方同名工具的官方参数全部接受（`attach_to_world`、`keep_open`、
+  `template`、`name_prefix`、`allow_open_editor`、`type`），工具面仍是 120 个。
+- `create_trigger_component.open_editor` 改为必填，与官方 schema 一致；
+  这是 2.1.0 唯一的破坏性变更，省略该参数的调用会得到 `INVALID_PARAMS`。
+- `attach_to_world` 与 `template` 通过 `M.official_tool` 委托官方模块，
+  官方模块缺失时返回 `TOOL_UNAVAILABLE`。
+- 版本号同步到 `manifest.json`、`pyproject.toml` 与 `uv.lock`。

@@ -4,6 +4,10 @@
 
 -- Session management
 
+local make_error = M.make_error
+local SanitizeForJson = M.SanitizeForJson
+local count_nodes = M.count_nodes
+
 local session_initialized = false
 
 -- SkillTools keeps its own session on top of the prefab session.  It is
@@ -12,6 +16,8 @@ local session_initialized = false
 local SKILL_CONFIG_BRIDGE = "luascript.ugc.mcp.tools.SkillConfigBridge"
 local skill_session_initialized = false
 local skill_session_error = nil
+local skill_session_owid = nil
+local session_owid = nil
 
 local function get_current_uin()
     return AccountManager and AccountManager:getUin() or 0
@@ -56,11 +62,20 @@ local function get_skill_session_status()
     return {
         skill_session = skill_session_initialized,
         skill_session_error = skill_session_error,
+        skill_session_owid = skill_session_owid,
     }
 end
 
 local function ensure_session()
-    if session_initialized then return true end
+    local owid = get_current_owid()
+
+    -- A world change invalidates the map library and the skill session.  An
+    -- owid of 0 (lobby/editor before a map) must not latch the session.  A
+    -- logged-out manager also falls through so the next call re-logs on.
+    if session_initialized and (owid == 0 or owid == session_owid) then
+        local current = GetInst("ScenePrefabMgr")
+        if current and current.logoned then return true end
+    end
 
     local mgr = GetInst("ScenePrefabMgr")
     if not mgr then
@@ -87,15 +102,15 @@ local function ensure_session()
         mgr:LogOn(uin)
     end
 
-    local owid = get_current_owid()
     if owid ~= 0 then
         mgr:PlugMapDefaultLib(owid)
 
-        -- Exactly once per session, never per request.  Called after the map
-        -- library is plugged so the skill backend sees the same owid.
+        -- Once per world: called after the map library so the skill backend
+        -- sees the same owid.  A later world change retries the bootstrap.
         local skill_ok, skill_err = start_skill_session(owid)
         skill_session_initialized = skill_ok
         skill_session_error = skill_ok and nil or skill_err
+        skill_session_owid = owid
         if not skill_ok then
             print("[miniworld-mcp] skill session bootstrap failed: " .. tostring(skill_err))
         end
@@ -104,6 +119,7 @@ local function ensure_session()
     end
 
     session_initialized = true
+    session_owid = owid
     return true
 end
 
@@ -332,7 +348,12 @@ local function is_session_initialized()
     return session_initialized
 end
 
+local function get_session_owid()
+    return session_owid
+end
+
 M.is_session_initialized = is_session_initialized
+M.get_session_owid = get_session_owid
 M.get_skill_session_status = get_skill_session_status
 M.get_current_uin = get_current_uin
 M.get_current_owid = get_current_owid

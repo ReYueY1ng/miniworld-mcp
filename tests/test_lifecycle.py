@@ -100,11 +100,6 @@ def plugin(plugin_mod: Any, manifest_dir: Path, host_context: Any) -> Any:
     return _make_plugin(plugin_mod, manifest_dir)
 
 
-def _manifest_flag(folder: Path) -> bool:
-    data = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    return bool(data["enabled"])
-
-
 async def _enable(plugin: Any) -> None:
     """Run the hook off-loop, exactly like the hot-reload thread would."""
     await asyncio.wait_for(asyncio.to_thread(plugin.on_enable), ENABLE_GUARD_S)
@@ -252,19 +247,17 @@ def test_port_release_probe_reports_a_held_port(plugin: Any, port: int) -> None:
 # -- manifest ----------------------------------------------------------------
 
 
-async def test_manifest_flag_follows_lifecycle(
+async def test_lifecycle_leaves_manifest_bytes_alone(
     plugin: Any,
     manifest_dir: Path,
     port: int,
 ) -> None:
-    assert _manifest_flag(manifest_dir) is False
+    path = manifest_dir / "manifest.json"
+    before = path.read_bytes()
     await _enable(plugin)
-    assert _manifest_flag(manifest_dir) is True
+    assert path.read_bytes() == before
     await _disable(plugin)
-    assert _manifest_flag(manifest_dir) is False
-    await _enable(plugin)
-    assert _manifest_flag(manifest_dir) is True
-    await _disable(plugin)
+    assert path.read_bytes() == before
 
 
 def test_repository_manifest_autoloads() -> None:
@@ -276,16 +269,13 @@ async def test_plugin_loads_through_the_core_plugin_manager(app_context: Any) ->
     """A real ``PluginManager`` load, which is what catches a missing ``super().__init__``.
 
     ``mwrc.api.subscribe`` appends to ``BasePlugin.subs``; a plugin that skips the
-    base initialiser loads fine in unit tests and then dies here. The plugin mirrors
-    its runtime state into the checkout's manifest.json, so the bytes are restored.
+    base initialiser loads fine in unit tests and then dies here.
     """
     import asyncio
 
-    # 内部集成测试：mwrc.api 没有构建真实 loader 的接缝，所以直接触达核心内部。
+    # 内部集成测试: mwrc.api 没有构建真实 loader 的接缝, 所以直接触达核心内部。
     from mwrc.pluginmgr import PluginManager
 
-    manifest_path = harness.PLUGIN_ROOT / "manifest.json"
-    original = manifest_path.read_bytes()
     app_context.host_loop = asyncio.get_running_loop()
     app_context.bus.bind_loop(app_context.host_loop)
     app_context.paths = dataclasses.replace(
@@ -300,7 +290,6 @@ async def test_plugin_loads_through_the_core_plugin_manager(app_context: Any) ->
         assert plugin.host_loop is app_context.host_loop  # type: ignore[attr-defined]
     finally:
         manager.unload("miniworld-mcp")
-        manifest_path.write_bytes(original)
 
 
 # -- cross-loop marshaling ---------------------------------------------------

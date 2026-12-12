@@ -6,6 +6,12 @@
 -- Tools: Component Operations (add_component, remove_component, list_node_components)
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local Resolver = M.Resolver
+
 MiniWorldMCP.register('add_component', with_session(function(args)
     local prefab, node, err = Resolver.ResolveNode(args)
     if err then return make_error(err) end

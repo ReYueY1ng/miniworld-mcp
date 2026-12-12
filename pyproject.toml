@@ -1,6 +1,6 @@
 [project]
 name = "miniworld-mcp"
-version = "2.0.0"
+version = "2.1.0"
 description = "Mini World MCP plugin - bridges external AI tools to Mini World via MCP protocol"
 requires-python = ">=3.11"
 dependencies = [

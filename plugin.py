@@ -54,12 +54,14 @@ PLUGIN_VERSION = _read_manifest_version()
 INSTRUCTIONS = """Mini World UGC editor over the MWRC bridge. Every tool call is forwarded to the
 game client; with no client connected each call fails with CLIENT_DISCONNECTED.
 
-Results: a successful call returns {"success": true, "result": <payload>}; read the
-payload from .result. A failed call is an MCP tool error (isError=true) whose
-structuredContent is {"success": false, "result": <text>, "error": {code, message,
-outcome, retryable, upstream_code, upstream_message}}. outcome "unknown" means the
-game may still have applied the call, so retrying a mutating tool can duplicate
-work. INVALID_PARAMS means the call was refused before it reached the game.
+Results: a successful call returns {"success": true, "result": <payload>} in
+structuredContent; the text block is a readable rendering of that payload (set
+MWRC_MCP_TEXT=json for the raw envelope, summary to always summarize). A failed
+call is an MCP tool error (isError=true) whose structuredContent is {"success":
+false, "result": <text>, "error": {code, message, outcome, retryable,
+upstream_code, upstream_message}}. outcome "unknown" means the game may still
+have applied the call, so retrying a mutating tool can duplicate work.
+INVALID_PARAMS means the call was refused before it reached the game.
 
 Start with mcp_status (uin, owid, session state, open prefab, libs) and get_state
 (player and world). Prefab and Skill sessions start automatically on first use;
@@ -326,6 +328,7 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         hf_mod = _load_sibling("handler_factory")
 
         self._mcp.add_middleware(hf_mod.ArgumentErrorMiddleware())
+        self._mcp.add_middleware(hf_mod.ResultRenderingMiddleware())
 
         self._rm: rm_mod.RequestManager = rm_mod.RequestManager()  # type: ignore[attr-defined]
 
@@ -399,7 +402,6 @@ class MiniWorldMCPPlugin(api.BasePlugin):
             logger.error(f"{self.name}: {self.bind_error}")
             return
 
-        self._set_manifest_enabled(True)
         logger.info(f"{self.name} enabled — MCP server running on {self._host}:{self._port}")
 
     def on_disable(self) -> None:
@@ -417,37 +419,8 @@ class MiniWorldMCPPlugin(api.BasePlugin):
             self._server_task = None
             self._uvicorn = None
             self._wait_for_port_release()
-            self._set_manifest_enabled(False)
         self.server_running = False
         logger.info(f"{self.name} disabled — MCP server stopped")
-
-    # -- manifest ------------------------------------------------------------
-
-    def _set_manifest_enabled(self, enabled: bool) -> None:
-        """Keep the manifest's autoload flag in sync with the real state."""
-        path = Path(self._plugin_dir) / "manifest.json"
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            logger.error(f"{self.name}: cannot read {path}: {exc}")
-            return
-        if data.get("enabled") is enabled:
-            return
-
-        data["enabled"] = enabled
-        try:
-            guard: Any = api.suppress_hot_reload()
-        except Exception:  # pragma: no cover - hot reload is optional
-            guard = contextlib.nullcontext()
-        try:
-            # Hold the watcher off so this self-write is not reloaded.
-            with guard:
-                tmp = path.with_suffix(".json.tmp")
-                tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-                os.replace(tmp, path)
-            logger.info(f"{self.name}: manifest.json enabled={enabled}")
-        except OSError as exc:
-            logger.error(f"{self.name}: cannot update {path}: {exc}")
 
     # -- MCP-owned loop ------------------------------------------------------
 

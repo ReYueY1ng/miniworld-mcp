@@ -5,13 +5,43 @@
 
 -- Existing tools: get_state, get_component_info, get_component_code, etc.
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local tool_unavailable = M.tool_unavailable
+local safe_instance = M.safe_instance
+local rawLoadstring = M.rawLoadstring
+local RAW_LOADER_MISSING = M.RAW_LOADER_MISSING
+local SanitizeForJson = M.SanitizeForJson
+local with_session = M.with_session
+local get_current_uin = M.get_current_uin
+local get_current_owid = M.get_current_owid
+local is_session_initialized = M.is_session_initialized
+
 MiniWorldMCP.register('get_state', function(args)
+    local name = ""
+    if AccountManager and AccountManager.getNickName then
+        local ok, value = pcall(AccountManager.getNickName, AccountManager)
+        if ok and value ~= nil then name = value end
+    end
+
+    local mapid = -1
+    local mapname = 'Not in a map'
+    if WorldMgr and WorldMgr.getFromWorldID then
+        local ok, value = pcall(WorldMgr.getFromWorldID, WorldMgr)
+        if ok and value ~= nil then mapid = value end
+    end
+    if WorldMgr and WorldMgr.getCurWorldName then
+        local ok, value = pcall(WorldMgr.getCurWorldName, WorldMgr)
+        if ok and value ~= nil then mapname = value end
+    end
+
     return make_success({
-        uin = AccountManager:getUin(),
-        name = AccountManager:getNickName(),
-        mapid = WorldMgr and WorldMgr:getFromWorldID() or -1,
-        mapname = WorldMgr and WorldMgr:getCurWorldName() or 'Not in a map',
-        owid = M.get_current_owid and M.get_current_owid() or 0
+        uin = get_current_uin(),
+        name = name,
+        mapid = mapid,
+        mapname = mapname,
+        owid = get_current_owid()
     })
 end)
 
@@ -46,7 +76,10 @@ MiniWorldMCP.register('get_cur_map_mods', function(args)
 end)
 
 MiniWorldMCP.register('save_component_code', function(args)
-    local ComponentsMgr = UGCGetInst('ComponentsMgr')
+    local ComponentsMgr = UGCGetInst and UGCGetInst('ComponentsMgr')
+    if not ComponentsMgr or not ComponentsMgr.scriptInfo then
+        return tool_unavailable("ComponentsMgr not available")
+    end
     local info = ComponentsMgr.scriptInfo[args.component_id]
 
     if not info then
@@ -72,8 +105,15 @@ MiniWorldMCP.register('save_component_code', function(args)
 end)
 
 MiniWorldMCP.register('exec_ugc_code', function(args)
-    local ScriptEnvMgr = UGCGetInst('ScriptEnvMgr')
-    if args.script_source_type == ModScriptSourceType.Official and not args.mod_id then
+    local sourceTypes = ModScriptSourceType
+    if not sourceTypes then
+        return tool_unavailable("ModScriptSourceType not available")
+    end
+    local ScriptEnvMgr = UGCGetInst and UGCGetInst('ScriptEnvMgr')
+    if not ScriptEnvMgr or not ScriptEnvMgr.GetScriptFenv then
+        return tool_unavailable("ScriptEnvMgr not available")
+    end
+    if sourceTypes.Official and args.script_source_type == sourceTypes.Official and not args.mod_id then
         args.mod_id = 'AgentOfficialEnv'
     end
     local env = ScriptEnvMgr:GetScriptFenv(args.mod_id, args.script_source_type)
@@ -116,23 +156,36 @@ MiniWorldMCP.register('exec_ugc_code', function(args)
 
     local returns = {}
     for i = 2, #rets do
-        returns[#returns + 1] = rets[i]
+        returns[#returns + 1] = SanitizeForJson(rets[i])
     end
     return make_success({ returns = returns })
 end)
 
 MiniWorldMCP.register('exec_code', function(args)
     local body = args.code
+    if type(body) ~= "string" or body == "" then
+        return make_error("code required", "INVALID_PARAMS")
+    end
     local fun, result = rawLoadstring(body, args.name)
     if not fun then
         if result == RAW_LOADER_MISSING then
             return make_error(RAW_LOADER_MISSING, "RAW_LOADER_MISSING")
         end
-        return make_error('loadstring failed: ' .. tostring(result))
-    else
-        local execok, ret = pcall(fun)
-        return { success = execok, result = ret }
+        local message = 'loadstring failed: ' .. tostring(result)
+        local out = make_error(message, "EXEC_FAILED")
+        -- Keep the legacy text; the error table carries the machine code.
+        out.result = message
+        return out
     end
+
+    local execok, ret = pcall(fun)
+    if not execok then
+        local message = tostring(ret)
+        local out = make_error(message, "EXEC_FAILED")
+        out.result = message
+        return out
+    end
+    return make_success(SanitizeForJson(ret))
 end)
 
  ---------------------------------------------------------------------------
@@ -195,6 +248,12 @@ MiniWorldMCP.register('mcp_status', function(args)
         end
     end
 
+    local session_owid = nil
+    if type(M.get_session_owid) == "function" then
+        local ok, value = pcall(M.get_session_owid)
+        if ok then session_owid = value end
+    end
+
     return make_success({
         uin = uin,
         owid = owid,
@@ -204,8 +263,10 @@ MiniWorldMCP.register('mcp_status', function(args)
         prefab_mgr_error = prefab_mgr_error,
         current_prefab = current_prefab,
         libs = libs,
+        session_owid = session_owid,
         skill_session = skill_status.skill_session,
         skill_session_error = skill_status.skill_session_error,
+        skill_session_owid = skill_status.skill_session_owid,
     })
 end)
 
@@ -213,6 +274,9 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
     local SchemaExporter = UGCGetInst("SchemaExporter")
     if not SchemaExporter then
         return make_error("SchemaExporter not available")
+    end
+    if not SchemaExporter.BuildComponentCatalog then
+        return tool_unavailable("SchemaExporter.BuildComponentCatalog not available")
     end
 
     local catalog = SchemaExporter:BuildComponentCatalog()
@@ -255,6 +319,9 @@ MiniWorldMCP.register('list_scene_data_types', with_session(function(args)
     local SchemaExporter = UGCGetInst("SchemaExporter")
     if not SchemaExporter then
         return make_error("SchemaExporter not available")
+    end
+    if not SchemaExporter.BuildSceneDataTypeList then
+        return tool_unavailable("SchemaExporter.BuildSceneDataTypeList not available")
     end
 
     local types = SchemaExporter:BuildSceneDataTypeList()

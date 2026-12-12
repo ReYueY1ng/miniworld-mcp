@@ -247,7 +247,7 @@ def test_snapshot_records_real_defaults(snapshot: dict[str, Any]) -> None:
     ]
     assert "uuid" in snapshot["list_resources"]["params"]
     assert "include_fileData" in snapshot["list_resources"]["params"]
-    assert "template" not in snapshot["create_ui_project"]["params"]
+    assert "template" in snapshot["create_ui_project"]["params"]
     assert snapshot["exec_ugc_code"]["defaults"][-1] == "ScriptSourceType.DevScript"
     assert snapshot["exec_ugc_code"]["types"][-1] == "enum"
     non_null = sum(

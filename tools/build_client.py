@@ -8,7 +8,7 @@ Usage:
 
 The output client.lua is a single Lua chunk that:
   1. Declares local M = {} as a shared module table
-  2. Concatenates each module file in dependency order
+  2. Wraps each module in a do-block so its locals stay module-scoped
   3. Returns MiniWorldMCP (the table expected by MWRC pluginMgr.loadPlugin)
 
 The bundle is built and syntax-checked entirely in memory first; only a valid
@@ -44,6 +44,10 @@ MODULE_ORDER = [
     "12_tools_node.lua",
     "13_tools_component.lua",
     "14_tools_asset.lua",
+    "14_tools_component_assets.lua",
+    "14_tools_ui.lua",
+    "14_tools_ai.lua",
+    "14_tools_resources.lua",
     "15_tools_preset.lua",
     "16_tools_validation.lua",
     "17_tools_blueprint.lua",
@@ -88,11 +92,13 @@ def build() -> bytes:
         if not path.exists():
             raise BuildError(f"missing module file: {path}")
         data = path.read_bytes()
+        parts.append(b"do\n")
         parts.append(data)
         if not data.endswith(b"\n"):
             parts.append(b"\n")
-        parts.append(b"\n")  # blank line between modules
+        parts.append(b"\nend\n\n")  # module-local scope
 
+    parts.append(b"local MiniWorldMCP = M.MiniWorldMCP\n")
     parts.append(b"return MiniWorldMCP\n")
     return b"".join(parts)
 

@@ -6,6 +6,14 @@
 -- Tools: Node Operations (add_node, remove_node, list_nodes, update_node)
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local error_code_for = M.error_code_for
+local WalkPrefab = M.WalkPrefab
+local with_session = M.with_session
+local Resolver = M.Resolver
+
 MiniWorldMCP.register('add_node', with_session(function(args)
     args = args or {}
 

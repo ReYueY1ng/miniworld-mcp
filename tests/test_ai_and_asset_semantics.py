@@ -283,6 +283,128 @@ def test_trigger_creation_still_succeeds_when_editor_opens(
     assert client.lua.globals().VISUAL_CODE_OPENED.uiid == "cmp-trigger-1"
 
 
+# -- official-only parameters ------------------------------------------------
+
+
+def test_create_script_component_attach_to_world_delegates_to_official(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        "package.preload['luascript.ugc.mcp.tools.ComponentAssetTools'] = function() "
+        " return { create_script_component = { run = function(args) "
+        "   WORLD_ATTACH_ARGS = args "
+        "   return { attached_to_world = true, component = { uiid = 'delegated' } } "
+        " end } } end"
+    )
+
+    result = _dispatch(
+        client,
+        "create_script_component",
+        {"name": "world_script", "component_scope": "world", "attach_to_world": True},
+    )
+
+    assert result.success is True, result.result
+    assert result.result.attached_to_world is True
+    assert result.result.component.uiid == "delegated"
+    forwarded = client.lua.globals().WORLD_ATTACH_ARGS
+    assert forwarded.attach_to_world is True
+    assert forwarded.name == "world_script"
+    assert client.lua.globals().COMPONENTS_MGR.calls.add is None
+
+
+def test_create_script_component_attach_to_world_without_official_is_unavailable(
+    client: SimpleNamespace,
+) -> None:
+    result = _dispatch(
+        client,
+        "create_script_component",
+        {"name": "world_script", "component_scope": "world", "attach_to_world": True},
+    )
+
+    assert result.success is False
+    assert result.error.code == "TOOL_UNAVAILABLE"
+    assert client.lua.globals().COMPONENTS_MGR.calls.add is None
+
+
+def test_create_ui_project_keep_open_skips_the_close(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "local mgr = { closed = 0 } "
+        "function mgr:addEditorModel() return 'ui-1' end "
+        "function mgr:getEditorModel(uiid) "
+        "  return { setProjectName = function(_self, name) UI_NAME = name end, "
+        "    saveProject = function(_self) end, "
+        "    getName = function(_self) return 'UI' end } "
+        "end "
+        "function mgr:closeEditorProject() self.closed = self.closed + 1 end "
+        "FAKE_ENGINE.instances['UIEditorModelManager'] = mgr"
+    )
+
+    kept = _dispatch(client, "create_ui_project", {"name": "Kept", "keep_open": True})
+    assert kept.success is True, kept.result
+    assert kept.result.ui_project.closed_after_create is False
+    assert client.lua.globals().FAKE_ENGINE.instances["UIEditorModelManager"].closed == 0
+
+    closed = _dispatch(client, "create_ui_project", {"name": "Closed"})
+    assert closed.success is True, closed.result
+    assert closed.result.ui_project.closed_after_create is True
+    assert client.lua.globals().FAKE_ENGINE.instances["UIEditorModelManager"].closed == 1
+
+
+def test_create_ui_project_template_delegates_to_official(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "package.preload['luascript.ugc.mcp.tools.EditorProjectAssetTools'] = function() "
+        " return { create_ui_project = { run = function(args) "
+        "   UI_TEMPLATE_ARGS = args "
+        "   return { ui_project = { uiid = 'templated' }, "
+        "     ui_template = { applied = true, template = args.template } } "
+        " end } } end"
+    )
+
+    result = _dispatch(client, "create_ui_project", {"name": "Shop", "template": "shop_panel"})
+
+    assert result.success is True, result.result
+    assert result.result.ui_template.applied is True
+    assert result.result.ui_template.template == "shop_panel"
+    forwarded = client.lua.globals().UI_TEMPLATE_ARGS
+    assert forwarded.template == "shop_panel"
+
+
+def test_create_preset_batch_applies_name_prefix_and_allow_open_editor(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        "package.preload['luascript.ugc.mcp.tools.PrefabPresetDef'] = function() "
+        " return { Find = function(id) "
+        "   return { id = id, create = { tool = 'fake_create' } } "
+        " end, List = function() return {} end } end"
+    )
+    client.lua.globals().MW = client.mw
+    client.lua.execute(
+        "CAPTURED = {} "
+        "MW.register('fake_create', function(args) "
+        "  CAPTURED[#CAPTURED + 1] = args "
+        "  return { success = true, result = { prefab = { uuid = 'p-1' } } } "
+        "end) "
+        "MW.register('list_nodes', function(args) "
+        "  return { success = true, result = { root_uuid = 'n-1' } } "
+        "end)"
+    )
+
+    result = client.mw.dispatch(
+        "create_preset_batch",
+        client.lua.eval(
+            "{ items = { { preset_id = 'block.cube' } }, name_prefix = 'shop', "
+            "allow_open_editor = true, validate = false, save = false }"
+        ),
+    )
+
+    assert result.success is True, result.result
+    assert result.result.summary.created == 1
+    captured = client.lua.globals().CAPTURED[1]
+    assert captured.name == "shop_block_cube"
+    assert captured.open_editor is True
+
+
 # -- malformed input ---------------------------------------------------------
 
 

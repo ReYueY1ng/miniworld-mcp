@@ -82,13 +82,12 @@ then use the host console:
 
 Keep the folder name `miniworld-mcp`; the plugin manager locates folder plugins
 by directory name. `type: "both"` means the two commands load the Python and
-Lua halves respectively. The server lifecycle writes the real state back to
-`manifest.json`: `/pm unload` or `/pm disable` sets `enabled: false` (so it
-stays off across restarts), and `/pm load` or `/pm enable` sets it back to
-`true`. If the plugin is disabled in the manifest and therefore not loaded at
-startup, set `"enabled": true` and restart the host, or run
-`/pm load miniworld-mcp`, which force-loads it and writes `enabled: true`
-back.
+Lua halves respectively. `enabled` is the startup default only: the server
+never rewrites `manifest.json` when it is loaded, unloaded, enabled or
+disabled, so `/pm unload` leaves the file unchanged. If the plugin is disabled
+in the manifest and therefore not loaded at startup, set `"enabled": true` and
+restart the host, or run `/pm load miniworld-mcp`, which force-loads it for the
+current session.
 
 Point an MCP client at:
 
@@ -123,6 +122,7 @@ before the plugin is loaded.
 | `MWRC_MCP_HOST` | `127.0.0.1` | Bind address for the MCP HTTP server. Change only if another machine on a trusted network must connect. |
 | `MWRC_MCP_PORT` | `11460` | Bind port for the MCP HTTP server. If another process holds it, the plugin retries briefly and then logs a bind error instead of crashing the host. |
 | `MWRC_DUMPS` | unset | Root of the decompiled Mini World client Lua dump. Used only by `python tools/gen_official_contract.py` to re-extract and verify `contract/official_catalog.json`; normal operation uses the committed catalog. When unset, the dump comparison is skipped explicitly. |
+| `MWRC_MCP_TEXT` | `auto` | How successful results are rendered in the model-facing text block. `auto` pretty-prints small payloads and summarizes large ones; `summary` always summarizes; `json` restores the legacy one-line envelope. `structuredContent` is unchanged in every mode. |
 
 ## Tool surface
 
@@ -155,6 +155,13 @@ and the error object, and serves `knowledge/` plus this README as
 `mwrc://knowledge/<name>` resources (index: `mwrc://knowledge/index`), so a
 client can read the calling conventions without leaving the protocol.
 
+Every successful call keeps the full payload in `structuredContent` as
+`{"success": true, "result": <payload>}`. The text block is a rendering of
+that payload: pretty JSON for small results and a bounded summary with a
+preview for large ones. A client that only reads text can set
+`MWRC_MCP_TEXT=json` to get the legacy one-line envelope back. Failed calls
+keep their `CODE: message` text and `isError=true`.
+
 Arguments are validated before dispatch: an unknown parameter, a missing
 required parameter or a value of the wrong JSON type is refused with
 `INVALID_PARAMS` and never reaches the game. `confirm` is a required argument
@@ -179,8 +186,10 @@ Edit the Lua sources, not `client.lua`:
    python tools/build_client.py --print-order  # module names in build order
    ```
 
-   The build concatenates the modules in `src/lua/` in dependency order,
-   validates the whole bundle in memory with `luac5.1` (Lua 5.1 grammar, the
+   The build concatenates the modules in `src/lua/` in dependency order and
+   wraps each one in a `do` block, so a module's locals stay module-scoped;
+   cross-module helpers are imported with `local x = M.x`. It validates the
+   whole bundle in memory with `luac5.1` (Lua 5.1 grammar, the
    same gate CI uses) and falls back to `luajit -bl` or `lupa` only when it is
    absent, then replaces `client.lua` via a temp file plus `os.replace`. A
    failed build leaves the previous bundle untouched.

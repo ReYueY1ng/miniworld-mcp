@@ -2,6 +2,7 @@
 
 local M = {}
 
+do
 -- 00_util.lua — shared utilities (make_success/make_error/SanitizeForJson/DeepCopy/Merge/WalkPrefab/count_nodes/rawLoadstring)
 -- Dependencies: none (this is the root module)
 -- Exports via M: make_success, make_error, tool_unavailable, safe_require, safe_instance,
@@ -321,11 +322,17 @@ M.count_nodes = count_nodes
 M.rawLoadstring = rawLoadstring
 M.RAW_LOADER_MISSING = RAW_LOADER_MISSING
 
+end
+
+do
 -- 01_registry.lua — MiniWorldMCP table + register/dispatch/OnRequest/OnEnable/OnDisable
 -- Dependencies: 00_util (make_success, make_error)
 -- Exports via M: MiniWorldMCP
 
 local MiniWorldMCP = {}
+
+local make_error = M.make_error
+local DeepNullToNil = M.DeepNullToNil
 
 MiniWorldMCP.tools = {}
 
@@ -336,7 +343,7 @@ end
 function MiniWorldMCP.dispatch(tool_name, args)
     local handler = MiniWorldMCP.tools[tool_name]
     if not handler then
-        return { success = false, result = "unknown tool: " .. tostring(tool_name) }
+        return make_error("unknown tool: " .. tostring(tool_name), "UNKNOWN_TOOL")
     end
     return handler(args)
 end
@@ -370,7 +377,7 @@ function MiniWorldMCP:OnRequest(data)
     end
     local tool_name = data.tool_name or data.mcp_type
     if not tool_name then
-        return make_error("missing tool_name or mcp_type")
+        return make_error("missing tool_name or mcp_type", "INVALID_PARAMS")
     end
     local args = data.tool_name and (data.args or {}) or (data.data or {})
     args = DeepNullToNil(args) or {}
@@ -381,7 +388,9 @@ function MiniWorldMCP:OnEnable()
     self.eventID = MWRCClient.eventMgr:addEvent('miniworld_mcp_request', function(data)
         local reqok, result = pcall(self.OnRequest, self, data)
         if not reqok then
-            MWRCClient:sendRemoteEvent('miniworld_mcp_response', {success = false, result = result, tag = data['tag']})
+            result = make_error(tostring(result), "INTERNAL_ERROR")
+            result['tag'] = data['tag']
+            MWRCClient:sendRemoteEvent('miniworld_mcp_response', result)
             return
         end
         result['tag'] = data['tag']
@@ -400,11 +409,18 @@ end
 
 M.MiniWorldMCP = MiniWorldMCP
 
+end
+
+do
 -- 02_session.lua — session management + Resolver (prefab→node→component resolution)
 -- Dependencies: 00_util (make_error, SanitizeForJson, count_nodes)
 -- Exports via M: is_session_initialized, get_current_uin, get_current_owid, ensure_session, with_session, Resolver
 
 -- Session management
+
+local make_error = M.make_error
+local SanitizeForJson = M.SanitizeForJson
+local count_nodes = M.count_nodes
 
 local session_initialized = false
 
@@ -414,6 +430,8 @@ local session_initialized = false
 local SKILL_CONFIG_BRIDGE = "luascript.ugc.mcp.tools.SkillConfigBridge"
 local skill_session_initialized = false
 local skill_session_error = nil
+local skill_session_owid = nil
+local session_owid = nil
 
 local function get_current_uin()
     return AccountManager and AccountManager:getUin() or 0
@@ -458,11 +476,20 @@ local function get_skill_session_status()
     return {
         skill_session = skill_session_initialized,
         skill_session_error = skill_session_error,
+        skill_session_owid = skill_session_owid,
     }
 end
 
 local function ensure_session()
-    if session_initialized then return true end
+    local owid = get_current_owid()
+
+    -- A world change invalidates the map library and the skill session.  An
+    -- owid of 0 (lobby/editor before a map) must not latch the session.  A
+    -- logged-out manager also falls through so the next call re-logs on.
+    if session_initialized and (owid == 0 or owid == session_owid) then
+        local current = GetInst("ScenePrefabMgr")
+        if current and current.logoned then return true end
+    end
 
     local mgr = GetInst("ScenePrefabMgr")
     if not mgr then
@@ -489,15 +516,15 @@ local function ensure_session()
         mgr:LogOn(uin)
     end
 
-    local owid = get_current_owid()
     if owid ~= 0 then
         mgr:PlugMapDefaultLib(owid)
 
-        -- Exactly once per session, never per request.  Called after the map
-        -- library is plugged so the skill backend sees the same owid.
+        -- Once per world: called after the map library so the skill backend
+        -- sees the same owid.  A later world change retries the bootstrap.
         local skill_ok, skill_err = start_skill_session(owid)
         skill_session_initialized = skill_ok
         skill_session_error = skill_ok and nil or skill_err
+        skill_session_owid = owid
         if not skill_ok then
             print("[miniworld-mcp] skill session bootstrap failed: " .. tostring(skill_err))
         end
@@ -506,6 +533,7 @@ local function ensure_session()
     end
 
     session_initialized = true
+    session_owid = owid
     return true
 end
 
@@ -734,7 +762,12 @@ local function is_session_initialized()
     return session_initialized
 end
 
+local function get_session_owid()
+    return session_owid
+end
+
 M.is_session_initialized = is_session_initialized
+M.get_session_owid = get_session_owid
 M.get_skill_session_status = get_skill_session_status
 M.get_current_uin = get_current_uin
 M.get_current_owid = get_current_owid
@@ -742,6 +775,9 @@ M.ensure_session = ensure_session
 M.with_session = with_session
 M.Resolver = Resolver
 
+end
+
+do
 -- 10_tools_query.lua — query/status tools
 -- Dependencies: 00_util (make_success, make_error, tool_unavailable, safe_instance, rawLoadstring,
 --             RAW_LOADER_MISSING), 01_registry (MiniWorldMCP), 02_session (get_current_uin, get_current_owid, with_session, Resolver, is_session_initialized)
@@ -749,13 +785,43 @@ M.Resolver = Resolver
 
 -- Existing tools: get_state, get_component_info, get_component_code, etc.
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local tool_unavailable = M.tool_unavailable
+local safe_instance = M.safe_instance
+local rawLoadstring = M.rawLoadstring
+local RAW_LOADER_MISSING = M.RAW_LOADER_MISSING
+local SanitizeForJson = M.SanitizeForJson
+local with_session = M.with_session
+local get_current_uin = M.get_current_uin
+local get_current_owid = M.get_current_owid
+local is_session_initialized = M.is_session_initialized
+
 MiniWorldMCP.register('get_state', function(args)
+    local name = ""
+    if AccountManager and AccountManager.getNickName then
+        local ok, value = pcall(AccountManager.getNickName, AccountManager)
+        if ok and value ~= nil then name = value end
+    end
+
+    local mapid = -1
+    local mapname = 'Not in a map'
+    if WorldMgr and WorldMgr.getFromWorldID then
+        local ok, value = pcall(WorldMgr.getFromWorldID, WorldMgr)
+        if ok and value ~= nil then mapid = value end
+    end
+    if WorldMgr and WorldMgr.getCurWorldName then
+        local ok, value = pcall(WorldMgr.getCurWorldName, WorldMgr)
+        if ok and value ~= nil then mapname = value end
+    end
+
     return make_success({
-        uin = AccountManager:getUin(),
-        name = AccountManager:getNickName(),
-        mapid = WorldMgr and WorldMgr:getFromWorldID() or -1,
-        mapname = WorldMgr and WorldMgr:getCurWorldName() or 'Not in a map',
-        owid = M.get_current_owid and M.get_current_owid() or 0
+        uin = get_current_uin(),
+        name = name,
+        mapid = mapid,
+        mapname = mapname,
+        owid = get_current_owid()
     })
 end)
 
@@ -790,7 +856,10 @@ MiniWorldMCP.register('get_cur_map_mods', function(args)
 end)
 
 MiniWorldMCP.register('save_component_code', function(args)
-    local ComponentsMgr = UGCGetInst('ComponentsMgr')
+    local ComponentsMgr = UGCGetInst and UGCGetInst('ComponentsMgr')
+    if not ComponentsMgr or not ComponentsMgr.scriptInfo then
+        return tool_unavailable("ComponentsMgr not available")
+    end
     local info = ComponentsMgr.scriptInfo[args.component_id]
 
     if not info then
@@ -816,8 +885,15 @@ MiniWorldMCP.register('save_component_code', function(args)
 end)
 
 MiniWorldMCP.register('exec_ugc_code', function(args)
-    local ScriptEnvMgr = UGCGetInst('ScriptEnvMgr')
-    if args.script_source_type == ModScriptSourceType.Official and not args.mod_id then
+    local sourceTypes = ModScriptSourceType
+    if not sourceTypes then
+        return tool_unavailable("ModScriptSourceType not available")
+    end
+    local ScriptEnvMgr = UGCGetInst and UGCGetInst('ScriptEnvMgr')
+    if not ScriptEnvMgr or not ScriptEnvMgr.GetScriptFenv then
+        return tool_unavailable("ScriptEnvMgr not available")
+    end
+    if sourceTypes.Official and args.script_source_type == sourceTypes.Official and not args.mod_id then
         args.mod_id = 'AgentOfficialEnv'
     end
     local env = ScriptEnvMgr:GetScriptFenv(args.mod_id, args.script_source_type)
@@ -860,23 +936,36 @@ MiniWorldMCP.register('exec_ugc_code', function(args)
 
     local returns = {}
     for i = 2, #rets do
-        returns[#returns + 1] = rets[i]
+        returns[#returns + 1] = SanitizeForJson(rets[i])
     end
     return make_success({ returns = returns })
 end)
 
 MiniWorldMCP.register('exec_code', function(args)
     local body = args.code
+    if type(body) ~= "string" or body == "" then
+        return make_error("code required", "INVALID_PARAMS")
+    end
     local fun, result = rawLoadstring(body, args.name)
     if not fun then
         if result == RAW_LOADER_MISSING then
             return make_error(RAW_LOADER_MISSING, "RAW_LOADER_MISSING")
         end
-        return make_error('loadstring failed: ' .. tostring(result))
-    else
-        local execok, ret = pcall(fun)
-        return { success = execok, result = ret }
+        local message = 'loadstring failed: ' .. tostring(result)
+        local out = make_error(message, "EXEC_FAILED")
+        -- Keep the legacy text; the error table carries the machine code.
+        out.result = message
+        return out
     end
+
+    local execok, ret = pcall(fun)
+    if not execok then
+        local message = tostring(ret)
+        local out = make_error(message, "EXEC_FAILED")
+        out.result = message
+        return out
+    end
+    return make_success(SanitizeForJson(ret))
 end)
 
  ---------------------------------------------------------------------------
@@ -939,6 +1028,12 @@ MiniWorldMCP.register('mcp_status', function(args)
         end
     end
 
+    local session_owid = nil
+    if type(M.get_session_owid) == "function" then
+        local ok, value = pcall(M.get_session_owid)
+        if ok then session_owid = value end
+    end
+
     return make_success({
         uin = uin,
         owid = owid,
@@ -948,8 +1043,10 @@ MiniWorldMCP.register('mcp_status', function(args)
         prefab_mgr_error = prefab_mgr_error,
         current_prefab = current_prefab,
         libs = libs,
+        session_owid = session_owid,
         skill_session = skill_status.skill_session,
         skill_session_error = skill_status.skill_session_error,
+        skill_session_owid = skill_status.skill_session_owid,
     })
 end)
 
@@ -957,6 +1054,9 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
     local SchemaExporter = UGCGetInst("SchemaExporter")
     if not SchemaExporter then
         return make_error("SchemaExporter not available")
+    end
+    if not SchemaExporter.BuildComponentCatalog then
+        return tool_unavailable("SchemaExporter.BuildComponentCatalog not available")
     end
 
     local catalog = SchemaExporter:BuildComponentCatalog()
@@ -1000,6 +1100,9 @@ MiniWorldMCP.register('list_scene_data_types', with_session(function(args)
     if not SchemaExporter then
         return make_error("SchemaExporter not available")
     end
+    if not SchemaExporter.BuildSceneDataTypeList then
+        return tool_unavailable("SchemaExporter.BuildSceneDataTypeList not available")
+    end
 
     local types = SchemaExporter:BuildSceneDataTypeList()
     if not types then
@@ -1009,6 +1112,9 @@ MiniWorldMCP.register('list_scene_data_types', with_session(function(args)
     return make_success({ types = types })
 end))
 
+end
+
+do
 -- 11_tools_prefab.lua — prefab CRUD + refer operations
 -- Dependencies: 00_util (make_success, make_error), 02_session (Resolver, with_session, get_current_owid), 01_registry (MiniWorldMCP)
 -- Registers: list_prefabs, create_prefab, save_prefab, delete_prefab, get_prefab_tree, get_prefab_dependencies,
@@ -1017,6 +1123,16 @@ end))
  ---------------------------------------------------------------------------
 -- Helpers: Prefab CRUD support functions
 ---------------------------------------------------------------------------
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local error_code_for = M.error_code_for
+local safe_instance = M.safe_instance
+local safe_require = M.safe_require
+local tool_unavailable = M.tool_unavailable
+local with_session = M.with_session
+local Resolver = M.Resolver
 
 local function GetProjectMgr()
     local mgr = GetInst("SceneProjectMgr")
@@ -1152,16 +1268,16 @@ local function PrefabSaveStatus(mgr, libdir, uuid)
 end
 
 local function _forceSavePrefab(mgr, prefab)
-    if not prefab then return false, "no prefab" end
+    if not prefab then return false, "no prefab", "EXEC_FAILED" end
     if mgr.uin ~= prefab.uin then
         return false, string.format("uin mismatch: server=%s prefab=%s",
-            tostring(mgr.uin), tostring(prefab.uin))
+            tostring(mgr.uin), tostring(prefab.uin)), "VALIDATION_FAILED"
     end
     local projMgr = GetInst("SceneProjectMgr")
-    if not projMgr then return false, "SceneProjectMgr not available" end
+    if not projMgr then return false, "SceneProjectMgr not available", "TOOL_UNAVAILABLE" end
 
     local desc = projMgr:SerializeObject(prefab, SceneTreeDefine.SerializeType.NormalSerialize)
-    if not desc then return false, "SerializeObject returned nil" end
+    if not desc then return false, "SerializeObject returned nil", "EXEC_FAILED" end
 
     local fileMgr = GetInst("SceneTreeFileMgr")
     local json = fileMgr:table2json(desc)
@@ -1180,18 +1296,18 @@ local function _forceSavePrefab(mgr, prefab)
     }
 
     local resMgr, resErr = safe_instance("UGCMapResourceMgr", "UGCMapResourceMgr not available")
-    if not resMgr then return false, "TOOL_UNAVAILABLE: " .. tostring(resErr) end
+    if not resMgr then return false, tostring(resErr), "TOOL_UNAVAILABLE" end
 
     local DependencyScanner, scanErr = safe_require(
         "luascript.ugc.mcp.tools.DependencyScanner", "DependencyScanner not available")
-    if not DependencyScanner then return false, "TOOL_UNAVAILABLE: " .. tostring(scanErr) end
+    if not DependencyScanner then return false, tostring(scanErr), "TOOL_UNAVAILABLE" end
     local dependIds = DependencyScanner.Scan(prefab)
 
     local ok, saveErr = pcall(function()
         resMgr:SaveContent(prefab.uuid, UgcAssetType.PREFAB, json, false,
             dependIds, prefabType, extendData)
     end)
-    if not ok then return false, tostring(saveErr) end
+    if not ok then return false, tostring(saveErr), "EXEC_FAILED" end
 
     return true, { bytes = #json }
 end
@@ -1340,8 +1456,8 @@ MiniWorldMCP.register('save_prefab', with_session(function(args)
     local prefab, perr, libdir = Resolver.ResolvePrefab(args)
     if not prefab then return make_error(perr, error_code_for(perr)) end
 
-    local ok, info = _forceSavePrefab(mgr, prefab)
-    if not ok then return make_error(info) end
+    local ok, info, code = _forceSavePrefab(mgr, prefab)
+    if not ok then return make_error(info, code) end
 
     local statusLibdir = libdir or Resolver.ResolveLibDir(mgr, args)
 
@@ -1561,7 +1677,11 @@ MiniWorldMCP.register('find_prefab_refers', with_session(function(args)
         total = #out,
     })
 end))
+M.FindResourceById = FindResourceById
 
+end
+
+do
 -- 12_tools_node.lua — node operations
 -- Dependencies: 00_util (make_success, make_error, WalkPrefab), 02_session (Resolver, with_session), 01_registry (MiniWorldMCP)
 -- Registers: add_node, remove_node, list_nodes, update_node
@@ -1569,6 +1689,14 @@ end))
  ---------------------------------------------------------------------------
 -- Tools: Node Operations (add_node, remove_node, list_nodes, update_node)
 ---------------------------------------------------------------------------
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local error_code_for = M.error_code_for
+local WalkPrefab = M.WalkPrefab
+local with_session = M.with_session
+local Resolver = M.Resolver
 
 MiniWorldMCP.register('add_node', with_session(function(args)
     args = args or {}
@@ -1700,6 +1828,9 @@ MiniWorldMCP.register('update_node', with_session(function(args)
     })
 end))
 
+end
+
+do
 -- 13_tools_component.lua — component/property/schema/array operations
 -- Dependencies: 00_util (make_success, make_error), 02_session (Resolver, with_session), 01_registry (MiniWorldMCP)
 -- Registers: add_component, remove_component, list_node_components, set_property, get_component_schema_for_node, array_op
@@ -1707,6 +1838,12 @@ end))
  ---------------------------------------------------------------------------
 -- Tools: Component Operations (add_component, remove_component, list_node_components)
 ---------------------------------------------------------------------------
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local Resolver = M.Resolver
 
 MiniWorldMCP.register('add_component', with_session(function(args)
     local prefab, node, err = Resolver.ResolveNode(args)
@@ -2136,17 +2273,28 @@ MiniWorldMCP.register('array_op', with_session(function(args)
     return make_error("unknown action: " .. tostring(action) .. "; expected: add/set_member/remove/clear/list")
 end))
 
--- 14_tools_asset.lua — asset/resource creation tools + helpers
+end
+
+do
+-- 14_tools_asset.lua — config/material/effect asset creation + shared helpers
 -- Dependencies: 00_util (make_success, make_error, DeepCopy, Merge, SanitizeForJson),
 --               02_session (Resolver, with_session, get_current_owid), 01_registry (MiniWorldMCP),
 --               11_tools_prefab (FindResourceById)
--- Registers: create_config_asset, create_material_asset, create_effect_asset,
---            create_script_component, create_trigger_component, create_ui_project, create_ai_tree,
---            list_resources, wait_saved, delete_resource
+-- Registers: create_config_asset, create_material_asset, create_effect_asset
+-- Exports via M: shared helpers consumed by the sibling 14_tools_* modules
 
  ---------------------------------------------------------------------------
 -- Helpers: Asset/Resource creation support functions
 ---------------------------------------------------------------------------
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local DeepCopy = M.DeepCopy
+local Merge = M.Merge
+local safe_require = M.safe_require
+local with_session = M.with_session
+local FindResourceById = M.FindResourceById
 
 local function EnsureGlobals()
     if not UgcAssetType then
@@ -2314,7 +2462,7 @@ end
 
 local function BuildSkyboxData(args, version)
     if not EnvSetData or not EnvSetData.GetSkyTemplateDataByIdx then
-        return nil, "TOOL_UNAVAILABLE: EnvSetData skybox templates are not available", "TOOL_UNAVAILABLE"
+        return nil, "EnvSetData skybox templates are not available", "TOOL_UNAVAILABLE"
     end
     local templateIndex = args.template_index or 1
     local templateData = EnvSetData:GetSkyTemplateDataByIdx(templateIndex)
@@ -2330,7 +2478,7 @@ end
 
 local function BuildFilterData(args, version)
     if not EnvSetData or not EnvSetData.GetPostProcessTemplateByIdx then
-        return nil, "TOOL_UNAVAILABLE: EnvSetData filter templates are not available", "TOOL_UNAVAILABLE"
+        return nil, "EnvSetData filter templates are not available", "TOOL_UNAVAILABLE"
     end
     local templateIndex = args.template_index or 1
     local templateData = EnvSetData:GetPostProcessTemplateByIdx(templateIndex)
@@ -2755,12 +2903,63 @@ MiniWorldMCP.register('create_effect_asset', with_session(function(args)
     })
 end))
 
- ---------------------------------------------------------------------------
+-- Shared helpers consumed by the sibling asset modules in build order.
+M.EnsureGlobals = EnsureGlobals
+M.GetResourceDataMgrLocal = GetResourceDataMgrLocal
+M.GetComponentsMgrLocal = GetComponentsMgrLocal
+M.GetUGCCommon = GetUGCCommon
+M.GetCurMapLocal = GetCurMapLocal
+M.AssetTypeNameFor = AssetTypeNameFor
+M.ToResourceMeta = ToResourceMeta
+M.FindResourceByIdLocal = FindResourceByIdLocal
+M.ReloadResource = ReloadResource
+M.NormalizeSelectType = NormalizeSelectType
+M.ResolveScriptRunEnv = ResolveScriptRunEnv
+M.MakeActorType = MakeActorType
+M.RollbackComponentResource = RollbackComponentResource
+M.OpenVisualCodeIfRequested = OpenVisualCodeIfRequested
+M.PendingCreations = PendingCreations
+M.ResourceNameFromData = ResourceNameFromData
+
+end
+
+do
+-- 14_tools_component_assets.lua — script/trigger component creation
+-- Dependencies: 00_util (make_success, make_error), 02_session (with_session),
+--               14_tools_asset (helpers via M), 01_registry (MiniWorldMCP)
+-- Registers: create_script_component, create_trigger_component
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local EnsureGlobals = M.EnsureGlobals
+local GetComponentsMgrLocal = M.GetComponentsMgrLocal
+local GetUGCCommon = M.GetUGCCommon
+local AssetTypeNameFor = M.AssetTypeNameFor
+local ReloadResource = M.ReloadResource
+local NormalizeSelectType = M.NormalizeSelectType
+local ResolveScriptRunEnv = M.ResolveScriptRunEnv
+local MakeActorType = M.MakeActorType
+local RollbackComponentResource = M.RollbackComponentResource
+local OpenVisualCodeIfRequested = M.OpenVisualCodeIfRequested
+
 -- Tools: create_script_component, create_trigger_component
 ---------------------------------------------------------------------------
 
 MiniWorldMCP.register('create_script_component', with_session(function(args)
     args = args or {}
+
+    -- attach_to_world mounts the script on the world node and persists world
+    -- rule data; only the official module implements that path, so the call is
+    -- delegated rather than re-implemented here.
+    if args.attach_to_world == true then
+        return M.official_tool(
+            "luascript.ugc.mcp.tools.ComponentAssetTools",
+            "create_script_component",
+            args
+        )
+    end
 
     EnsureGlobals()
     if not UgcAssetType or not ComponentSourceType then
@@ -2947,7 +3146,22 @@ MiniWorldMCP.register('create_trigger_component', with_session(function(args)
     })
 end))
 
- ---------------------------------------------------------------------------
+end
+
+do
+-- 14_tools_ui.lua — UI project creation
+-- Dependencies: 00_util (make_success, make_error), 02_session (with_session,
+--               get_current_owid), 14_tools_asset (ReloadResource),
+--               01_registry (MiniWorldMCP)
+-- Registers: create_ui_project
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local get_current_owid = M.get_current_owid
+local ReloadResource = M.ReloadResource
+
 -- Tools: create_ui_project
 ---------------------------------------------------------------------------
 
@@ -2988,6 +3202,17 @@ end
 
 MiniWorldMCP.register('create_ui_project', with_session(function(args)
     args = args or {}
+
+    -- Built-in layouts (shop_panel, hud_status_panel, ...) exist only in the
+    -- official module, so a templated create is delegated wholesale instead of
+    -- duplicating the template catalog here.
+    if args.template ~= nil and args.template ~= "" then
+        return M.official_tool(
+            "luascript.ugc.mcp.tools.EditorProjectAssetTools",
+            "create_ui_project",
+            args
+        )
+    end
 
     local modelMgr, mgrErr = GetUIModelManager()
     if not modelMgr then return make_error(mgrErr) end
@@ -3036,7 +3261,7 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
 
     -- Close after create if not opening editor
     local closedAfterCreate = false
-    if args.close_after_create == true or args.open_editor ~= true then
+    if args.close_after_create == true or (args.open_editor ~= true and args.keep_open ~= true) then
         if modelMgr.closeEditorProject then
             local closeOk = pcall(function() modelMgr:closeEditorProject() end)
             closedAfterCreate = closeOk
@@ -3060,7 +3285,26 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
     })
 end))
 
- ---------------------------------------------------------------------------
+end
+
+do
+-- 14_tools_ai.lua — AI behaviour-tree project creation
+-- Dependencies: 00_util (make_success, make_error), 02_session (with_session,
+--               get_current_owid), 14_tools_asset (EnsureGlobals,
+--               GetResourceDataMgrLocal, FindResourceByIdLocal, ToResourceMeta),
+--               01_registry (MiniWorldMCP)
+-- Registers: create_ai_tree
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local get_current_owid = M.get_current_owid
+local EnsureGlobals = M.EnsureGlobals
+local GetResourceDataMgrLocal = M.GetResourceDataMgrLocal
+local FindResourceByIdLocal = M.FindResourceByIdLocal
+local ToResourceMeta = M.ToResourceMeta
+
 -- Tools: create_ai_tree
 ---------------------------------------------------------------------------
 
@@ -3200,7 +3444,29 @@ MiniWorldMCP.register('create_ai_tree', with_session(function(args)
     })
 end))
 
- ---------------------------------------------------------------------------
+end
+
+do
+-- 14_tools_resources.lua — resource listing, async save polling and deletion
+-- Dependencies: 00_util (make_success, make_error, safe_instance,
+--               tool_unavailable), 02_session (with_session),
+--               14_tools_asset (helpers via M), 01_registry (MiniWorldMCP)
+-- Registers: list_resources, wait_saved, delete_resource
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local safe_instance = M.safe_instance
+local tool_unavailable = M.tool_unavailable
+local EnsureGlobals = M.EnsureGlobals
+local GetResourceDataMgrLocal = M.GetResourceDataMgrLocal
+local GetCurMapLocal = M.GetCurMapLocal
+local PendingCreations = M.PendingCreations
+local ResourceNameFromData = M.ResourceNameFromData
+local ToResourceMeta = M.ToResourceMeta
+local FindResourceByIdLocal = M.FindResourceByIdLocal
+
 -- Tools: list_resources, wait_saved, delete_resource
 ---------------------------------------------------------------------------
 
@@ -3483,6 +3749,9 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     })
 end))
 
+end
+
+do
 -- 15_tools_preset.lua — preset tools
 -- Dependencies: 00_util (make_success, make_error, DeepCopy), 02_session (with_session), 01_registry (MiniWorldMCP)
 -- Registers: list_presets, get_preset, create_from_preset, create_preset_batch
@@ -3490,6 +3759,12 @@ end))
  ---------------------------------------------------------------------------
 -- Helpers: Preset support functions
 ---------------------------------------------------------------------------
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local DeepCopy = M.DeepCopy
+local with_session = M.with_session
 
 local _presetDefModule = nil
 local _presetDefLoaded = false
@@ -3631,6 +3906,11 @@ local function CreateFromPresetInternal(args)
     createArgs.owid = args.owid
     createArgs.libdir = args.libdir
     createArgs.name = args.name or DefaultPresetName(preset)
+    -- Official presets carry manual steps; allow_open_editor lets the create
+    -- step open its editor instead of failing on one.
+    if args.allow_open_editor == true and createArgs.open_editor == nil then
+        createArgs.open_editor = true
+    end
     if type(args.create_args) == "table" then
         for k, v in pairs(args.create_args) do createArgs[k] = CopyPresetValue(v) end
     end
@@ -3845,6 +4125,7 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         warnings = {}
     }
     local continueOnError = args.continue_on_error ~= false
+    local namePrefix = args.name_prefix
 
     for index, item in ipairs(args.items) do
         item = CopyPresetValue(item or {})
@@ -3854,6 +4135,12 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         if item.save == nil then item.save = args.save end
         if item.accept == nil then item.accept = args.accept end
         if item.wait_saved == nil then item.wait_saved = args.wait_saved end
+        if item.allow_open_editor == nil then item.allow_open_editor = args.allow_open_editor end
+        if (item.name == nil or item.name == "")
+            and namePrefix ~= nil and namePrefix ~= "" then
+            local suffix = item.name_suffix or ("_" .. SanitizePresetId(item.preset_id))
+            item.name = namePrefix .. suffix
+        end
 
         local report
         local ok, resultOrErr = pcall(function()
@@ -3888,7 +4175,12 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
 
     return make_success(out)
 end))
+M.LoadPresetDef = LoadPresetDef
+M.CallRegisteredTool = CallRegisteredTool
 
+end
+
+do
 -- 16_tools_validation.lua — validation + acceptance tools
 -- Dependencies: 00_util (make_success, make_error), 02_session (Resolver, with_session), 01_registry (MiniWorldMCP)
 -- Registers: validate_prefab, accept_prefab, accept_resources_by_prefix, run_acceptance_batch
@@ -3897,10 +4189,19 @@ end))
 -- Tools: validate_prefab
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+local Resolver = M.Resolver
+local error_code_for = M.error_code_for
+local LoadPresetDef = M.LoadPresetDef
+local CallRegisteredTool = M.CallRegisteredTool
+
 MiniWorldMCP.register('validate_prefab', with_session(function(args)
     args = args or {}
     local prefab, err, libdir = Resolver.ResolvePrefab(args)
-    if not prefab then return make_error(err) end
+    if not prefab then return make_error(err, error_code_for(err)) end
 
     local mgr = Resolver.GetPrefabMgr()
 
@@ -4338,6 +4639,9 @@ MiniWorldMCP.register('run_acceptance_batch', with_session(function(args)
     return make_success(out)
 end))
 
+end
+
+do
 -- 17_tools_blueprint.lua — blueprint tools
 -- Dependencies: 00_util (make_success, make_error), 02_session (with_session), 01_registry (MiniWorldMCP)
 -- Registers: list_blueprints, place_blueprint
@@ -4345,6 +4649,11 @@ end))
  ---------------------------------------------------------------------------
 -- Tools: list_blueprints, place_blueprint
 ---------------------------------------------------------------------------
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
 
 local function BlueprintTypeDefs()
     local function gnum(name, fallback)
@@ -4603,6 +4912,9 @@ MiniWorldMCP.register('place_blueprint', with_session(function(args)
     })
 end))
 
+end
+
+do
 -- 18_tools_debuglog.lua — debug log tool
 -- Dependencies: 00_util (make_success, make_error, SanitizeForJson), 02_session (Resolver), 01_registry (MiniWorldMCP)
 -- Registers: read_debug_log
@@ -4610,6 +4922,13 @@ end))
  ---------------------------------------------------------------------------
 -- Tools: read_debug_log
 ---------------------------------------------------------------------------
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local SanitizeForJson = M.SanitizeForJson
+local safe_instance = M.safe_instance
+local tool_unavailable = M.tool_unavailable
 
 local LOG_LEVEL_PRINT = 1
 local LOG_LEVEL_WARN = 2
@@ -4930,6 +5249,9 @@ MiniWorldMCP.register('read_debug_log', function(args)
     })
 end)
 
+end
+
+do
 -- 21_tool_contract.lua (generated by tools/gen_official_contract.py; DO NOT EDIT)
 -- Source: contract/official_catalog.json
 -- Extraction date: 2026-10-31
@@ -12511,6 +12833,9 @@ M.tool_contract = {
     },
 }
 
+end
+
+do
 -- 21_bridge_dispatch.lua — dispatch bridged official tools from the generated contract
 -- Dependencies: 00_util (DeepNullToNil, make_error, make_success, tool_unavailable),
 --               01_registry (MiniWorldMCP), 02_session (ensure_session),
@@ -12522,6 +12847,12 @@ M.tool_contract = {
 -- official inputSchema and calls the official module as def.run(args).
 --
 -- Exports via M: bridge, bridge_dispatch, bridge_resolve
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local tool_unavailable = M.tool_unavailable
+local DeepNullToNil = M.DeepNullToNil
 
 local contract = M.tool_contract or { tools = {} }
 local tools = contract.tools or {}
@@ -12739,6 +13070,40 @@ local function load_tool(entry, name)
     return def
 end
 
+-- Native tools delegate one parameter they do not implement themselves
+-- (create_script_component.attach_to_world, create_ui_project.template) to the
+-- official module. The module is resolved at call time so a build without it
+-- answers TOOL_UNAVAILABLE instead of failing registration.
+local function official_tool(module_name, symbol, args)
+    local ok, module = pcall(require, module_name)
+
+    if not ok or type(module) ~= "table" then
+        return tool_unavailable(
+            "official module " .. module_name .. " unavailable: " .. first_line(tostring(module))
+        )
+    end
+
+    local def = module[symbol]
+
+    if type(def) ~= "table" or type(def.run) ~= "function" then
+        return tool_unavailable(
+            "official tool " .. tostring(symbol) .. " is not implemented by " .. module_name
+        )
+    end
+
+    local ran, result = pcall(def.run, args or {})
+
+    if not ran then
+        return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
+    end
+
+    if type(result) == "table" and result.__rpc_error ~= nil then
+        return rpc_error_result(result.__rpc_error)
+    end
+
+    return make_success(result)
+end
+
 local function make_handler(name, entry)
     return function(args)
         args = DeepNullToNil(args) or {}
@@ -12846,5 +13211,9 @@ MiniWorldMCP.bridge_resolve = bridge_resolve
 MiniWorldMCP.bridge_dispatch = bridge_dispatch
 M.bridge_resolve = bridge_resolve
 M.bridge_dispatch = bridge_dispatch
+M.official_tool = official_tool
 
+end
+
+local MiniWorldMCP = M.MiniWorldMCP
 return MiniWorldMCP

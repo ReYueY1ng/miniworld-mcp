@@ -1031,6 +1031,15 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 default=_UNSET,
                 description="Explicit ObjType number (overrides scope).",
             ),
+            Param(
+                "attach_to_world",
+                "bool",
+                default=False,
+                description=(
+                    "When true and component_scope=world, mount the script on the "
+                    "world node and save world rule data (official module)."
+                ),
+            ),
         ),
     ),
     # ── 36. create_trigger_component ────────────────────────────────────────
@@ -1050,7 +1059,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param(
                 "open_editor",
                 "bool",
-                default=True,
+                required=True,
                 description="Must be true for trigger components.",
             ),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
@@ -1117,6 +1126,24 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 description="Close editor after creation.",
             ),
             Param("bind_to_scene", "bool", default=True, description="Bind UI to current scene."),
+            Param(
+                "keep_open",
+                "bool",
+                default=False,
+                description=(
+                    "Keep the project open after a headless create so add_ui_node "
+                    "and set_ui_* can edit it without reopening."
+                ),
+            ),
+            Param(
+                "template",
+                "str",
+                default=_UNSET,
+                description=(
+                    "Built-in layout template (shop_panel, hud_status_panel, "
+                    "evaluation_panel, ...). Uses the official template builder."
+                ),
+            ),
         ),
     ),
     # ── 38. create_ai_tree ──────────────────────────────────────────────────
@@ -1371,6 +1398,24 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
             Param("wait_saved", "bool", default=False, description="Wait for save completion."),
             Param("max_items", "int", default=10, description="Max items to process."),
+            Param(
+                "name_prefix",
+                "str",
+                default=_UNSET,
+                description=(
+                    "Default name prefix for items without a name: "
+                    "prefix + '_' + sanitized preset_id."
+                ),
+            ),
+            Param(
+                "allow_open_editor",
+                "bool",
+                default=False,
+                description=(
+                    "Let a preset step open its editor when it needs one; "
+                    "forwarded as create_args.open_editor."
+                ),
+            ),
         ),
     ),
     # ── 46. validate_prefab ─────────────────────────────────────────────────
@@ -1503,6 +1548,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("blueprint_type", "str", default=_UNSET, description="Blueprint type filter."),
+            Param(
+                "type",
+                "str",
+                default=_UNSET,
+                description="Alias of blueprint_type (custom/official/res/varlib or id).",
+            ),
             Param("key", "str", default=_UNSET, description="Exact key match."),
             Param("name", "str", default=_UNSET, description="Exact name match."),
             Param("key_prefix", "str", default=_UNSET, description="Key prefix filter."),
@@ -1530,6 +1581,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("name", "str", default=_UNSET, description="Blueprint name."),
             Param("name_contains", "str", default=_UNSET, description="Name substring match."),
             Param("blueprint_type", "str", default=_UNSET, description="Blueprint type filter."),
+            Param(
+                "type",
+                "str",
+                default=_UNSET,
+                description="Alias of blueprint_type (custom/official/res/varlib or id).",
+            ),
             Param("modPath", "str", default=_UNSET, description="Mod path for blueprint."),
             Param("x", "int", default=_UNSET, description="X coordinate."),
             Param("y", "int", default=_UNSET, description="Y coordinate."),

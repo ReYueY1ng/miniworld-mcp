@@ -7,6 +7,16 @@
 -- Helpers: Prefab CRUD support functions
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local error_code_for = M.error_code_for
+local safe_instance = M.safe_instance
+local safe_require = M.safe_require
+local tool_unavailable = M.tool_unavailable
+local with_session = M.with_session
+local Resolver = M.Resolver
+
 local function GetProjectMgr()
     local mgr = GetInst("SceneProjectMgr")
     if not mgr then
@@ -141,16 +151,16 @@ local function PrefabSaveStatus(mgr, libdir, uuid)
 end
 
 local function _forceSavePrefab(mgr, prefab)
-    if not prefab then return false, "no prefab" end
+    if not prefab then return false, "no prefab", "EXEC_FAILED" end
     if mgr.uin ~= prefab.uin then
         return false, string.format("uin mismatch: server=%s prefab=%s",
-            tostring(mgr.uin), tostring(prefab.uin))
+            tostring(mgr.uin), tostring(prefab.uin)), "VALIDATION_FAILED"
     end
     local projMgr = GetInst("SceneProjectMgr")
-    if not projMgr then return false, "SceneProjectMgr not available" end
+    if not projMgr then return false, "SceneProjectMgr not available", "TOOL_UNAVAILABLE" end
 
     local desc = projMgr:SerializeObject(prefab, SceneTreeDefine.SerializeType.NormalSerialize)
-    if not desc then return false, "SerializeObject returned nil" end
+    if not desc then return false, "SerializeObject returned nil", "EXEC_FAILED" end
 
     local fileMgr = GetInst("SceneTreeFileMgr")
     local json = fileMgr:table2json(desc)
@@ -169,18 +179,18 @@ local function _forceSavePrefab(mgr, prefab)
     }
 
     local resMgr, resErr = safe_instance("UGCMapResourceMgr", "UGCMapResourceMgr not available")
-    if not resMgr then return false, "TOOL_UNAVAILABLE: " .. tostring(resErr) end
+    if not resMgr then return false, tostring(resErr), "TOOL_UNAVAILABLE" end
 
     local DependencyScanner, scanErr = safe_require(
         "luascript.ugc.mcp.tools.DependencyScanner", "DependencyScanner not available")
-    if not DependencyScanner then return false, "TOOL_UNAVAILABLE: " .. tostring(scanErr) end
+    if not DependencyScanner then return false, tostring(scanErr), "TOOL_UNAVAILABLE" end
     local dependIds = DependencyScanner.Scan(prefab)
 
     local ok, saveErr = pcall(function()
         resMgr:SaveContent(prefab.uuid, UgcAssetType.PREFAB, json, false,
             dependIds, prefabType, extendData)
     end)
-    if not ok then return false, tostring(saveErr) end
+    if not ok then return false, tostring(saveErr), "EXEC_FAILED" end
 
     return true, { bytes = #json }
 end
@@ -329,8 +339,8 @@ MiniWorldMCP.register('save_prefab', with_session(function(args)
     local prefab, perr, libdir = Resolver.ResolvePrefab(args)
     if not prefab then return make_error(perr, error_code_for(perr)) end
 
-    local ok, info = _forceSavePrefab(mgr, prefab)
-    if not ok then return make_error(info) end
+    local ok, info, code = _forceSavePrefab(mgr, prefab)
+    if not ok then return make_error(info, code) end
 
     local statusLibdir = libdir or Resolver.ResolveLibDir(mgr, args)
 
@@ -550,3 +560,4 @@ MiniWorldMCP.register('find_prefab_refers', with_session(function(args)
         total = #out,
     })
 end))
+M.FindResourceById = FindResourceById

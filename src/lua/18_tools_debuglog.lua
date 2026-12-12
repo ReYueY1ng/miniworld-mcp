@@ -6,6 +6,13 @@
 -- Tools: read_debug_log
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local SanitizeForJson = M.SanitizeForJson
+local safe_instance = M.safe_instance
+local tool_unavailable = M.tool_unavailable
+
 local LOG_LEVEL_PRINT = 1
 local LOG_LEVEL_WARN = 2
 local LOG_LEVEL_ERROR = 3

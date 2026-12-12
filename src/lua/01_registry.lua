@@ -4,6 +4,9 @@
 
 local MiniWorldMCP = {}
 
+local make_error = M.make_error
+local DeepNullToNil = M.DeepNullToNil
+
 MiniWorldMCP.tools = {}
 
 function MiniWorldMCP.register(tool_name, handler)
@@ -13,7 +16,7 @@ end
 function MiniWorldMCP.dispatch(tool_name, args)
     local handler = MiniWorldMCP.tools[tool_name]
     if not handler then
-        return { success = false, result = "unknown tool: " .. tostring(tool_name) }
+        return make_error("unknown tool: " .. tostring(tool_name), "UNKNOWN_TOOL")
     end
     return handler(args)
 end
@@ -47,7 +50,7 @@ function MiniWorldMCP:OnRequest(data)
     end
     local tool_name = data.tool_name or data.mcp_type
     if not tool_name then
-        return make_error("missing tool_name or mcp_type")
+        return make_error("missing tool_name or mcp_type", "INVALID_PARAMS")
     end
     local args = data.tool_name and (data.args or {}) or (data.data or {})
     args = DeepNullToNil(args) or {}
@@ -58,7 +61,9 @@ function MiniWorldMCP:OnEnable()
     self.eventID = MWRCClient.eventMgr:addEvent('miniworld_mcp_request', function(data)
         local reqok, result = pcall(self.OnRequest, self, data)
         if not reqok then
-            MWRCClient:sendRemoteEvent('miniworld_mcp_response', {success = false, result = result, tag = data['tag']})
+            result = make_error(tostring(result), "INTERNAL_ERROR")
+            result['tag'] = data['tag']
+            MWRCClient:sendRemoteEvent('miniworld_mcp_response', result)
             return
         end
         result['tag'] = data['tag']

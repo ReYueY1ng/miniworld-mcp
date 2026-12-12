@@ -30,6 +30,7 @@ Every handler call also funnels through ``_invoke``:
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from collections.abc import Callable
@@ -40,7 +41,7 @@ from fastmcp.exceptions import ValidationError
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import FunctionTool, ToolResult
 from loguru import logger
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
 _TYPE_MAP = {
@@ -170,7 +171,8 @@ def format_audit_line(
     ``outcome``/``error_code``.
     """
     success = envelope.get("success") is True
-    error = envelope.get("error") if isinstance(envelope.get("error"), dict) else {}
+    raw_error = envelope.get("error")
+    error = raw_error if isinstance(raw_error, dict) else {}
     record = {
         "tool": tool,
         "tag": tag,
@@ -181,6 +183,81 @@ def format_audit_line(
         "duration_ms": round(duration_ms, 3),
     }
     return "AUDIT " + json.dumps(record, sort_keys=True, default=str)
+
+
+# The model-facing text block is a rendering of structured_content, never a
+# replacement for it.  ``auto`` pretty-prints small results and summarizes
+# large ones; ``json`` restores the compact one-line envelope; ``summary``
+# always summarizes.  ``structuredContent`` is authoritative in every mode.
+TEXT_FULL_LIMIT = 4000
+TEXT_PREVIEW_LIMIT = 1200
+TEXT_MODES = ("auto", "summary", "json")
+
+
+def _text_mode() -> str:
+    mode = os.environ.get("MWRC_MCP_TEXT", "auto").strip().lower()
+    return mode if mode in TEXT_MODES else "auto"
+
+
+def _short_value(value: Any, limit: int = 80) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    text = text.replace("\n", " ")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _summary_lines(tool: str, payload: Any) -> list[str]:
+    lines = [f"{tool}: ok"]
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if isinstance(value, list):
+                lines.append(f"- {key}: {len(value)} item(s)")
+            elif isinstance(value, dict):
+                keys = ", ".join(str(k) for k in list(value)[:8])
+                lines.append(f"- {key}: object ({len(value)} key(s): {keys})")
+            else:
+                lines.append(f"- {key}: {_short_value(value)}")
+    elif isinstance(payload, list):
+        lines.append(f"- {len(payload)} item(s)")
+        if payload and isinstance(payload[0], dict):
+            keys = ", ".join(str(k) for k in list(payload[0])[:8])
+            lines.append(f"- item fields: {keys}")
+    else:
+        lines.append(f"- {_short_value(payload)}")
+    return lines
+
+
+def render_success_text(
+    tool: str,
+    envelope: dict[str, Any],
+    mode: str | None = None,
+) -> str:
+    """Render the model-facing text for a successful call.
+
+    ``structured_content`` stays the authoritative envelope; this only makes
+    the text block readable.  A string payload is returned as-is because it is
+    already prose (for example component source code).
+    """
+    payload = envelope.get("result")
+    chosen = (mode or _text_mode()).lower()
+    if chosen == "json":
+        return json.dumps(envelope, ensure_ascii=False, separators=(",", ":"), default=str)
+    if isinstance(payload, str):
+        return payload
+    if payload is None:
+        return f"{tool}: ok"
+
+    pretty = json.dumps(payload, ensure_ascii=False, indent=2, default=str)
+    if chosen != "summary" and len(pretty) <= TEXT_FULL_LIMIT:
+        return pretty
+
+    lines = _summary_lines(tool, payload)
+    preview = pretty
+    if len(pretty) > TEXT_PREVIEW_LIMIT:
+        preview = pretty[:TEXT_PREVIEW_LIMIT].rstrip() + "…"
+    lines.extend(("", "preview:", preview))
+    if len(pretty) > TEXT_PREVIEW_LIMIT:
+        lines.append("full payload: structuredContent")
+    return "\n".join(lines)
 
 
 def _request_tag(rm: Any) -> str | None:
@@ -524,6 +601,38 @@ def make_bridged_tool(td: Any, rm: Any) -> FunctionTool:
         annotations=ToolAnnotations(**td.annotations()),
         timeout=td.timeout + 10,
     )
+
+
+class ResultRenderingMiddleware(Middleware):
+    """Make the model-facing text readable without touching structured data.
+
+    FastMCP serializes a returned dict as one compact JSON line in every
+    content block.  Large game payloads (prefab trees, component catalogs,
+    debug logs) are expensive to read that way, so successes are re-rendered
+    as pretty JSON or a bounded summary.  Failures keep their existing
+    ``CODE: message`` text.  ``structuredContent`` is never modified.
+    """
+
+    async def on_call_tool(self, context: Any, call_next: Any) -> Any:
+        result = await call_next(context)
+        if getattr(result, "is_error", False):
+            return result
+
+        structured = getattr(result, "structured_content", None)
+        if not isinstance(structured, dict) or structured.get("success") is not True:
+            return result
+
+        content = getattr(result, "content", None) or []
+        if not content or not isinstance(content[0], TextContent):
+            return result
+        # Leave a handler that produced its own prose alone; only replace the
+        # JSON text FastMCP generated for a dict return.
+        if not content[0].text.lstrip().startswith("{"):
+            return result
+
+        tool = str(getattr(context.message, "name", "<unknown>"))
+        result.content = [TextContent(type="text", text=render_success_text(tool, structured))]
+        return result
 
 
 class ArgumentErrorMiddleware(Middleware):

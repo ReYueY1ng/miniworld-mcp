@@ -6,6 +6,11 @@
 -- Tools: list_blueprints, place_blueprint
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local with_session = M.with_session
+
 local function BlueprintTypeDefs()
     local function gnum(name, fallback)
         local v = rawget(_G, name)

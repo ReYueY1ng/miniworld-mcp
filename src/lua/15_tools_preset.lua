@@ -6,6 +6,12 @@
 -- Helpers: Preset support functions
 ---------------------------------------------------------------------------
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local DeepCopy = M.DeepCopy
+local with_session = M.with_session
+
 local _presetDefModule = nil
 local _presetDefLoaded = false
 
@@ -146,6 +152,11 @@ local function CreateFromPresetInternal(args)
     createArgs.owid = args.owid
     createArgs.libdir = args.libdir
     createArgs.name = args.name or DefaultPresetName(preset)
+    -- Official presets carry manual steps; allow_open_editor lets the create
+    -- step open its editor instead of failing on one.
+    if args.allow_open_editor == true and createArgs.open_editor == nil then
+        createArgs.open_editor = true
+    end
     if type(args.create_args) == "table" then
         for k, v in pairs(args.create_args) do createArgs[k] = CopyPresetValue(v) end
     end
@@ -360,6 +371,7 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         warnings = {}
     }
     local continueOnError = args.continue_on_error ~= false
+    local namePrefix = args.name_prefix
 
     for index, item in ipairs(args.items) do
         item = CopyPresetValue(item or {})
@@ -369,6 +381,12 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         if item.save == nil then item.save = args.save end
         if item.accept == nil then item.accept = args.accept end
         if item.wait_saved == nil then item.wait_saved = args.wait_saved end
+        if item.allow_open_editor == nil then item.allow_open_editor = args.allow_open_editor end
+        if (item.name == nil or item.name == "")
+            and namePrefix ~= nil and namePrefix ~= "" then
+            local suffix = item.name_suffix or ("_" .. SanitizePresetId(item.preset_id))
+            item.name = namePrefix .. suffix
+        end
 
         local report
         local ok, resultOrErr = pcall(function()
@@ -403,3 +421,5 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
 
     return make_success(out)
 end))
+M.LoadPresetDef = LoadPresetDef
+M.CallRegisteredTool = CallRegisteredTool

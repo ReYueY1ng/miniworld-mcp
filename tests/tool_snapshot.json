@@ -1186,10 +1186,14 @@
       "accept",
       "continue_on_error",
       "wait_saved",
-      "max_items"
+      "max_items",
+      "name_prefix",
+      "allow_open_editor"
     ],
     "required": [
       true,
+      false,
+      false,
       false,
       false,
       false,
@@ -1208,7 +1212,9 @@
       false,
       true,
       false,
-      10
+      10,
+      null,
+      false
     ],
     "types": [
       "list",
@@ -1219,7 +1225,9 @@
       "bool",
       "bool",
       "bool",
-      "int"
+      "int",
+      "str",
+      "bool"
     ],
     "handler": null,
     "annotations": {
@@ -1230,7 +1238,7 @@
     },
     "timeout": 120,
     "aliases": [],
-    "schema_sha256": "779d0c26ff0771899c80a7d5d0bfd57c5d7f885df90ea0bf89c2c9e4906b9b99"
+    "schema_sha256": "3b666fae9e30d131d72e69f5c1827564eea88324319e153f39a0732a48c8590e"
   },
   "create_script_component": {
     "name": "create_script_component",
@@ -1247,9 +1255,11 @@
       "open_editor",
       "run_in_editor",
       "run_env",
-      "objType"
+      "objType",
+      "attach_to_world"
     ],
     "required": [
+      false,
       false,
       false,
       false,
@@ -1273,7 +1283,8 @@
       false,
       false,
       null,
-      null
+      null,
+      false
     ],
     "types": [
       "int",
@@ -1286,7 +1297,8 @@
       "bool",
       "bool",
       "str",
-      "int"
+      "int",
+      "bool"
     ],
     "handler": null,
     "annotations": {
@@ -1297,7 +1309,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "4202349200d191f6804dd76aeef6731c11d895f925fc57688d8e22d6e3597106"
+    "schema_sha256": "e505af6f0f06af16ebe11079860d23bf46b77c891700635e862b9491c5e1e870"
   },
   "create_skill_bundle": {
     "name": "create_skill_bundle",
@@ -1414,7 +1426,7 @@
       "objType"
     ],
     "required": [
-      false,
+      true,
       false,
       false,
       false,
@@ -1424,7 +1436,7 @@
       false
     ],
     "defaults": [
-      true,
+      null,
       null,
       null,
       null,
@@ -1452,7 +1464,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "ccb73103120ea09868da54c44dd8d53ec59dfc2da45106391d3a02afb972561a"
+    "schema_sha256": "b75ee2f5d2bf09dfb8c7ff68fb359a68767a94939f18d7ed47a03c1dc0b56133"
   },
   "create_ui_project": {
     "name": "create_ui_project",
@@ -1466,9 +1478,13 @@
       "register_resource",
       "auto_add_trigger",
       "close_after_create",
-      "bind_to_scene"
+      "bind_to_scene",
+      "keep_open",
+      "template"
     ],
     "required": [
+      false,
+      false,
       false,
       false,
       false,
@@ -1486,7 +1502,9 @@
       false,
       true,
       false,
-      true
+      true,
+      false,
+      null
     ],
     "types": [
       "int",
@@ -1496,7 +1514,9 @@
       "bool",
       "bool",
       "bool",
-      "bool"
+      "bool",
+      "bool",
+      "str"
     ],
     "handler": null,
     "annotations": {
@@ -1507,7 +1527,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "ca5e53d6c52a2a4486ef2a1ffce205026dd2d0f25551e4631d00c78fa407820f"
+    "schema_sha256": "9ca50c41da2248190fa003c9606426d7bed7e74387242f5b575a6267e30d453a"
   },
   "create_ui_template_from_node": {
     "name": "create_ui_template_from_node",
@@ -2463,6 +2483,7 @@
     "event": "list_blueprints",
     "params": [
       "blueprint_type",
+      "type",
       "key",
       "name",
       "key_prefix",
@@ -2472,6 +2493,7 @@
       "limit"
     ],
     "required": [
+      false,
       false,
       false,
       false,
@@ -2489,9 +2511,11 @@
       null,
       null,
       null,
+      null,
       100
     ],
     "types": [
+      "str",
       "str",
       "str",
       "str",
@@ -2510,7 +2534,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "9bbfcfa93bbc6b5eb500fd814073c509c1137a1c329d5260669a087f371e9da8"
+    "schema_sha256": "b53119152041d726088b64669e913a9ff3bcbeefdd4ec352b4eb72ca0bd66d16"
   },
   "list_component_types": {
     "name": "list_component_types",
@@ -3078,6 +3102,7 @@
       "name",
       "name_contains",
       "blueprint_type",
+      "type",
       "modPath",
       "x",
       "y",
@@ -3090,6 +3115,7 @@
       "replaceAll"
     ],
     "required": [
+      false,
       false,
       false,
       false,
@@ -3118,10 +3144,12 @@
       null,
       null,
       null,
+      null,
       false,
       false
     ],
     "types": [
+      "str",
       "str",
       "str",
       "str",
@@ -3146,7 +3174,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "4cd2f2637f22c164efbb43b65e2297a371a9de2ae2f11f36cd96663acb248328"
+    "schema_sha256": "323caf1a46deea4fee0960668d14fe78c9ba6ff8dbf3fcfec6fc5a9d11489249"
   },
   "read_debug_log": {
     "name": "read_debug_log",

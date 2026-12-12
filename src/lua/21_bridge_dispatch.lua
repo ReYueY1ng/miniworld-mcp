@@ -10,6 +10,12 @@
 --
 -- Exports via M: bridge, bridge_dispatch, bridge_resolve
 
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local tool_unavailable = M.tool_unavailable
+local DeepNullToNil = M.DeepNullToNil
+
 local contract = M.tool_contract or { tools = {} }
 local tools = contract.tools or {}
 
@@ -226,6 +232,40 @@ local function load_tool(entry, name)
     return def
 end
 
+-- Native tools delegate one parameter they do not implement themselves
+-- (create_script_component.attach_to_world, create_ui_project.template) to the
+-- official module. The module is resolved at call time so a build without it
+-- answers TOOL_UNAVAILABLE instead of failing registration.
+local function official_tool(module_name, symbol, args)
+    local ok, module = pcall(require, module_name)
+
+    if not ok or type(module) ~= "table" then
+        return tool_unavailable(
+            "official module " .. module_name .. " unavailable: " .. first_line(tostring(module))
+        )
+    end
+
+    local def = module[symbol]
+
+    if type(def) ~= "table" or type(def.run) ~= "function" then
+        return tool_unavailable(
+            "official tool " .. tostring(symbol) .. " is not implemented by " .. module_name
+        )
+    end
+
+    local ran, result = pcall(def.run, args or {})
+
+    if not ran then
+        return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
+    end
+
+    if type(result) == "table" and result.__rpc_error ~= nil then
+        return rpc_error_result(result.__rpc_error)
+    end
+
+    return make_success(result)
+end
+
 local function make_handler(name, entry)
     return function(args)
         args = DeepNullToNil(args) or {}
@@ -333,3 +373,4 @@ MiniWorldMCP.bridge_resolve = bridge_resolve
 MiniWorldMCP.bridge_dispatch = bridge_dispatch
 M.bridge_resolve = bridge_resolve
 M.bridge_dispatch = bridge_dispatch
+M.official_tool = official_tool

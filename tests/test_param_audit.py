@@ -140,14 +140,16 @@ def test_audit_fails_on_a_scratch_undeclared_read(tmp_path: Path) -> None:
     (scratch / "src" / "lua").mkdir(parents=True)
     (scratch / "tool_defs.py").write_text(TOOL_DEFS_PATH.read_text(encoding="utf-8"))
     undeclared = "base" + "_name"
-    source = (LUA_DIR / "14_tools_asset.lua").read_text(encoding="utf-8")
+    source = (LUA_DIR / "14_tools_component_assets.lua").read_text(encoding="utf-8")
     mutated = source.replace(
         "local displayName = args.display_name or args.displayName or args.name",
         f"local displayName = args.{undeclared} or args.display_name",
         1,
     )
     assert mutated != source
-    (scratch / "src" / "lua" / "14_tools_asset.lua").write_text(mutated, encoding="utf-8")
+    (scratch / "src" / "lua" / "14_tools_component_assets.lua").write_text(
+        mutated, encoding="utf-8"
+    )
 
     violations = audit(scratch)
 
