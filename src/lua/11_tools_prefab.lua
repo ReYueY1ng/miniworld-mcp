@@ -303,6 +303,13 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         return make_error("create prefab returned nil", "EXEC_FAILED")
     end
 
+    if not prefab.root and prefab.CreateNode then
+        local okRoot, root = pcall(function() return prefab:CreateNode("emptynode", nil) end)
+        if okRoot and root then
+            prefab.root = prefab.root or root
+        end
+    end
+
     ApplyPrefabName(prefab, args.name)
 
     if not mgr:AddPrefab(libdir, prefab) then
@@ -373,12 +380,37 @@ MiniWorldMCP.register('delete_prefab', with_session(function(args)
             tostring(prefab.uin), tostring(mgr.uin)), "VALIDATION_FAILED")
     end
 
+    local data = FindResourceById(uuid)
+
     mgr:DeletePrefab(libdir, uuid)
+
+    if mgr.curPrefab and tostring(mgr.curPrefab.uuid) == tostring(uuid) then
+        mgr.curPrefab = nil
+    end
+
+    local resourceCleaned = false
+    if data then
+        local assetType = data.assetType or data.Type
+        local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
+        if mapMgr and mapMgr.DeleteAsset and assetType ~= nil then
+            local okAsset = pcall(function()
+                mapMgr:DeleteAsset(uuid, assetType)
+            end)
+            resourceCleaned = okAsset
+        end
+        local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
+        if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
+            pcall(function()
+                dataMgr:DeleteResourceData({ data }, data.libraryId)
+            end)
+        end
+    end
 
     return make_success({
         deleted = true,
         uuid = uuid,
         libdir = libdir,
+        resource_cleaned = resourceCleaned,
     })
 end))
 
@@ -396,6 +428,19 @@ MiniWorldMCP.register('get_prefab_tree', with_session(function(args)
     if not desc then
         return make_error("SerializeObject returned nil", "EXEC_FAILED")
     end
+
+    local nodes, components = 0, 0
+    local function walk(node)
+        if type(node) ~= "table" or node.__type__ ~= "Node" then return end
+        nodes = nodes + 1
+        components = components + #(node.components or {})
+        for _, child in pairs(node.children or {}) do
+            walk(child)
+        end
+    end
+    walk(desc.root)
+    desc.nodecount = nodes
+    desc.componentcount = components
 
     return make_success({ uuid = prefab.uuid, tree = desc })
 end))

@@ -101,7 +101,13 @@ MiniWorldMCP.register('save_component_code', function(args)
     end
 
     ComponentsMgr:SaveScript(args.component_id, args.content, args.select_type, args.display_name)
-    return make_success()
+    return make_success({
+        saved = true,
+        component_id = args.component_id,
+        bytes = #(args.content or ""),
+        checked = args.check == true,
+        display_name = args.display_name,
+    })
 end)
 
 MiniWorldMCP.register('exec_ugc_code', function(args)

@@ -104,12 +104,22 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     local dedupe = args.dedupe ~= false
     local list = {}
     local seen = {}
+    local seenIdentity = {}
+
+    local function identityKey(meta)
+        if not meta then return nil end
+        return string.format("%s|%s|%s", tostring(meta.name), tostring(meta.assetTypeId), tostring(meta.folderIdx))
+    end
 
     for uuid, data in pairs(dataMgr.datas or {}) do
         if type(data) == "table" and MatchesResourceFilter(data, args) then
             local meta = ToResourceMeta(data, "ResourceDataMgr")
-            local id = meta and meta.uuid
-            if id and dedupe then seen[id] = true end
+            local id = meta and tostring(meta.uuid)
+            local identity = identityKey(meta)
+            if dedupe then
+                if id then seen[id] = true end
+                if identity then seenIdentity[identity] = true end
+            end
             list[#list + 1] = meta
         end
     end
@@ -133,9 +143,12 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
                         end
                         if type(data) == "table" and MatchesResourceFilter(data, args) then
                             local meta = ToResourceMeta(data, "UGCMapResource")
-                            local id = meta and meta.uuid
-                            if id == nil or not dedupe or not seen[id] then
-                                if id and dedupe then seen[id] = true end
+                            local id = meta and tostring(meta.uuid)
+                            local identity = identityKey(meta)
+                            local hidden = dedupe and ((id and seen[id]) or (identity and seenIdentity[identity]))
+                            if not hidden then
+                                if dedupe and id then seen[id] = true end
+                                if dedupe and identity then seenIdentity[identity] = true end
                                 list[#list + 1] = meta
                             end
                         end
@@ -221,7 +234,7 @@ MiniWorldMCP.register('wait_saved', with_session(function(args)
         if type(data) == "table" and MatchesResourceFilter(data, args) then
             local meta = ToResourceMeta(data, "ResourceDataMgr")
             if args.dedupe ~= false then
-                local key = meta and meta.uuid
+                local key = meta and tostring(meta.uuid)
                 if key == nil or not seen[key] then
                     if key then seen[key] = true end
                     list[#list + 1] = meta

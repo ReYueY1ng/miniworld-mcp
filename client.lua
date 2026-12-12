@@ -881,7 +881,13 @@ MiniWorldMCP.register('save_component_code', function(args)
     end
 
     ComponentsMgr:SaveScript(args.component_id, args.content, args.select_type, args.display_name)
-    return make_success()
+    return make_success({
+        saved = true,
+        component_id = args.component_id,
+        bytes = #(args.content or ""),
+        checked = args.check == true,
+        display_name = args.display_name,
+    })
 end)
 
 MiniWorldMCP.register('exec_ugc_code', function(args)
@@ -1420,6 +1426,13 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         return make_error("create prefab returned nil", "EXEC_FAILED")
     end
 
+    if not prefab.root and prefab.CreateNode then
+        local okRoot, root = pcall(function() return prefab:CreateNode("emptynode", nil) end)
+        if okRoot and root then
+            prefab.root = prefab.root or root
+        end
+    end
+
     ApplyPrefabName(prefab, args.name)
 
     if not mgr:AddPrefab(libdir, prefab) then
@@ -1490,12 +1503,37 @@ MiniWorldMCP.register('delete_prefab', with_session(function(args)
             tostring(prefab.uin), tostring(mgr.uin)), "VALIDATION_FAILED")
     end
 
+    local data = FindResourceById(uuid)
+
     mgr:DeletePrefab(libdir, uuid)
+
+    if mgr.curPrefab and tostring(mgr.curPrefab.uuid) == tostring(uuid) then
+        mgr.curPrefab = nil
+    end
+
+    local resourceCleaned = false
+    if data then
+        local assetType = data.assetType or data.Type
+        local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
+        if mapMgr and mapMgr.DeleteAsset and assetType ~= nil then
+            local okAsset = pcall(function()
+                mapMgr:DeleteAsset(uuid, assetType)
+            end)
+            resourceCleaned = okAsset
+        end
+        local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
+        if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
+            pcall(function()
+                dataMgr:DeleteResourceData({ data }, data.libraryId)
+            end)
+        end
+    end
 
     return make_success({
         deleted = true,
         uuid = uuid,
         libdir = libdir,
+        resource_cleaned = resourceCleaned,
     })
 end))
 
@@ -1513,6 +1551,19 @@ MiniWorldMCP.register('get_prefab_tree', with_session(function(args)
     if not desc then
         return make_error("SerializeObject returned nil", "EXEC_FAILED")
     end
+
+    local nodes, components = 0, 0
+    local function walk(node)
+        if type(node) ~= "table" or node.__type__ ~= "Node" then return end
+        nodes = nodes + 1
+        components = components + #(node.components or {})
+        for _, child in pairs(node.children or {}) do
+            walk(child)
+        end
+    end
+    walk(desc.root)
+    desc.nodecount = nodes
+    desc.componentcount = components
 
     return make_success({ uuid = prefab.uuid, tree = desc })
 end))
@@ -2077,6 +2128,93 @@ end
 
 -- set_property
 
+local function IsFiniteNumber(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+local function NormalizeVector(value, keys)
+    if type(value) ~= "table" then return nil, false end
+    local out = {}
+    for index, key in ipairs(keys) do
+        local component = value[key]
+        if component == nil then component = value[index] end
+        if not IsFiniteNumber(component) then return nil, false end
+        out[key] = component
+    end
+    return out, true
+end
+
+local function NormalizeColor(value)
+    if type(value) ~= "table" then return nil, false end
+    local r, g, b = value.r, value.g, value.b
+    if r == nil then r = value[1] end
+    if g == nil then g = value[2] end
+    if b == nil then b = value[3] end
+    if not (IsFiniteNumber(r) and IsFiniteNumber(g) and IsFiniteNumber(b)) then
+        return nil, false
+    end
+    local a = value.a or value[4] or 255
+    if not IsFiniteNumber(a) then return nil, false end
+    return { r = r, g = g, b = b, a = a }, true
+end
+
+local PASS_THROUGH_TYPES = {
+    Array = true, Group = true, Action = true, CheckList = true,
+    Model = true, Material = true, ModelAction = true, Picture = true,
+    Item = true, Block = true, Effect = true, Sound = true, Buff = true,
+    Blueprint = true, CustomUI = true, Emitter = true, EntityModel = true,
+}
+
+local function ValidatePropertyValue(property, value)
+    local typeName = property and property.__type__ or nil
+    local label = string.format("'%s'", tostring(property and property.name or "?"))
+
+    if typeName == "Number" or typeName == "Enum" then
+        if not IsFiniteNumber(value) then
+            return nil, string.format("value for %s must be a number", label)
+        end
+        return value
+    end
+    if typeName == "Bool" or typeName == "Boolean" then
+        if type(value) ~= "boolean" then
+            return nil, string.format("value for %s must be a boolean", label)
+        end
+        return value
+    end
+    if typeName == "String" then
+        if type(value) ~= "string" then
+            return nil, string.format("value for %s must be a string", label)
+        end
+        return value
+    end
+    if typeName == "Vector3" or typeName == "Vec3" then
+        local vec, ok = NormalizeVector(value, { "x", "y", "z" })
+        if not ok then
+            return nil, string.format("value for %s must be {x,y,z} or [x,y,z]", label)
+        end
+        return vec
+    end
+    if typeName == "Vector2" or typeName == "Vec2" then
+        local vec, ok = NormalizeVector(value, { "x", "y" })
+        if not ok then
+            return nil, string.format("value for %s must be {x,y} or [x,y]", label)
+        end
+        return vec
+    end
+    if typeName == "Color" then
+        local color, ok = NormalizeColor(value)
+        if not ok then
+            return nil, string.format("value for %s must be {r,g,b} or {r,g,b,a}", label)
+        end
+        return color
+    end
+    if PASS_THROUGH_TYPES[typeName] then
+        return value
+    end
+    return value
+end
+
 MiniWorldMCP.register('set_property', with_session(function(args)
     local prefab, node, err, comp = Resolver.ResolveNodeAndComp(args)
     if err then return make_error(err) end
@@ -2098,13 +2236,20 @@ MiniWorldMCP.register('set_property', with_session(function(args)
         ), "INVALID_PARAMS")
     end
 
-    property:SetValue(args.value)
+    local previous = Resolver.PropertyValueForJson(property)
+    local value, valueErr = ValidatePropertyValue(property, args.value)
+    if valueErr then
+        return make_error(valueErr, "INVALID_PARAMS")
+    end
+
+    property:SetValue(value)
 
     return make_success({
         applied = {
             component = args.component_name,
             property = args.property_name,
             value = Resolver.PropertyValueForJson(property),
+            previous_value = previous,
             csv_property_added = csvPropertyAdded == true,
         },
         component = Resolver.ComponentMeta(comp),
@@ -3553,12 +3698,22 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     local dedupe = args.dedupe ~= false
     local list = {}
     local seen = {}
+    local seenIdentity = {}
+
+    local function identityKey(meta)
+        if not meta then return nil end
+        return string.format("%s|%s|%s", tostring(meta.name), tostring(meta.assetTypeId), tostring(meta.folderIdx))
+    end
 
     for uuid, data in pairs(dataMgr.datas or {}) do
         if type(data) == "table" and MatchesResourceFilter(data, args) then
             local meta = ToResourceMeta(data, "ResourceDataMgr")
-            local id = meta and meta.uuid
-            if id and dedupe then seen[id] = true end
+            local id = meta and tostring(meta.uuid)
+            local identity = identityKey(meta)
+            if dedupe then
+                if id then seen[id] = true end
+                if identity then seenIdentity[identity] = true end
+            end
             list[#list + 1] = meta
         end
     end
@@ -3582,9 +3737,12 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
                         end
                         if type(data) == "table" and MatchesResourceFilter(data, args) then
                             local meta = ToResourceMeta(data, "UGCMapResource")
-                            local id = meta and meta.uuid
-                            if id == nil or not dedupe or not seen[id] then
-                                if id and dedupe then seen[id] = true end
+                            local id = meta and tostring(meta.uuid)
+                            local identity = identityKey(meta)
+                            local hidden = dedupe and ((id and seen[id]) or (identity and seenIdentity[identity]))
+                            if not hidden then
+                                if dedupe and id then seen[id] = true end
+                                if dedupe and identity then seenIdentity[identity] = true end
                                 list[#list + 1] = meta
                             end
                         end
@@ -3670,7 +3828,7 @@ MiniWorldMCP.register('wait_saved', with_session(function(args)
         if type(data) == "table" and MatchesResourceFilter(data, args) then
             local meta = ToResourceMeta(data, "ResourceDataMgr")
             if args.dedupe ~= false then
-                local key = meta and meta.uuid
+                local key = meta and tostring(meta.uuid)
                 if key == nil or not seen[key] then
                     if key then seen[key] = true end
                     list[#list + 1] = meta
@@ -4552,13 +4710,17 @@ MiniWorldMCP.register('accept_resources_by_prefix', with_session(function(args)
     for _, resource in ipairs(resources) do
         local itemReport
         local assetType = resource.assetType or ""
+        local assetTypeId = resource.assetTypeId
+        local uiTypeId = _G.UgcAssetType and (_G.UgcAssetType.UITEPLATE or _G.UgcAssetType.UITEMPLATE)
+        local isUiProject = assetTypeId ~= nil and uiTypeId ~= nil and assetTypeId == uiTypeId
+            or resource.firstClassify == 5
 
-        if assetType == "PREFAB" and args.include_prefabs ~= false then
+        if assetType == "PREFAB" and not isUiProject and args.include_prefabs ~= false then
             itemReport = AcceptPrefabCheck({
                 owid = args.owid, libdir = args.libdir,
                 uuid = resource.uuid, name = resource.name
             })
-        elseif assetType ~= "PREFAB" and args.include_non_prefabs ~= false then
+        elseif (assetType ~= "PREFAB" or isUiProject) and args.include_non_prefabs ~= false then
             itemReport = AcceptResourceCheck(args, {
                 uuid = resource.uuid, name = resource.name, assetType = assetType
             })
@@ -5146,7 +5308,7 @@ MiniWorldMCP.register('read_debug_log', function(args)
     if not ScriptLog then return tool_unavailable(uerr) end
 
     if not ScriptLog:IsOpenDebug() then
-        return make_error("Debug logging is not enabled. Enable it first via the DebugLog UI panel or call exec_ugc_code to toggle ScriptLog:SetOpenDebug(true)")
+        return make_error("Debug logging is not enabled. Enable it from the in-game DebugLog panel first; ScriptLog is not exposed to the UGC sandbox, so exec_ugc_code cannot toggle it.")
     end
 
     local cache = ScriptLog:GetDebugCache()

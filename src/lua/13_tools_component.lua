@@ -244,6 +244,93 @@ end
 
 -- set_property
 
+local function IsFiniteNumber(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+local function NormalizeVector(value, keys)
+    if type(value) ~= "table" then return nil, false end
+    local out = {}
+    for index, key in ipairs(keys) do
+        local component = value[key]
+        if component == nil then component = value[index] end
+        if not IsFiniteNumber(component) then return nil, false end
+        out[key] = component
+    end
+    return out, true
+end
+
+local function NormalizeColor(value)
+    if type(value) ~= "table" then return nil, false end
+    local r, g, b = value.r, value.g, value.b
+    if r == nil then r = value[1] end
+    if g == nil then g = value[2] end
+    if b == nil then b = value[3] end
+    if not (IsFiniteNumber(r) and IsFiniteNumber(g) and IsFiniteNumber(b)) then
+        return nil, false
+    end
+    local a = value.a or value[4] or 255
+    if not IsFiniteNumber(a) then return nil, false end
+    return { r = r, g = g, b = b, a = a }, true
+end
+
+local PASS_THROUGH_TYPES = {
+    Array = true, Group = true, Action = true, CheckList = true,
+    Model = true, Material = true, ModelAction = true, Picture = true,
+    Item = true, Block = true, Effect = true, Sound = true, Buff = true,
+    Blueprint = true, CustomUI = true, Emitter = true, EntityModel = true,
+}
+
+local function ValidatePropertyValue(property, value)
+    local typeName = property and property.__type__ or nil
+    local label = string.format("'%s'", tostring(property and property.name or "?"))
+
+    if typeName == "Number" or typeName == "Enum" then
+        if not IsFiniteNumber(value) then
+            return nil, string.format("value for %s must be a number", label)
+        end
+        return value
+    end
+    if typeName == "Bool" or typeName == "Boolean" then
+        if type(value) ~= "boolean" then
+            return nil, string.format("value for %s must be a boolean", label)
+        end
+        return value
+    end
+    if typeName == "String" then
+        if type(value) ~= "string" then
+            return nil, string.format("value for %s must be a string", label)
+        end
+        return value
+    end
+    if typeName == "Vector3" or typeName == "Vec3" then
+        local vec, ok = NormalizeVector(value, { "x", "y", "z" })
+        if not ok then
+            return nil, string.format("value for %s must be {x,y,z} or [x,y,z]", label)
+        end
+        return vec
+    end
+    if typeName == "Vector2" or typeName == "Vec2" then
+        local vec, ok = NormalizeVector(value, { "x", "y" })
+        if not ok then
+            return nil, string.format("value for %s must be {x,y} or [x,y]", label)
+        end
+        return vec
+    end
+    if typeName == "Color" then
+        local color, ok = NormalizeColor(value)
+        if not ok then
+            return nil, string.format("value for %s must be {r,g,b} or {r,g,b,a}", label)
+        end
+        return color
+    end
+    if PASS_THROUGH_TYPES[typeName] then
+        return value
+    end
+    return value
+end
+
 MiniWorldMCP.register('set_property', with_session(function(args)
     local prefab, node, err, comp = Resolver.ResolveNodeAndComp(args)
     if err then return make_error(err) end
@@ -265,13 +352,20 @@ MiniWorldMCP.register('set_property', with_session(function(args)
         ), "INVALID_PARAMS")
     end
 
-    property:SetValue(args.value)
+    local previous = Resolver.PropertyValueForJson(property)
+    local value, valueErr = ValidatePropertyValue(property, args.value)
+    if valueErr then
+        return make_error(valueErr, "INVALID_PARAMS")
+    end
+
+    property:SetValue(value)
 
     return make_success({
         applied = {
             component = args.component_name,
             property = args.property_name,
             value = Resolver.PropertyValueForJson(property),
+            previous_value = previous,
             csv_property_added = csvPropertyAdded == true,
         },
         component = Resolver.ComponentMeta(comp),

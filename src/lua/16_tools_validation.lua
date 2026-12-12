@@ -369,13 +369,17 @@ MiniWorldMCP.register('accept_resources_by_prefix', with_session(function(args)
     for _, resource in ipairs(resources) do
         local itemReport
         local assetType = resource.assetType or ""
+        local assetTypeId = resource.assetTypeId
+        local uiTypeId = _G.UgcAssetType and (_G.UgcAssetType.UITEPLATE or _G.UgcAssetType.UITEMPLATE)
+        local isUiProject = assetTypeId ~= nil and uiTypeId ~= nil and assetTypeId == uiTypeId
+            or resource.firstClassify == 5
 
-        if assetType == "PREFAB" and args.include_prefabs ~= false then
+        if assetType == "PREFAB" and not isUiProject and args.include_prefabs ~= false then
             itemReport = AcceptPrefabCheck({
                 owid = args.owid, libdir = args.libdir,
                 uuid = resource.uuid, name = resource.name
             })
-        elseif assetType ~= "PREFAB" and args.include_non_prefabs ~= false then
+        elseif (assetType ~= "PREFAB" or isUiProject) and args.include_non_prefabs ~= false then
             itemReport = AcceptResourceCheck(args, {
                 uuid = resource.uuid, name = resource.name, assetType = assetType
             })
