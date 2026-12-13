@@ -1,8 +1,8 @@
-# Mini World MCP 2.1 compatibility map
+# Mini World MCP 3.x compatibility map
 
-Version: `3.0.0`.
+Version: `3.2.0`.
 
-This file is the migration contract for the public MCP surface. The 3.0.0
+This file is the migration contract for the public MCP surface. The 3.2.0
 server advertises exactly **40** tools: 28 facades plus 12 standalone tools.
 Under them it keeps **52 native** plugin handlers and **68 tools bridged** from
 the official Mini World MCP catalog, so the old per-operation names remain
@@ -36,9 +36,11 @@ arguments. The replacement tools appear in `tools/list`; the old names do not.
 | `create_prefab_from_preset` | `create_from_preset` | `create_from_preset` | 2.1.0 | Call `preset` with `action="create"` and the same `preset_id`, `owid`, `libdir`, `name`, `save`, `validate`, `accept`, `save_on_validation_error`, `wait_saved`, `overrides` and `create_args` arguments. |
 
 The 14 old names above are the official `surface == "folded"` catalog rows.
-Their catalog `aliases` entry names the underlying handler. The generated Lua
-contract never registers them: only `surface == "bridged"` catalog rows are
-registered by `src/lua/21_bridge_dispatch.lua`.
+Their catalog `aliases` entry names the underlying handler. They are never
+advertised in `tools/list`, but `src/lua/21_bridge_dispatch.lua` registers each
+one as an alias of that handler, and the Python server rewrites an MCP call
+using the old name to the advertised facade before dispatch. Existing clients
+can therefore keep calling the old name.
 
 ## Facade map (2.2)
 
@@ -50,23 +52,23 @@ only its parameters.
 |---|---|---|
 | Prefab creation | `create_prefab` | `source` = empty, template, block, item, object, official |
 | Prefab lifecycle | `prefab_session` | `action` = open, save, close |
-| Nodes | `prefab_node` | `action` = add, update, remove, list, get |
-| Components | `node_component` | `action` = add, remove, list, info, schema, set |
+| Nodes | `prefab_node` | `action` = add, update, list, get |
+| Components | `node_component` | `action` = add, list, info, schema, set |
 | Component source | `component_code` | `action` = get, save |
 | References | `prefab_refer` | `action` = attach, detach, get, scan |
-| Deletion | `delete_asset` | `kind` = prefab, resource, skill, timeline |
+| Deletion | `delete_asset` | `kind` = prefab, resource, skill, timeline, node, component, ui_node |
 | Validation | `validate` | `target` = prefab, ai_tree, skill |
 | Acceptance | `accept` | `target` = prefab, ai_tree, skill, resources, batch |
 | UI project | `ui_project` | `action` = create, save, close, save_template |
-| UI node | `ui_node` | `action` = add, remove, move, get |
+| UI node | `ui_node` | `action` = add, move, get |
 | UI values | `ui_set` | `target` = node, component |
 | Catalogs | `list_editor_catalog` | `section` = component, scene_data, ui_type, ui_image, ai_node, timeline_node |
 | AI tree | `ai_tree` | `action` = create, init, list, get, save, finalize, arrange |
 | AI node | `ai_node` | `action` = add, remove, move, get, schema |
 | AI parameters | `ai_node_param` | `action` = set, bind, unbind |
 | AI blackboard | `ai_blackboard` | `action` = create, list, update, delete |
-| Skills | `skill` | `action` = create, get, update, delete, bind_item, list, capabilities |
-| Timelines | `timeline` | `action` = create, get, update, delete, list, types |
+| Skills | `skill` | `action` = create, get, update, bind_item, list, capabilities |
+| Timelines | `timeline` | `action` = create, get, update, list, types |
 | Timeline nodes | `timeline_node` | `action` = add, remove, move, get, set, schema |
 | Lua execution | `exec_lua` | `mode` = ugc, global |
 | Capabilities | `list_capabilities` | `domain` = prefab, skill |
@@ -75,17 +77,23 @@ only its parameters.
 | Presets/resources | `preset` | `action` = list, get, create, batch, asset |
 | Presets/resources | `preset` | `action=list|get|create|batch|asset` |
 
-## Behavior change: success=false becomes isError=true
+## Behavior: business failures stay results, transport failures are errors
 
 Before `2.0.0`, a failed dispatch returned a normal tool result whose payload
 was `{"success": false, "result": "..."}`. Clients had to inspect `success`
 inside a successful MCP response.
 
-In `2.0.0`, every envelope whose `success` is not `true` is returned as an MCP
-tool error: the protocol result carries `isError=true`. In short,
-`success=false` becomes `isError=true`. The structured content keeps `success`
-and `result` and adds one machine-readable `error` object with exactly these
-keys:
+`2.0.0` made every `success=false` envelope a protocol tool error
+(`isError=true`). `3.2.0` narrows that: a **business** rejection
+(`INVALID_PARAMS`, `CONFIRM_REQUIRED`, `NOT_FOUND`, `VALIDATION_FAILED`,
+`REVISION_MISMATCH`, `SESSION_UNAVAILABLE`, `TOOL_UNAVAILABLE`, `UNKNOWN_TOOL`,
+`EXEC_FAILED`) is a normal tool result with `success=false` and the structured
+`error` object, matching the official MCP. Only **transport/execution**
+failures (`CLIENT_DISCONNECTED`, `TIMEOUT`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`,
+`RAW_LOADER_MISSING`) set `isError=true`.
+
+The structured content keeps `success` and `result` and adds one
+machine-readable `error` object with exactly these keys:
 
 ```json
 {
@@ -98,9 +106,9 @@ keys:
 }
 ```
 
-A successful call (`success == true`) is unchanged and still returns
+A successful call (`success == true`) is unchanged and returns
 `isError=false`. Native and bridged tools share this mapping through
-`handler_factory._invoke`.
+`handler_factory._failure_result`.
 
 The machine-readable form of this change is the block below. Its keys are a
 contract: `error_keys` is the exact key set of the structured `error` object
@@ -108,9 +116,10 @@ and `default_error_code` is the code used when no more specific one applies.
 
 ```json
 {
-  "version": "3.0.0",
+  "version": "3.2.0",
   "behavior_change": {
-    "failure": {"success": false, "isError": true},
+    "business_failure": {"success": false, "isError": false},
+    "transport_failure": {"success": false, "isError": true},
     "success": {"success": true, "isError": false},
     "error_keys": ["code", "message", "outcome", "retryable", "upstream_code", "upstream_message"],
     "default_error_code": "EXEC_FAILED"

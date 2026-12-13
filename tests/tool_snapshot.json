@@ -67,7 +67,7 @@
     },
     "timeout": 120,
     "aliases": [],
-    "schema_sha256": "463cbbcd2fe5bd94be049b05fdaaf411a4d11927ee488c393425013730a03785"
+    "schema_sha256": "9430611e6e0071a3067b84643c4d5ec674af7409075d04b3ce2752ccc9ea5607"
   },
   "ai_blackboard": {
     "name": "ai_blackboard",
@@ -260,7 +260,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "5c0dd2b57f164d76a01a4442486e90eab541ce78f26227421421425b31d76e56"
+    "schema_sha256": "359405328c6ecab07ada76777c19a094e4f9cf4f97cc4adf1d07b835c6c66843"
   },
   "array_op": {
     "name": "array_op",
@@ -368,7 +368,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "e85dfc3c0114f867e5240255ea0685d5bfe38134ae3812f75ddb1b9c526838d2"
+    "schema_sha256": "cf9db0931d8c9a64da6d7f4c6c8157a910e25222cf3ea19dd7f8b248ba9de83f"
   },
   "create_asset": {
     "name": "create_asset",
@@ -416,7 +416,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "e01ad4dddb33ade4955c2337bcf26c11c33caccd2ea0c54f0930c69a63c9202c"
+    "schema_sha256": "796ad2508b51ade2de027f854f0fddd99e783101d3c56e6079909e6a7bfee199"
   },
   "create_component": {
     "name": "create_component",
@@ -465,7 +465,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "a2ea38296686e64b40eb86cb874da4f56a4653793958dcbf9a94da5bcddab0bf"
+    "schema_sha256": "efcb7b12c4fc75521d036de839b4fd49a5880dfb1b454325ceb67e3baffca535"
   },
   "create_prefab": {
     "name": "create_prefab",
@@ -530,7 +530,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "48269d29e34c939b93755e2c3bfcc6baa6e9c8e92493ffbada0f8be599640edb"
+    "schema_sha256": "ca1f668154a1910fa51c6b939735c10d3d529d54e9db393a99fab55ea3981f5d"
   },
   "create_table_var": {
     "name": "create_table_var",
@@ -571,7 +571,10 @@
       "prefab": "delete_prefab",
       "resource": "delete_resource",
       "skill": "delete_skill_bundle",
-      "timeline": "delete_timeline_asset"
+      "timeline": "delete_timeline_asset",
+      "node": "remove_node",
+      "component": "remove_component",
+      "ui_node": "remove_ui_node"
     },
     "params": [
       "kind",
@@ -585,10 +588,20 @@
       "skill_name",
       "timeline_ids",
       "expected_revision",
-      "timeline_id"
+      "timeline_id",
+      "prefab_uuid",
+      "node_uuid",
+      "component_name",
+      "node_id",
+      "uiid"
     ],
     "required": [
       true,
+      false,
+      false,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -609,7 +622,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "5163ff89a434c15780671d5bc81b1a67301f0d546366e22ffd08be315a21a9ce"
+    "schema_sha256": "42892fe9711eb26248e976851260bc955c4497938856406023e52cea22b27937"
   },
   "exec_lua": {
     "name": "exec_lua",
@@ -622,6 +635,7 @@
     },
     "params": [
       "mode",
+      "confirm",
       "code",
       "name",
       "mod_id",
@@ -632,17 +646,18 @@
       false,
       false,
       false,
+      false,
       false
     ],
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false
+      "openWorldHint": true
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "fb11951f94179c5e720ff0dc4033f446916b49514db9b68e53ab3ffa4663c03d"
+    "schema_sha256": "6353979a256e7cefb28da97032c402abb0e53445c8c87a90e9c6b45144fe032b"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",
@@ -780,7 +795,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "60961150a20757c9734d5a838eb5adc5ca53e0dbec26973d4b93d3d341e1ea48"
+    "schema_sha256": "9a5bf79b27609a5ebe610fea8cd59539914e3a7976c3f2cdf798eb51a623577c"
   },
   "list_blueprints": {
     "name": "list_blueprints",
@@ -889,6 +904,7 @@
       "section",
       "name_filter",
       "limit",
+      "include_schema",
       "category",
       "name_contains",
       "keyword",
@@ -898,6 +914,7 @@
     ],
     "required": [
       true,
+      false,
       false,
       false,
       false,
@@ -915,7 +932,7 @@
     },
     "timeout": 10,
     "aliases": [],
-    "schema_sha256": "54292d5e1e5ce199be3b92f1a7e8855555a0f50a8d879a93d5b7ede56d9c1919"
+    "schema_sha256": "70927ab84f1985079ed94a99c0aa610ccad0d84a6ef28f78025526805f0f6b5f"
   },
   "list_prefabs": {
     "name": "list_prefabs",
@@ -1038,7 +1055,6 @@
     "selector": "action",
     "targets": {
       "add": "add_component",
-      "remove": "remove_component",
       "list": "list_node_components",
       "info": "get_component_info",
       "schema": "get_component_schema_for_node",
@@ -1051,7 +1067,6 @@
       "component_name",
       "owid",
       "libdir",
-      "confirm",
       "component_id",
       "mod_id",
       "property_name",
@@ -1067,18 +1082,17 @@
       false,
       false,
       false,
-      false,
       false
     ],
     "annotations": {
       "readOnlyHint": false,
-      "destructiveHint": true,
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "96c00b6465538537cf8175bb127ebe7c86a2f176ef5e6484701650202e02ab0d"
+    "schema_sha256": "0a509225a68689592cc12ef9ebefa75406f9d4db6b1b98172e00393149cc36fd"
   },
   "ping": {
     "name": "ping",
@@ -1190,7 +1204,6 @@
     "targets": {
       "add": "add_node",
       "update": "update_node",
-      "remove": "remove_node",
       "list": "list_nodes",
       "get": "get_node"
     },
@@ -1206,12 +1219,10 @@
       "active",
       "position",
       "rotation",
-      "scale",
-      "confirm"
+      "scale"
     ],
     "required": [
       true,
-      false,
       false,
       false,
       false,
@@ -1226,13 +1237,13 @@
     ],
     "annotations": {
       "readOnlyHint": false,
-      "destructiveHint": true,
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "bb9f2d13c514fe3a87f505c9a5f57ca9a8cf02981ee49fe68b3b10ea1a8cfb12"
+    "schema_sha256": "95bdfa2f4584583aa324fb8f166b66effb7e4080c784f9094d6255a732465bf1"
   },
   "prefab_refer": {
     "name": "prefab_refer",
@@ -1269,7 +1280,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "0c211bf27315e50938d4187c1df1895ae16f15e2f35fc6e0ef15d7177ae4163b"
+    "schema_sha256": "f73d8843b2b012c84f070b63a59c39d8433b9707718c2c2e1af93350ada9d54c"
   },
   "prefab_session": {
     "name": "prefab_session",
@@ -1301,7 +1312,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "8890f93d8f7eb600b7419f214ad0c72e476839ff6e22c13087a580adadcea318"
+    "schema_sha256": "ac0c820dac0c002dafec5f247d226f4c04372916c76000dc01a686e0915a9be1"
   },
   "preset": {
     "name": "preset",
@@ -1387,7 +1398,7 @@
     },
     "timeout": 120,
     "aliases": [],
-    "schema_sha256": "c3fb206550cfad2c2b707c9946147520e25e54e41d016f04d4f7bab1aa848956"
+    "schema_sha256": "b830dd0484b5dc6aac95a21d24ebfb2be031b9e6a6625659d32126599e17536d"
   },
   "read_debug_log": {
     "name": "read_debug_log",
@@ -1398,9 +1409,11 @@
       "limit",
       "script_type",
       "clear",
-      "grep"
+      "grep",
+      "include_cache_keys"
     ],
     "required": [
+      false,
       false,
       false,
       false,
@@ -1412,14 +1425,16 @@
       50,
       null,
       false,
-      null
+      null,
+      false
     ],
     "types": [
       "int",
       "int",
       "str",
       "bool",
-      "str"
+      "str",
+      "bool"
     ],
     "handler": null,
     "annotations": {
@@ -1430,7 +1445,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "a08f2ffc1166a3b64de491eb036f999cd817cfaf3bb22854732214886a5dee29"
+    "schema_sha256": "69f7b16d487e8bc6a548bb40afd500ab7522ff94027becfce013d1ced6ddf785"
   },
   "skill": {
     "name": "skill",
@@ -1441,7 +1456,6 @@
       "create": "create_skill_bundle",
       "get": "get_skill_bundle",
       "update": "update_skill_asset",
-      "delete": "delete_skill_bundle",
       "bind_item": "bind_item_skills",
       "list": "list_skill_assets",
       "capabilities": "list_skill_capabilities"
@@ -1464,9 +1478,6 @@
       "consumptions",
       "fork_from_global",
       "passive_modules",
-      "confirm",
-      "expected_bundle_revision",
-      "timeline_ids",
       "item_id",
       "mode",
       "prefab_id",
@@ -1495,20 +1506,17 @@
       false,
       false,
       false,
-      false,
-      false,
-      false,
       false
     ],
     "annotations": {
       "readOnlyHint": false,
-      "destructiveHint": true,
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "28651861a5c65d0562bdac6e6b3eabffbc5ee2659c5e2574ec7228eb95bd1498"
+    "schema_sha256": "e1f0835d57f554f1b0c2b978483f6d279fa8da997541b6df348845ce19e4d949"
   },
   "status": {
     "name": "status",
@@ -1547,7 +1555,6 @@
       "create": "create_timeline_asset",
       "get": "get_timeline_asset",
       "update": "update_timeline_asset",
-      "delete": "delete_timeline_asset",
       "list": "list_skill_assets",
       "types": "list_timeline_node_types"
     },
@@ -1560,7 +1567,6 @@
       "timeline",
       "timeline_id",
       "patch",
-      "confirm",
       "asset_type",
       "kind"
     ],
@@ -1574,18 +1580,17 @@
       false,
       false,
       false,
-      false,
       false
     ],
     "annotations": {
       "readOnlyHint": false,
-      "destructiveHint": true,
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "52d110b018657014855140ae6ec77a9db89c2246a0aab2652396349081f5076a"
+    "schema_sha256": "dd1787e16dafb30b13250a5187ab1ac6ef9f0fd122be07caa2adac19a8af0b92"
   },
   "timeline_node": {
     "name": "timeline_node",
@@ -1636,7 +1641,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "905f681b8b69b224cb5713e55cd2931ffbc2c83ac25770e1656c7c893e68ab29"
+    "schema_sha256": "360ead431de1c34750a0ecb99e89cce5ff2f1d9c77578826f96a51e4a391fd57"
   },
   "ui_node": {
     "name": "ui_node",
@@ -1645,7 +1650,6 @@
     "selector": "action",
     "targets": {
       "add": "add_ui_node",
-      "remove": "remove_ui_node",
       "move": "move_ui_node",
       "get": "get_ui_node"
     },
@@ -1657,14 +1661,12 @@
       "parent_id",
       "ui_type",
       "uiid",
-      "confirm",
-      "node_id",
       "index",
-      "new_parent_id"
+      "new_parent_id",
+      "node_id"
     ],
     "required": [
       true,
-      false,
       false,
       false,
       false,
@@ -1677,13 +1679,13 @@
     ],
     "annotations": {
       "readOnlyHint": false,
-      "destructiveHint": true,
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "b94139b23b72e6b3d540aa16cdf0c45c198a6418a891f226d04897f5e1b44001"
+    "schema_sha256": "2d809f20c70556f43c1526a1c29be8445c935927b6f1ad0ab847b70ef6ac6a79"
   },
   "ui_project": {
     "name": "ui_project",
@@ -1734,7 +1736,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "a41876a54bbb1de8f090ca50d5799ccc873c10257a732070f8105d5034758d94"
+    "schema_sha256": "f2ff96dd846499c7e3a83b787bd46cd3a2832cbe9c650ba3efc57a3ce825e9be"
   },
   "ui_set": {
     "name": "ui_set",
@@ -1811,7 +1813,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "eac631546f73b074648dfc594b9ef54754c60b4c9463ee60cd6d2253a016fc2d"
+    "schema_sha256": "5c2c31a4ea070e2ec893ff28323053d76bf74427f2a0d2d32760bef5309d9406"
   },
   "wait_saved": {
     "name": "wait_saved",
@@ -1855,6 +1857,6 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "58708392a1e5ace4d59342b164356197bbbec817579e214d26c513d5ad37d495"
+    "schema_sha256": "baadac4a2d6eaa87dcde0199dd7563f84e79e0d226073adc1f551b6aeaad420d"
   }
 }

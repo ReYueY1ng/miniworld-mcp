@@ -107,10 +107,19 @@ For clients configured with JSON:
 }
 ```
 
+With `MWRC_MCP_TOKEN` set, add
+`"headers": {"Authorization": "Bearer <token>"}` to that server entry.
+
 The MCP server is reachable as soon as the server half is enabled, but tool
 calls that need the game cannot succeed until the game client is connected and
 the client half is loaded; with no client connected they fail with
 `CLIENT_DISCONNECTED`.
+
+With `MWRC_MCP_TOKEN` set, every request must send
+`Authorization: Bearer <token>`; the plugin also validates Host/Origin headers
+and refuses to bind a non-loopback address without a token. `exec_lua` with
+`mode="global"` is disabled unless `MWRC_MCP_ALLOW_GLOBAL_EXEC=1`, and always
+requires `confirm=true`.
 
 ## Configuration
 
@@ -119,8 +128,11 @@ before the plugin is loaded.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MWRC_MCP_HOST` | `127.0.0.1` | Bind address for the MCP HTTP server. Change only if another machine on a trusted network must connect. |
+| `MWRC_MCP_HOST` | `127.0.0.1` | Bind address for the MCP HTTP server. A non-loopback address requires `MWRC_MCP_TOKEN`; the server refuses to start otherwise. |
 | `MWRC_MCP_PORT` | `11460` | Bind port for the MCP HTTP server. If another process holds it, the plugin retries briefly and then logs a bind error instead of crashing the host. |
+| `MWRC_MCP_TOKEN` | unset | Bearer token required on every HTTP request. Set this whenever the endpoint is reachable by anything other than the local user. |
+| `MWRC_MCP_ALLOWED_HOSTS` | unset | Comma-separated extra Host-header values accepted by the Host/Origin guard. The bind host is added automatically when it is an explicit non-loopback address. |
+| `MWRC_MCP_ALLOW_GLOBAL_EXEC` | unset | Set to `1` to enable `exec_lua` with `mode="global"` (arbitrary Lua in `_G`, equivalent to a shell on the game host). Disabled by default. |
 | `MWRC_DUMPS` | unset | Root of the decompiled Mini World client Lua dump. Used only by `python tools/gen_official_contract.py` to re-extract and verify `contract/official_catalog.json`; normal operation uses the committed catalog. When unset, the dump comparison is skipped explicitly. |
 | `MWRC_MCP_TEXT` | `auto` | How successful results are rendered in the model-facing text block. `auto` pretty-prints small payloads and summarizes large ones; `summary` always summarizes; `json` restores the legacy one-line envelope. `structuredContent` is unchanged in every mode. |
 
@@ -130,7 +142,10 @@ The live registry advertises **40 tools**. Under them sit the same
 **52 native** plugin handlers plus **68 tools bridged** from the official Mini
 World MCP catalog; those 120 handlers remain registered in the game for
 dispatch, while an MCP client sees one facade per entity and lifecycle. No
-name is registered twice, and 14 official names stay folded into aliases.
+name is registered twice. The 14 folded official names are never advertised,
+but a call using the old name is routed to its replacement (for example
+`set_transform` → `prefab_node(action="update")`), so official-name clients
+keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
 (52) and `BRIDGED_TOOL_DEFS` (68, loaded from
@@ -145,9 +160,9 @@ result echoes `action` and `target_tool` so a caller can confirm which
 operation ran. Examples:
 
 - `create_prefab(source=block|item|object|template|official|empty, ...)`
-- `prefab_node(action=add|update|remove|list|get, ...)`
-- `node_component(action=add|remove|list|info|schema|set, ...)`
-- `delete_asset(kind=prefab|resource|skill|timeline, confirm=true)`
+- `prefab_node(action=add|update|list|get, ...)`
+- `node_component(action=add|list|info|schema|set, ...)`
+- `delete_asset(kind=prefab|resource|skill|timeline|node|component|ui_node, confirm=true)`
 - `ui_project` / `ui_node` / `ui_set`, `ai_tree` / `ai_node` /
   `ai_node_param` / `ai_blackboard`, `skill`, `timeline`, `timeline_node`
 - `validate(target=...)` and `accept(target=...)`
@@ -174,19 +189,30 @@ Every successful call keeps the full payload in `structuredContent` as
 `{"success": true, "result": <payload>}`. The text block is a rendering of
 that payload: pretty JSON for small results and a bounded summary with a
 preview for large ones. A client that only reads text can set
-`MWRC_MCP_TEXT=json` to get the legacy one-line envelope back. Failed calls
-keep their `CODE: message` text and `isError=true`.
+`MWRC_MCP_TEXT=json` to get the legacy one-line envelope back. A failed call
+keeps its `CODE: message` text and the structured `error` object. Business
+rejections (`INVALID_PARAMS`, `NOT_FOUND`, `CONFIRM_REQUIRED` ...) are normal
+results with `success=false`; only transport failures (`CLIENT_DISCONNECTED`,
+`TIMEOUT`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`, `RAW_LOADER_MISSING`) set
+`isError=true`.
 
 Arguments are validated before dispatch: an unknown parameter, a missing
 required parameter or a value of the wrong JSON type is refused with
-`INVALID_PARAMS` and never reaches the game. `confirm` is a required argument
-of every destructive tool, and `null` is not accepted for a required argument.
+`INVALID_PARAMS` and never reaches the game. Deleting an asset requires
+`confirm=true`, and `exec_lua` with `mode="global"` requires both the
+environment opt-in and `confirm=true`; `null` is not accepted for a required
+argument.
+
+Large catalogs are names-only by default: `list_editor_catalog` with
+`section="component"` returns component names, and `include_schema=true` opts
+into the full property schemas. `read_debug_log` returns its cache-key
+inventory only with `include_cache_keys=true`.
 
 For the full tool list, parameter schemas and rationale, read
 [`knowledge/api_index.md`](knowledge/api_index.md) and
 [`knowledge/mcp_tools_design.md`](knowledge/mcp_tools_design.md). For renamed
-or folded official names, the error-code contract and the `success=false` →
-`isError=true` migration, read [`knowledge/compat-map.md`](knowledge/compat-map.md).
+or folded official names, the error-code contract and the business/transport
+`isError` split, read [`knowledge/compat-map.md`](knowledge/compat-map.md).
 
 ## Developer loop
 
@@ -236,8 +262,9 @@ manual acceptance steps, not part of `tools/check.sh`.
       string.
 - [ ] Call `open_prefab` with the UUID of a prefab in the current project; the
       editor switches the current prefab.
-- [ ] Call `open_prefab` with a nonexistent UUID; the result is an MCP tool
-      error (`isError: true`) carrying a structured `error.code` from the
+- [ ] Call `prefab_session` with `action="open"` and a nonexistent UUID; the
+      result is a normal tool result (`isError: false`) with `success=false`
+      and a structured `error.code=NOT_FOUND` from the
       [compat map](knowledge/compat-map.md#error-codes), not a successful
       empty result.
 - [ ] Edit a file under `src/lua/`, wait for the hot-reload build, and confirm

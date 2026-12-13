@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
+import ipaddress
 import json
 import os
 import socket
@@ -38,6 +39,7 @@ from typing import Any
 
 import mwrc.api as api
 from fastmcp import FastMCP
+from fastmcp.server.auth import StaticTokenVerifier
 from fastmcp.tools import FunctionTool
 from loguru import logger
 from mcp.types import ToolAnnotations
@@ -57,15 +59,19 @@ game client; with no client connected each call fails with CLIENT_DISCONNECTED.
 Results: a successful call returns {"success": true, "result": <payload>} in
 structuredContent; the text block is a readable rendering of that payload (set
 MWRC_MCP_TEXT=json for the raw envelope, summary to always summarize). A failed
-call is an MCP tool error (isError=true) whose structuredContent is {"success":
-false, "result": <text>, "error": {code, message, outcome, retryable,
-upstream_code, upstream_message}}. outcome "unknown" means the game may still
-have applied the call, so retrying a mutating tool can duplicate work.
-INVALID_PARAMS means the call was refused before it reached the game.
+call returns {"success": false, "result": <text>, "error": {code, message,
+outcome, retryable, upstream_code, upstream_message}}. Business rejections
+(INVALID_PARAMS, NOT_FOUND, CONFIRM_REQUIRED ...) are normal results; only
+transport/execution failures (CLIENT_DISCONNECTED, TIMEOUT, UPSTREAM_ERROR,
+INTERNAL_ERROR, RAW_LOADER_MISSING) set isError=true. outcome "unknown" means
+the game may still have applied the call, so retrying a mutating tool can
+duplicate work. INVALID_PARAMS means the call was refused before it reached the
+game.
 
 Start with mcp_status (uin, owid, session state, open prefab, libs) and get_state
 (player and world). Prefab and Skill sessions start automatically on first use;
-init_session only forces a re-login. Destructive tools require confirm=true.
+init_session only forces a re-login. Deleting an asset needs confirm=true;
+exec_lua mode=global needs MWRC_MCP_ALLOW_GLOBAL_EXEC=1 and confirm=true.
 
 Documentation: mwrc://knowledge/<name>, index at mwrc://knowledge/index. It covers
 the tool design, the compatibility map, the UGC quickstart, components, events and
@@ -274,6 +280,29 @@ def capture_host_loop() -> asyncio.AbstractEventLoop | None:
     return None
 
 
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _network_from_env() -> tuple[str, int, list[str] | None]:
+    """Read bind settings and the Host-header allowlist from the environment."""
+    host = os.environ.get("MWRC_MCP_HOST", "127.0.0.1")
+    port = int(os.environ.get("MWRC_MCP_PORT", "11460"))
+    raw_hosts = os.environ.get("MWRC_MCP_ALLOWED_HOSTS", "")
+    allowed = [item.strip() for item in raw_hosts.split(",") if item.strip()]
+    if not _is_loopback_host(host) and host not in {"0.0.0.0", "::"}:
+        allowed.append(host)
+    return host, port, allowed or None
+
+
 def _port_is_free(host: str, port: int) -> bool:
     probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -333,11 +362,20 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         super().__init__()
         # Keep the catalog's $defs/$ref exactly as generated: FastMCP's
         # default dereference middleware would rewrite the advertised schema.
+        # A configured token is the only way to authenticate a non-loopback
+        # bind; without one the server refuses to start (see on_enable).
+        self._token = os.environ.get("MWRC_MCP_TOKEN", "").strip()
+        auth = (
+            StaticTokenVerifier(tokens={self._token: {"client_id": "miniworld-mcp", "scopes": []}})
+            if self._token
+            else None
+        )
         self._mcp = FastMCP(
             "miniworld-mcp",
             version=PLUGIN_VERSION,
             instructions=INSTRUCTIONS,
             dereference_schemas=False,
+            auth=auth,
         )
 
         # MCP-owned loop/thread state.
@@ -347,8 +385,7 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         self._uvicorn: Any = None
         self._listener: socket.socket | None = None
         self._ready = threading.Event()
-        self._host = os.environ.get("MWRC_MCP_HOST", "127.0.0.1")
-        self._port = int(os.environ.get("MWRC_MCP_PORT", "11460"))
+        self._host, self._port, self._allowed_hosts = _network_from_env()
         self._plugin_dir = Path(__file__).parent
 
         # Public state read by the host and by tests.
@@ -369,6 +406,8 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         # Merged facades own the advertised surface; underlying handlers stay
         # registered in Lua for dispatch but are no longer advertised.
         mt_mod, self.facades, self.covered_names = _build_surface(td_mod, hf_mod)
+        self.folded_aliases = mt_mod.load_folded_aliases()
+        self._mcp.add_middleware(hf_mod.FoldedAliasMiddleware(self.folded_aliases))
         _register_merged_tools(
             self._mcp,
             self.facades,
@@ -420,6 +459,15 @@ class MiniWorldMCPPlugin(api.BasePlugin):
                 "marshaled and will fail with INTERNAL_ERROR"
             )
 
+        self._host, self._port, self._allowed_hosts = _network_from_env()
+        if not _is_loopback_host(self._host) and not self._token:
+            self.bind_error = (
+                f"refusing to bind {self._host}:{self._port} without MWRC_MCP_TOKEN; "
+                "set a token or bind 127.0.0.1"
+            )
+            logger.error(f"{self.name}: {self.bind_error}")
+            return
+
         self._rm.init(host_loop=self.host_loop)
 
         if self._thread is not None and self._thread.is_alive():
@@ -428,8 +476,7 @@ class MiniWorldMCPPlugin(api.BasePlugin):
 
         self.bind_error = None
         self.server_running = False
-        self._host = os.environ.get("MWRC_MCP_HOST", "127.0.0.1")
-        self._port = int(os.environ.get("MWRC_MCP_PORT", "11460"))
+        self._host, self._port, self._allowed_hosts = _network_from_env()
         self._ready.clear()
         self._thread = threading.Thread(
             target=self._thread_main,
@@ -502,7 +549,10 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         """Run the FastMCP ASGI app on the MCP loop with our pre-bound socket."""
         import uvicorn
 
-        app = self._mcp.http_app()
+        app = self._mcp.http_app(
+            host_origin_protection="auto",
+            allowed_hosts=self._allowed_hosts,
+        )
         config = uvicorn.Config(
             app,
             host=host,

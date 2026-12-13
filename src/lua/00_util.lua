@@ -13,17 +13,50 @@ local function make_success(result)
     return { success = true }
 end
 
+--- Classify a resolver/session error string into an MCP error code.
+---@param msg string|nil
+---@return string
+local function error_code_for(msg)
+    local text = tostring(msg or "")
+    if text:find("Missing", 1, true) or text:find("required", 1, true)
+        or text:find("provide", 1, true) then
+        return "INVALID_PARAMS"
+    end
+    if text:find("not found", 1, true) then
+        return "NOT_FOUND"
+    end
+    if text:find("not available", 1, true) or text:find("not logged", 1, true)
+        or text:find("No active account", 1, true)
+        or text:find("Failed to require", 1, true) then
+        return "SESSION_UNAVAILABLE"
+    end
+    return "EXEC_FAILED"
+end
+
+local function classify_error(msg)
+    local text = tostring(msg or "")
+    if text:find("Missing", 1, true) or text:find("required", 1, true)
+        or text:find("provide", 1, true) then
+        return "INVALID_PARAMS"
+    end
+    if text:find("not found", 1, true) then
+        return "NOT_FOUND"
+    end
+    return "EXEC_FAILED"
+end
+
 ---@param msg string
 ---@param code? string  one of the closed MCP error codes; defaults to EXEC_FAILED
 ---@return table
 local function make_error(msg, code)
     local message = tostring(msg)
     local explicit = code ~= nil and code ~= ""
-    local resolved = explicit and tostring(code) or "EXEC_FAILED"
+    -- Every error gets a code in the structured table; the Python bridge no
+    -- longer has to re-derive it from the message prefix.  The prefix remains
+    -- only for explicit call sites and older text-only clients.
+    local resolved = explicit and tostring(code) or classify_error(message)
     local text = message
     if explicit then
-        -- The response bridge forwards only success/result, so the code has to
-        -- survive in the result text as well as in the structured error table.
         local prefix = resolved .. ": "
         if message:sub(1, #prefix) ~= prefix then
             text = prefix .. message
@@ -88,28 +121,6 @@ end
 ---@return table
 local function tool_unavailable(msg)
     return make_error(msg, "TOOL_UNAVAILABLE")
-end
-
---- Classify a resolver/session error string into an MCP error code.
---- Used at call sites whose error text can mean "bad argument", "missing
---- prefab" or "editor session unavailable".
----@param msg string|nil
----@return string
-local function error_code_for(msg)
-    local text = tostring(msg or "")
-    if text:find("Missing", 1, true) or text:find("required", 1, true)
-        or text:find("provide", 1, true) then
-        return "INVALID_PARAMS"
-    end
-    if text:find("not found", 1, true) then
-        return "NOT_FOUND"
-    end
-    if text:find("not available", 1, true) or text:find("not logged", 1, true)
-        or text:find("No active account", 1, true)
-        or text:find("Failed to require", 1, true) then
-        return "SESSION_UNAVAILABLE"
-    end
-    return "EXEC_FAILED"
 end
 
 -- cjson.null arrives as a userdata sentinel from the JSON bridge. Resolve it once.

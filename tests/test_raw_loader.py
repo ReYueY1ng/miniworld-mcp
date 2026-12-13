@@ -155,7 +155,7 @@ def test_exec_code_compiles_through_the_raw_loader(lua_runtime, fake_engine) -> 
     result = client.mw.dispatch("exec_code", client.lua.table_from({"code": "return 6*7"}))
 
     assert result["success"] is True
-    assert result["result"] == 42
+    assert list(result["result"]["returns"].values()) == [42]
 
 
 def test_exec_ugc_code_compiles_through_the_raw_loader(lua_runtime, fake_engine) -> None:
@@ -211,7 +211,7 @@ def test_policy_only_environment_fails_but_the_published_loader_compiles(
     after = mw.dispatch("exec_code", lua_runtime.table_from({"code": "return 1+1"}))
 
     assert after["success"] is True
-    assert after["result"] == 2
+    assert list(after["result"]["returns"].values()) == [2]
 
 
 def test_exec_code_reports_the_coded_error_when_no_loader_exists(lua_runtime, fake_engine) -> None:

@@ -184,14 +184,18 @@ MiniWorldMCP.register('exec_code', function(args)
         return out
     end
 
-    local execok, ret = pcall(fun)
-    if not execok then
-        local message = tostring(ret)
+    local rets = { pcall(fun) }
+    if not rets[1] then
+        local message = tostring(rets[2])
         local out = make_error(message, "EXEC_FAILED")
         out.result = message
         return out
     end
-    return make_success(SanitizeForJson(ret))
+    local returns = {}
+    for i = 2, #rets do
+        returns[#returns + 1] = SanitizeForJson(rets[i])
+    end
+    return make_success({ returns = returns })
 end)
 
  ---------------------------------------------------------------------------
@@ -309,13 +313,23 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
     if limit > 1000 then limit = 1000 end
 
     local returned = math.min(limit, total)
-    local components = {}
-    for i = 1, returned do
-        components[names[i]] = catalog[names[i]]
+    local include_schema = args.include_schema == true
+    local components
+    if include_schema then
+        components = {}
+        for i = 1, returned do
+            components[names[i]] = catalog[names[i]]
+        end
+    else
+        components = {}
+        for i = 1, returned do
+            components[i] = names[i]
+        end
     end
 
     return make_success({
         components = components,
+        detail = include_schema and "full" or "names",
         total = total,
         truncated = total > returned
     })

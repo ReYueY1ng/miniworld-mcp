@@ -242,8 +242,10 @@ MiniWorldMCP.register('read_debug_log', function(args)
         })
     end
 
-    local cacheKeys = {}
-    for objid, cmps in pairs(cache) do
+    local cacheKeys = nil
+    if args.include_cache_keys == true then
+        cacheKeys = {}
+        for objid, cmps in pairs(cache) do
         if type(cmps) == "table" then
             local cmpKeys = {}
             for cmpid, cmpData in pairs(cmps) do
@@ -263,6 +265,7 @@ MiniWorldMCP.register('read_debug_log', function(args)
             end
             cacheKeys[#cacheKeys + 1] = { objid = tostring(objid), components = cmpKeys }
         end
+    end
     end
 
     local scriptType = args.script_type or args.head_title or "all"
@@ -322,12 +325,15 @@ MiniWorldMCP.register('read_debug_log', function(args)
         ScriptLog:ClearRunData()
     end
 
-    return make_success({
+    local result = {
         entries = out,
         total = total,
         returned = #out,
         debug_enabled = true,
         script_type = scriptType,
-        _debug_cache_keys = cacheKeys,
-    })
+    }
+    if cacheKeys ~= nil then
+        result._debug_cache_keys = cacheKeys
+    end
+    return make_success(result)
 end)

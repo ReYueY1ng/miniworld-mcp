@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import threading
 import time
 import uuid
 from typing import Any, Optional
@@ -124,7 +125,11 @@ class RequestManager:
         self._pending: dict[str, asyncio.Future] = {}
         self._sub: object | None = None
         self._host_loop: Optional[asyncio.AbstractEventLoop] = None
-        self._closing = False
+        # ``_pending`` is written from the MCP loop (send_event) and from the
+        # host loop (the response callback), so every mutation is guarded by
+        # an explicit lock instead of relying on GIL atomicity.
+        self._lock = threading.Lock()
+        self._closing = threading.Event()
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -134,7 +139,7 @@ class RequestManager:
     ) -> None:
         """Subscribe to ``miniworld_mcp_response`` and adopt the host loop."""
         self._unsubscribe()
-        self._closing = False
+        self._closing.clear()
         if host_loop is not None:
             self.set_host_loop(host_loop)
         self._sub = subscribe("miniworld_mcp_response", self._on_response)
@@ -164,10 +169,11 @@ class RequestManager:
         it, so a shutdown from the host thread can never touch an MCP-loop
         future directly.
         """
-        self._closing = True
+        self._closing.set()
         self._unsubscribe()
-        pending = list(self._pending.values())
-        self._pending.clear()
+        with self._lock:
+            pending = list(self._pending.values())
+            self._pending.clear()
         for fut in pending:
             if fut.done():
                 continue
@@ -197,6 +203,13 @@ class RequestManager:
         are reported as ``retryable=False`` when the outcome is unknown.
         """
         _request_tag.set(None)
+        if self._closing.is_set():
+            return _error(
+                "CLIENT_DISCONNECTED",
+                "RequestManager is shutting down",
+                outcome="not_started",
+                retryable=True,
+            )
         if not client_connected():
             return _error(
                 "CLIENT_DISCONNECTED",
@@ -209,8 +222,8 @@ class RequestManager:
         _request_tag.set(tag)
         loop = asyncio.get_running_loop()
         future: asyncio.Future = loop.create_future()
-        self._pending[tag] = future
-        self._closing = False
+        with self._lock:
+            self._pending[tag] = future
 
         deadline_ms = int(time.time() * 1000) + int(timeout * 1000)
         payload = strip_none(
@@ -225,7 +238,8 @@ class RequestManager:
         try:
             await self._send_on_host_loop("miniworld_mcp_request", payload)
         except ClientNotConnectedError as exc:
-            self._pending.pop(tag, None)
+            with self._lock:
+                self._pending.pop(tag, None)
             future.cancel()
             logger.warning("RequestManager: client left before {} was sent", event_type)
             return _error(
@@ -235,7 +249,8 @@ class RequestManager:
                 retryable=True,
             )
         except Exception as exc:
-            self._pending.pop(tag, None)
+            with self._lock:
+                self._pending.pop(tag, None)
             future.cancel()
             logger.error("RequestManager: send failed for {}: {}", event_type, exc)
             return _error(
@@ -258,7 +273,8 @@ class RequestManager:
                     )
                 except asyncio.TimeoutError:
                     if not client_connected():
-                        self._pending.pop(tag, None)
+                        with self._lock:
+                            self._pending.pop(tag, None)
                         future.cancel()
                         logger.warning(
                             "RequestManager: client disconnected during {}",
@@ -274,10 +290,11 @@ class RequestManager:
                 logger.debug("RequestManager: {} responded in time", event_type)
                 return result
         except asyncio.CancelledError:
-            self._pending.pop(tag, None)
+            with self._lock:
+                self._pending.pop(tag, None)
             if not future.done():
                 future.cancel()
-            if not self._closing:
+            if not self._closing.is_set():
                 raise
             # The plugin is going down: report it instead of surfacing a
             # cancellation to an MCP client that can still read the error.
@@ -289,7 +306,8 @@ class RequestManager:
                 retryable=False,
             )
         except asyncio.TimeoutError:
-            self._pending.pop(tag, None)
+            with self._lock:
+                self._pending.pop(tag, None)
             future.cancel()
             message = (
                 f"Request timed out after {timeout}s ({event_type}); the game may still complete it"
@@ -322,7 +340,8 @@ class RequestManager:
         tag = data.get("tag")
         if tag is None:
             return
-        future = self._pending.pop(tag, None)
+        with self._lock:
+            future = self._pending.pop(tag, None)
         if future is None or future.done():
             return
         success = data.get("success", False)

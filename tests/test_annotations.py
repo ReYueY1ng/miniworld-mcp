@@ -145,8 +145,9 @@ def test_non_idempotent_set_is_exact(defs: list[Any]) -> None:
     )
 
 
-def test_open_world_is_false_everywhere(defs: list[Any]) -> None:
-    assert all(td.annotations()["openWorldHint"] is False for td in defs)
+def test_only_exec_code_is_open_world(defs: list[Any]) -> None:
+    actual = {td.name for td in defs if td.annotations()["openWorldHint"]}
+    assert actual == {"exec_code"}, actual
 
 
 def test_additive_creates_are_never_destructive(defs: list[Any]) -> None:

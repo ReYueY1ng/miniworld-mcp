@@ -218,7 +218,8 @@ def test_registers_only_the_bridged_surface(client: SimpleNamespace) -> None:
     assert len(_registered(client)) == 68
     assert list(client.mw.bridge.shadowed.items()) == []
     for name in folded:
-        assert client.mw.tools[name] is None, name
+        assert client.mw.tools[name] is not None, name
+        assert client.mw.bridge.folded_aliases[name] is not None, name
     assert client.mw.bridge.contract.accept_ai_tree.surface == "bridged"
 
 
@@ -384,6 +385,27 @@ def test_skill_session_gate_runs_before_dispatch(client: SimpleNamespace) -> Non
     allowed = _dispatch(client, "list_skill_capabilities", {})
     assert allowed.success is True
     assert client.lua.globals().SKILL_CALLS == 1
+
+
+def test_folded_official_names_reach_their_replacements(client: SimpleNamespace) -> None:
+    assert client.mw.bridge.folded_aliases["set_transform"] == "update_node"
+    assert client.mw.bridge.folded_aliases["create_prefab_from_preset"] == "create_from_preset"
+
+    result = _dispatch(
+        client,
+        "set_transform",
+        {"prefab_uuid": "p", "node_uuid": "n", "name": "renamed"},
+    )
+    assert result.error.code != "UNKNOWN_TOOL"
+
+    client.mw.tools.array_op = client.lua.eval(
+        "function(args) FOLDED_ARGS = args; return { success = true, result = {} } end"
+    )
+    injected = _dispatch(client, "array_add_item", {"value": 5})
+
+    assert injected.success is True, injected.result
+    assert client.lua.globals().FOLDED_ARGS.action == "add"
+    assert client.lua.globals().FOLDED_ARGS.value == 5
 
 
 def _load_minimal_bridge(lua: Any) -> Any:

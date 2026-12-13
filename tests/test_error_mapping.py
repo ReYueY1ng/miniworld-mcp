@@ -1,19 +1,19 @@
-"""Failure envelopes must reach MCP clients as errors, with a coded ``error``.
+"""Failure envelopes must carry a coded ``error`` without pretending the server crashed.
 
-Plan unit 4: ``success=false`` becomes ``ToolResult(is_error=True)`` without
-losing the text/structured payload, and every failure carries the additive
-``error`` object with the closed code set.  The Lua side supplies the real
-codes (``CONFIRM_REQUIRED``, ``NOT_FOUND``, ``INVALID_PARAMS`` ...) through the
-``CODE: message`` result prefix, which is the only field the response bridge
-forwards.
+Business failures (``CONFIRM_REQUIRED``, ``NOT_FOUND``, ``INVALID_PARAMS`` ...)
+are normal tool results with ``success=false``; transport failures (timeout,
+disconnect, internal error) are ``ToolResult(is_error=True)``.  Every failure
+carries the additive ``error`` object with the closed code set.
 """
 
 from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import sys
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import harness
@@ -90,7 +90,7 @@ async def test_failure_is_a_tool_result_with_text_and_structured_error(td_mod: A
     result = await asyncio.wait_for(handler(uuid="p1", confirm=True), DEADLOCK_GUARD_S)
 
     assert isinstance(result, ToolResult)
-    assert result.is_error is True
+    assert result.is_error is False
     structured = result.structured_content
     assert structured is not None
     assert structured["success"] is False
@@ -203,7 +203,15 @@ async def test_success_reaches_the_client_without_is_error(
     assert call.data["result"]["pong"] is True
 
 
-def test_closed_code_set_is_exactly_the_documented_one() -> None:
+def test_error_contract_matches_the_python_constants() -> None:
+    data = json.loads(
+        (Path(harness.PLUGIN_ROOT) / "contract" / "error_codes.json").read_text(encoding="utf-8")
+    )
+    assert frozenset(data["codes"]) == handler_factory.ERROR_CODES
+    assert data["default"] == handler_factory.DEFAULT_ERROR_CODE
+    assert frozenset(data["transport"]) == handler_factory.TRANSPORT_ERROR_CODES
+    assert handler_factory.DEFAULT_ERROR_CODE in handler_factory.ERROR_CODES
+    assert handler_factory.TRANSPORT_ERROR_CODES <= handler_factory.ERROR_CODES
     assert {
         "INVALID_PARAMS",
         "UNKNOWN_TOOL",

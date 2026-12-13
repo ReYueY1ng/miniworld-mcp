@@ -102,9 +102,9 @@ async def test_bridged_call_is_refused_before_the_wire(td_mod: Any) -> None:
     unknown = await _call(handler, uuid="x", bogus=1)
     accepted = await _call(handler, uuid="x")
 
-    assert refused.is_error is True
+    assert refused.is_error is False
     assert refused.structured_content["error"]["code"] == "INVALID_PARAMS"
-    assert unknown.is_error is True
+    assert unknown.is_error is False
     assert "bogus" in json.dumps(unknown.structured_content)
     assert accepted == {"success": True, "result": {"ok": True}}
     assert len(rm.frames) == 1, "only the valid call may reach the game"
@@ -124,7 +124,7 @@ async def test_required_argument_that_is_null_is_refused(td_mod: Any) -> None:
         value=None,
     )
 
-    assert result.is_error is True
+    assert result.is_error is False
     assert result.structured_content["error"]["code"] == "INVALID_PARAMS"
     assert "value required" in result.structured_content["error"]["message"]
     assert rm.frames == []
@@ -143,7 +143,7 @@ async def test_binding_failure_carries_the_documented_error_object(td_mod: Any) 
             "get_prefab_tree", {"prefab_uuid": "x"}, raise_on_error=False
         )
 
-    assert result.is_error is True
+    assert result.is_error is False
     structured = result.structured_content
     assert structured is not None
     error = structured["error"]

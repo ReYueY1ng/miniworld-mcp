@@ -1,6 +1,6 @@
 # miniworld-mcp 2.0 迁移说明
 
-本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程，2.1.0 的参数对齐见「2.1.0 变更」，3.0.0 的门面合并见「3.0.0 变更」。完整的工具面兼容契约见 `knowledge/compat-map.md`。
+本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程，2.1.0 的参数对齐见「2.1.0 变更」，3.0.0 的门面合并见「3.0.0 变更」，3.1.0 的表面修复与安全加固见「3.1.0 变更」，3.2.0 的错误语义与大结果收敛见「3.2.0 变更」。完整的工具面兼容契约见 `knowledge/compat-map.md`。
 
 ## 2.0 工具面
 
@@ -151,6 +151,50 @@ bash tools/check.sh
   这是 2.1.0 唯一的破坏性变更，省略该参数的调用会得到 `INVALID_PARAMS`。
 - `attach_to_world` 与 `template` 通过 `M.official_tool` 委托官方模块，
   官方模块缺失时返回 `TOOL_UNAVAILABLE`。
+- 版本号同步到 `manifest.json`、`pyproject.toml` 与 `uv.lock`。
+
+## 3.2.0 变更
+
+- 错误语义拆分：业务失败（`INVALID_PARAMS`、`CONFIRM_REQUIRED`、`NOT_FOUND`、
+  `VALIDATION_FAILED`、`REVISION_MISMATCH`、`SESSION_UNAVAILABLE`、
+  `TOOL_UNAVAILABLE`、`UNKNOWN_TOOL`、`EXEC_FAILED`）仍是正常工具结果，
+  `isError=false`，带 `success=false` 和结构化 `error`；只有传输/执行失败
+  （`CLIENT_DISCONNECTED`、`TIMEOUT`、`UPSTREAM_ERROR`、`INTERNAL_ERROR`、
+  `RAW_LOADER_MISSING`）标 `isError=true`。
+- 错误码来源收敛：`contract/error_codes.json` 是 Python 的闭集与
+  transport/business 划分；Lua `make_error` 在未显式传 code 时按
+  “required/provide→INVALID_PARAMS、not found→NOT_FOUND、其余 EXEC_FAILED”
+  分类，结构化 `error.code` 不再依赖 Python 文本前缀回推。
+- `list_component_types` 默认只返回组件名（`detail=names`），全量 schema
+  需要 `include_schema=true`；`read_debug_log` 的 `_debug_cache_keys`
+  改为 `include_cache_keys=true` 才返回。
+- 删除操作收敛到 `delete_asset`：新增 `kind=node|component|ui_node`，
+  `prefab_node`/`node_component`/`ui_node` 不再含 `remove`，这些门面不再被
+  整体标成 destructive；`skill`/`timeline` 也移除了重复的 `delete`。
+- `exec_code` 与 `exec_ugc_code` 统一返回 `{returns = [...]}`（全局模式不再
+  只返回第一个值），`exec_lua` 的两种 mode 具有相同结果形状。
+- 版本号同步到 `manifest.json`、`pyproject.toml` 与 `uv.lock`。
+
+## 3.1.0 变更
+
+- 修复门面联合 schema 丢类型：同名参数在所有目标上声明一致时保留
+  `type`/`items`/`enum` 等校验键，描述合并去重；`prefab_node` 等高频工具
+  不再是“无类型参数”。所有门面的 description 自动附带每个 selector 的
+  必填参数清单。
+- 14 个官方折叠名现在可调用：Lua 分发注册别名（`array_*` 注入对应
+  `action`），MCP 中间件把旧名改写为门面/独立工具；`tools/list` 仍只有
+  40 个工具。
+- 安全：`MWRC_MCP_TOKEN` 启用 Bearer 鉴权；Host/Origin 防护默认开启；
+  非回环绑定无 token 时拒绝启动。`exec_lua mode=global` 默认关闭，需
+  `MWRC_MCP_ALLOW_GLOBAL_EXEC=1` 且 `confirm=true`，注解改为
+  `openWorldHint=true`。
+- 门面行为：`prefab_session open` 只在探测明确报告 `memory_ready=false`
+  时返回 `NOT_FOUND`，传输失败继续调用 `open_prefab`；移除 `ai_tree` 的
+  额外预探测；finalize 重试只在“must be finalized”文本出现时触发；缺失
+  目标工具只禁用一个 selector，不再令插件加载失败。
+- 审计日志对超过 160 字符的参数只记长度标记，避免 Lua 源码整段落盘。
+- `RequestManager._pending` 改为显式锁，`_closing` 改为 `threading.Event`，
+  shutdown 后到达的请求立即返回 `CLIENT_DISCONNECTED`。
 - 版本号同步到 `manifest.json`、`pyproject.toml` 与 `uv.lock`。
 
 ## 3.0.0 变更

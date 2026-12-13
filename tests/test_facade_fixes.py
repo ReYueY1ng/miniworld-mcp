@@ -1,0 +1,297 @@
+"""Regression tests for the facade surface fixes.
+
+Covers the four gaps found while comparing 3.0.0 with 2.1.0: merged properties
+losing their declared type, per-action requirements missing from the
+description, probes/fallbacks treating transport failures as missing objects,
+and a missing catalog target taking the whole plugin down.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+from fastmcp import Client, FastMCP
+
+import handler_factory
+import merged_tools
+import plugin as plugin_mod
+import tool_defs
+from handler_factory import FoldedAliasMiddleware, _finish, native_schema
+
+
+def _facades(native: tuple[Any, ...] = tool_defs.TOOL_DEFS) -> tuple[Any, ...]:
+    facades, _ = merged_tools.build_facades(
+        native,
+        tool_defs.BRIDGED_TOOL_DEFS,
+        native_schema,
+        tool_defs._UNSET,
+        tool_defs.ScriptSourceType,
+    )
+    return facades
+
+
+def _facade(name: str) -> Any:
+    return next(facade for facade in _facades() if facade.name == name)
+
+
+class _RM:
+    def __init__(self, replies: list[dict[str, Any]] | None = None) -> None:
+        self.replies = list(replies or [{"success": True, "result": {"ok": True}}])
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def send_event(
+        self,
+        event: str,
+        data: dict[str, Any] | None = None,
+        timeout: float = 30.0,  # noqa: ASYNC109 - mirrors RequestManager
+        **_: Any,
+    ) -> dict[str, Any]:
+        self.calls.append((event, dict(data or {})))
+        reply = self.replies.pop(0) if self.replies else {"success": True, "result": {}}
+        return reply
+
+
+def _call(facade: Any, rm: _RM, **arguments: Any) -> Any:
+    handler = merged_tools.make_handler(facade, rm, _finish)
+    return asyncio.run(handler(**arguments))
+
+
+def _envelope(result: Any) -> dict[str, Any]:
+    if isinstance(result, dict):
+        return result
+    return result.structured_content
+
+
+def test_shared_property_types_survive_the_union() -> None:
+    offenders: list[tuple[str, str]] = []
+    for facade in _facades():
+        for name, merged in facade.parameters["properties"].items():
+            if name == facade.selector:
+                continue
+            declarations = [
+                entry["properties"][name]
+                for entry in facade.resolved.values()
+                if name in entry["properties"]
+            ]
+            types = {spec.get("type") for spec in declarations if spec.get("type") is not None}
+            all_typed = declarations and all(spec.get("type") is not None for spec in declarations)
+            if all_typed and len(types) == 1 and merged.get("type") not in types:
+                offenders.append((facade.name, name))
+    assert not offenders, f"merged properties lost a shared type: {offenders}"
+
+
+def test_only_genuinely_untyped_properties_stay_untyped() -> None:
+    untyped = {
+        (facade.name, name)
+        for facade in _facades()
+        for name, spec in facade.parameters["properties"].items()
+        if name != facade.selector
+        and "type" not in spec
+        and "oneOf" not in spec
+        and "$ref" not in spec
+        and "items" not in spec
+    }
+    assert untyped == {
+        ("create_prefab", "classType"),
+        ("node_component", "value"),
+        ("ui_set", "value"),
+        ("ai_node_param", "value"),
+        ("ai_node_param", "fallback_value"),
+        ("ai_blackboard", "default_value"),
+    }
+
+
+def test_facade_description_states_per_action_requirements() -> None:
+    node = _facade("prefab_node")
+    assert "- update: prefab_uuid, node_uuid" in node.description
+    assert "- list: prefab_uuid" in node.description
+    assert "remove" not in node.parameters["properties"][node.selector]["enum"]
+    assert node.annotations()["destructiveHint"] is False
+
+    delete = _facade("delete_asset")
+    assert "- node: prefab_uuid, node_uuid, confirm" in delete.description
+    assert "- component: prefab_uuid, node_uuid, component_name, confirm" in delete.description
+    assert "- ui_node: uiid, node_id, confirm" in delete.description
+    assert delete.annotations()["destructiveHint"] is True
+
+    exec_lua = _facade("exec_lua")
+    assert "MWRC_MCP_ALLOW_GLOBAL_EXEC" in exec_lua.description
+
+
+def test_missing_target_disables_one_selector_only() -> None:
+    native = tuple(td for td in tool_defs.TOOL_DEFS if td.name != "add_node")
+    facades, _ = merged_tools.build_facades(
+        native,
+        tool_defs.BRIDGED_TOOL_DEFS,
+        native_schema,
+        tool_defs._UNSET,
+        tool_defs.ScriptSourceType,
+    )
+    node = next(facade for facade in facades if facade.name == "prefab_node")
+    assert node.resolved["add"]["unavailable"]
+    assert "add" in node.parameters["properties"][node.selector]["enum"]
+
+    rm = _RM()
+    result = _call(node, rm, action="add", prefab_uuid="p")
+    assert result.structured_content["error"]["code"] == "TOOL_UNAVAILABLE"
+    assert rm.calls == []
+
+
+def test_exec_lua_global_is_disabled_and_confirmed(monkeypatch: Any) -> None:
+    exec_lua = _facade("exec_lua")
+    monkeypatch.delenv(merged_tools.GLOBAL_EXEC_ENV, raising=False)
+
+    disabled = _call(exec_lua, _RM(), mode="global", code="return 1")
+    assert disabled.structured_content["error"]["code"] == "TOOL_UNAVAILABLE"
+
+    monkeypatch.setenv(merged_tools.GLOBAL_EXEC_ENV, "1")
+    rm = _RM()
+    unconfirmed = _call(exec_lua, rm, mode="global", code="return 1")
+    assert unconfirmed.structured_content["error"]["code"] == "CONFIRM_REQUIRED"
+    assert rm.calls == []
+
+    allowed = _call(exec_lua, rm, mode="global", code="return 1", confirm=True)
+    assert _envelope(allowed)["success"] is True
+    assert len(rm.calls) == 1
+    event, data = rm.calls[0]
+    assert event == "exec_code"
+    assert data["code"] == "return 1"
+    assert "confirm" not in data
+
+
+def test_open_probe_transport_failure_is_not_not_found() -> None:
+    session = _facade("prefab_session")
+    rm = _RM(
+        [
+            {"success": False, "result": "TIMEOUT: probe"},
+            {"success": True, "result": {"opened": True}},
+        ]
+    )
+    result = _call(session, rm, action="open", uuid="p1")
+    assert _envelope(result)["success"] is True
+    assert [event for event, _ in rm.calls] == ["wait_prefab_saved", "open_prefab"]
+
+
+def test_open_probe_confirmed_missing_stops_before_open() -> None:
+    session = _facade("prefab_session")
+    rm = _RM([{"success": True, "result": {"memory_ready": False}}])
+    result = _call(session, rm, action="open", uuid="p1")
+    assert result.structured_content["error"]["code"] == "NOT_FOUND"
+    assert [event for event, _ in rm.calls] == ["wait_prefab_saved"]
+
+
+def test_long_audit_arguments_are_elided() -> None:
+    line = handler_factory.format_audit_line(
+        "save_component_code",
+        {"component_id": "c1", "content": "x" * 500},
+        {"success": True, "result": None},
+        1.0,
+    )
+    record = json.loads(line[len("AUDIT ") :])
+    assert record["args"]["component_id"] == "c1"
+    assert record["args"]["content"] == "<str len=500>"
+
+
+def test_folded_alias_middleware_routes_and_injects_action() -> None:
+    mcp = FastMCP("alias-test")
+    seen: dict[str, Any] = {}
+
+    async def prefab_node(
+        action: str,
+        prefab_uuid: str,
+        node_uuid: str,
+        position: list[float] | None = None,
+    ) -> dict[str, Any]:
+        seen.update(
+            {
+                "tool": "prefab_node",
+                "action": action,
+                "prefab_uuid": prefab_uuid,
+                "node_uuid": node_uuid,
+                "position": position,
+            }
+        )
+        return {"ok": True}
+
+    async def array_op(
+        action: str,
+        prefab_uuid: str,
+        node_uuid: str,
+        component_name: str,
+        property_name: str,
+        value: int | None = None,
+    ) -> dict[str, Any]:
+        seen.update({"tool": "array_op", "action": action, "value": value})
+        return {"ok": True}
+
+    async def list_resources(uuid: str | None = None) -> dict[str, Any]:
+        seen.update({"tool": "list_resources", "uuid": uuid})
+        return {"ok": True}
+
+    mcp.tool(name="prefab_node")(prefab_node)
+    mcp.tool(name="array_op")(array_op)
+    mcp.tool(name="list_resources")(list_resources)
+    mcp.add_middleware(FoldedAliasMiddleware(merged_tools.load_folded_aliases()))
+
+    async def run() -> Any:
+        async with Client(mcp) as client:
+            names = {tool.name for tool in await client.list_tools()}
+            assert names == {"prefab_node", "array_op", "list_resources"}
+            await client.call_tool(
+                "set_transform",
+                {"prefab_uuid": "p", "node_uuid": "n", "position": [1, 2, 3]},
+            )
+            assert seen == {
+                "tool": "prefab_node",
+                "action": "update",
+                "prefab_uuid": "p",
+                "node_uuid": "n",
+                "position": [1, 2, 3],
+            }
+            seen.clear()
+            await client.call_tool(
+                "array_add_item",
+                {
+                    "prefab_uuid": "p",
+                    "node_uuid": "n",
+                    "component_name": "c",
+                    "property_name": "x",
+                    "value": 5,
+                },
+            )
+            assert seen == {"tool": "array_op", "action": "add", "value": 5}
+
+            missing = await client.call_tool("get_resource_info", {}, raise_on_error=False)
+            assert missing.is_error is False
+            assert missing.structured_content["error"]["code"] == "INVALID_PARAMS"
+
+    asyncio.run(run())
+
+
+def test_real_plugin_routes_a_folded_name_through_the_facade() -> None:
+    instance = plugin_mod.MiniWorldMCPPlugin()
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_send_event(
+        event: str,
+        data: dict[str, Any] | None = None,
+        timeout: float = 30.0,  # noqa: ASYNC109 - mirrors RequestManager
+        **_: Any,
+    ) -> dict[str, Any]:
+        calls.append((event, dict(data or {})))
+        return {"success": True, "result": {}}
+
+    instance._rm.send_event = fake_send_event
+
+    async def run() -> None:
+        async with Client(instance._mcp) as client:
+            await client.call_tool(
+                "set_transform",
+                {"prefab_uuid": "p", "node_uuid": "n", "position": [1, 2, 3]},
+            )
+
+    asyncio.run(run())
+
+    assert calls == [("update_node", {"prefab_uuid": "p", "node_uuid": "n", "position": [1, 2, 3]})]

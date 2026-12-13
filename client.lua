@@ -18,17 +18,50 @@ local function make_success(result)
     return { success = true }
 end
 
+--- Classify a resolver/session error string into an MCP error code.
+---@param msg string|nil
+---@return string
+local function error_code_for(msg)
+    local text = tostring(msg or "")
+    if text:find("Missing", 1, true) or text:find("required", 1, true)
+        or text:find("provide", 1, true) then
+        return "INVALID_PARAMS"
+    end
+    if text:find("not found", 1, true) then
+        return "NOT_FOUND"
+    end
+    if text:find("not available", 1, true) or text:find("not logged", 1, true)
+        or text:find("No active account", 1, true)
+        or text:find("Failed to require", 1, true) then
+        return "SESSION_UNAVAILABLE"
+    end
+    return "EXEC_FAILED"
+end
+
+local function classify_error(msg)
+    local text = tostring(msg or "")
+    if text:find("Missing", 1, true) or text:find("required", 1, true)
+        or text:find("provide", 1, true) then
+        return "INVALID_PARAMS"
+    end
+    if text:find("not found", 1, true) then
+        return "NOT_FOUND"
+    end
+    return "EXEC_FAILED"
+end
+
 ---@param msg string
 ---@param code? string  one of the closed MCP error codes; defaults to EXEC_FAILED
 ---@return table
 local function make_error(msg, code)
     local message = tostring(msg)
     local explicit = code ~= nil and code ~= ""
-    local resolved = explicit and tostring(code) or "EXEC_FAILED"
+    -- Every error gets a code in the structured table; the Python bridge no
+    -- longer has to re-derive it from the message prefix.  The prefix remains
+    -- only for explicit call sites and older text-only clients.
+    local resolved = explicit and tostring(code) or classify_error(message)
     local text = message
     if explicit then
-        -- The response bridge forwards only success/result, so the code has to
-        -- survive in the result text as well as in the structured error table.
         local prefix = resolved .. ": "
         if message:sub(1, #prefix) ~= prefix then
             text = prefix .. message
@@ -93,28 +126,6 @@ end
 ---@return table
 local function tool_unavailable(msg)
     return make_error(msg, "TOOL_UNAVAILABLE")
-end
-
---- Classify a resolver/session error string into an MCP error code.
---- Used at call sites whose error text can mean "bad argument", "missing
---- prefab" or "editor session unavailable".
----@param msg string|nil
----@return string
-local function error_code_for(msg)
-    local text = tostring(msg or "")
-    if text:find("Missing", 1, true) or text:find("required", 1, true)
-        or text:find("provide", 1, true) then
-        return "INVALID_PARAMS"
-    end
-    if text:find("not found", 1, true) then
-        return "NOT_FOUND"
-    end
-    if text:find("not available", 1, true) or text:find("not logged", 1, true)
-        or text:find("No active account", 1, true)
-        or text:find("Failed to require", 1, true) then
-        return "SESSION_UNAVAILABLE"
-    end
-    return "EXEC_FAILED"
 end
 
 -- cjson.null arrives as a userdata sentinel from the JSON bridge. Resolve it once.
@@ -964,14 +975,18 @@ MiniWorldMCP.register('exec_code', function(args)
         return out
     end
 
-    local execok, ret = pcall(fun)
-    if not execok then
-        local message = tostring(ret)
+    local rets = { pcall(fun) }
+    if not rets[1] then
+        local message = tostring(rets[2])
         local out = make_error(message, "EXEC_FAILED")
         out.result = message
         return out
     end
-    return make_success(SanitizeForJson(ret))
+    local returns = {}
+    for i = 2, #rets do
+        returns[#returns + 1] = SanitizeForJson(rets[i])
+    end
+    return make_success({ returns = returns })
 end)
 
  ---------------------------------------------------------------------------
@@ -1089,13 +1104,23 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
     if limit > 1000 then limit = 1000 end
 
     local returned = math.min(limit, total)
-    local components = {}
-    for i = 1, returned do
-        components[names[i]] = catalog[names[i]]
+    local include_schema = args.include_schema == true
+    local components
+    if include_schema then
+        components = {}
+        for i = 1, returned do
+            components[names[i]] = catalog[names[i]]
+        end
+    else
+        components = {}
+        for i = 1, returned do
+            components[i] = names[i]
+        end
     end
 
     return make_success({
         components = components,
+        detail = include_schema and "full" or "names",
         total = total,
         truncated = total > returned
     })
@@ -5321,8 +5346,10 @@ MiniWorldMCP.register('read_debug_log', function(args)
         })
     end
 
-    local cacheKeys = {}
-    for objid, cmps in pairs(cache) do
+    local cacheKeys = nil
+    if args.include_cache_keys == true then
+        cacheKeys = {}
+        for objid, cmps in pairs(cache) do
         if type(cmps) == "table" then
             local cmpKeys = {}
             for cmpid, cmpData in pairs(cmps) do
@@ -5342,6 +5369,7 @@ MiniWorldMCP.register('read_debug_log', function(args)
             end
             cacheKeys[#cacheKeys + 1] = { objid = tostring(objid), components = cmpKeys }
         end
+    end
     end
 
     local scriptType = args.script_type or args.head_title or "all"
@@ -5401,14 +5429,17 @@ MiniWorldMCP.register('read_debug_log', function(args)
         ScriptLog:ClearRunData()
     end
 
-    return make_success({
+    local result = {
         entries = out,
         total = total,
         returned = #out,
         debug_enabled = true,
         script_type = scriptType,
-        _debug_cache_keys = cacheKeys,
-    })
+    }
+    if cacheKeys ~= nil then
+        result._debug_cache_keys = cacheKeys
+    end
+    return make_success(result)
 end)
 
 end
@@ -13054,6 +13085,8 @@ local Bridge = {
     shadowed = {},
     unavailable = {},
     aliases = {},
+    folded_aliases = {},
+    folded_missing = {},
 }
 MiniWorldMCP.bridge = Bridge
 M.bridge = Bridge
@@ -13338,6 +13371,54 @@ end
 table.sort(bridged_names)
 for _, name in ipairs(bridged_names) do
     register_one(name, tools[name])
+end
+
+-- Folded official names are never advertised, but a client migrating from the
+-- official MCP may still call them.  Register them as direct aliases of the
+-- native handler that replaced them; the five array_* names differ only by the
+-- action they inject into array_op.
+local FOLDED_ACTIONS = {
+    list_array_items = "list",
+    array_add_item = "add",
+    array_set_item_member = "set_member",
+    array_remove_item = "remove",
+    array_clear = "clear",
+}
+
+local folded_names = {}
+for name, entry in pairs(tools) do
+    if entry.surface == "folded" then
+        folded_names[#folded_names + 1] = name
+    end
+end
+table.sort(folded_names)
+for _, name in ipairs(folded_names) do
+    local entry = tools[name]
+    local target = entry.aliases and entry.aliases[1] or nil
+    local handler = target and MiniWorldMCP.tools[target] or nil
+    if type(handler) == "function" then
+        local action = FOLDED_ACTIONS[name]
+        if action ~= nil then
+            local target_name = target
+            MiniWorldMCP.register(name, function(args)
+                local forwarded = DeepNullToNil(args) or {}
+                if type(forwarded) ~= "table" then
+                    return make_error("arguments must be an object", "INVALID_PARAMS")
+                end
+                forwarded.action = action
+                local current = MiniWorldMCP.tools[target_name]
+                if type(current) ~= "function" then
+                    return tool_unavailable("tool " .. tostring(target_name) .. " is not available")
+                end
+                return current(forwarded)
+            end)
+        else
+            MiniWorldMCP.register(name, handler)
+        end
+        Bridge.folded_aliases[name] = target
+    else
+        Bridge.folded_missing[name] = true
+    end
 end
 
 local function bridge_resolve(tool_name)

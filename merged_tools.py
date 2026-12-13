@@ -14,8 +14,16 @@ chosen target does not accept, so a bridged target never sees an unknown key.
 """
 
 import copy
+import json
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+from loguru import logger
+
+CATALOG_PATH = Path(__file__).with_name("contract") / "official_catalog.json"
+GLOBAL_EXEC_ENV = "MWRC_MCP_ALLOW_GLOBAL_EXEC"
 
 
 @dataclass(frozen=True)
@@ -164,12 +172,14 @@ FACADES: tuple[Facade, ...] = (
     ),
     Facade(
         name="prefab_node",
-        description="Prefab nodes: action=add|update|remove|list|get.",
+        description=(
+            "Prefab nodes: action=add|update|list|get. "
+            "Remove a node through delete_asset kind=node."
+        ),
         selector="action",
         targets=(
             ("add", Target("add_node")),
             ("update", Target("update_node")),
-            ("remove", Target("remove_node")),
             ("list", Target("list_nodes")),
             ("get", Target("get_node")),
         ),
@@ -177,13 +187,13 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="node_component",
         description=(
-            "Component operations on a node: action=add|remove|list|info|schema|set. "
-            "set validates the value against the component schema before writing."
+            "Component operations on a node: action=add|list|info|schema|set. "
+            "set validates the value against the component schema before writing. "
+            "Remove a component through delete_asset kind=component."
         ),
         selector="action",
         targets=(
             ("add", Target("add_component")),
-            ("remove", Target("remove_component")),
             ("list", Target("list_node_components")),
             ("info", Target("get_component_info")),
             ("schema", Target("get_component_schema_for_node")),
@@ -213,8 +223,10 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="delete_asset",
         description=(
-            "Delete an asset. kind=prefab|resource|skill|timeline. One code path so the "
-            "lib, the resource index and the open session are cleaned together."
+            "Delete an asset, node, component or UI node. "
+            "kind=prefab|resource|skill|timeline|node|component|ui_node. "
+            "One code path so the lib, the resource index and the open session "
+            "are cleaned together."
         ),
         selector="kind",
         targets=(
@@ -222,6 +234,9 @@ FACADES: tuple[Facade, ...] = (
             ("resource", Target("delete_resource")),
             ("skill", Target("delete_skill_bundle")),
             ("timeline", Target("delete_timeline_asset")),
+            ("node", Target("remove_node")),
+            ("component", Target("remove_component")),
+            ("ui_node", Target("remove_ui_node", required=("confirm",))),
         ),
         destructive=True,
     ),
@@ -261,13 +276,11 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="ui_node",
         description=(
-            "UI nodes: action=add|remove|move|get. remove requires confirm=true and is "
-            "refused before the official tool runs."
+            "UI nodes: action=add|move|get. Remove a UI node through delete_asset kind=ui_node."
         ),
         selector="action",
         targets=(
             ("add", Target("add_ui_node")),
-            ("remove", Target("remove_ui_node")),
             ("move", Target("move_ui_node")),
             ("get", Target("get_ui_node")),
         ),
@@ -348,13 +361,15 @@ FACADES: tuple[Facade, ...] = (
     ),
     Facade(
         name="skill",
-        description="Skill assets: action=create|get|update|delete|bind_item|list|capabilities.",
+        description=(
+            "Skill assets: action=create|get|update|bind_item|list|capabilities. "
+            "Delete a skill bundle through delete_asset kind=skill."
+        ),
         selector="action",
         targets=(
             ("create", Target("create_skill_bundle")),
             ("get", Target("get_skill_bundle")),
             ("update", Target("update_skill_asset")),
-            ("delete", Target("delete_skill_bundle")),
             ("bind_item", Target("bind_item_skills")),
             ("list", Target("list_skill_assets")),
             ("capabilities", Target("list_skill_capabilities")),
@@ -362,13 +377,15 @@ FACADES: tuple[Facade, ...] = (
     ),
     Facade(
         name="timeline",
-        description="Timeline assets: action=create|get|update|delete|list|types.",
+        description=(
+            "Timeline assets: action=create|get|update|list|types. "
+            "Delete a timeline through delete_asset kind=timeline."
+        ),
         selector="action",
         targets=(
             ("create", Target("create_timeline_asset")),
             ("get", Target("get_timeline_asset")),
             ("update", Target("update_timeline_asset")),
-            ("delete", Target("delete_timeline_asset")),
             ("list", Target("list_skill_assets")),
             ("types", Target("list_timeline_node_types")),
         ),
@@ -390,12 +407,19 @@ FACADES: tuple[Facade, ...] = (
         name="exec_lua",
         description=(
             "Execute Lua. mode=ugc runs inside the UGC sandbox; mode=global runs in _G with "
-            "io/os/debug available (equivalent to a shell on the game host)."
+            "io/os/debug available (equivalent to a shell on the game host) and is disabled "
+            "unless MWRC_MCP_ALLOW_GLOBAL_EXEC=1; it also requires confirm=true."
         ),
         selector="mode",
+        extra=(
+            (
+                "confirm",
+                {"type": "boolean", "description": "Must be true for mode=global."},
+            ),
+        ),
         targets=(
-            ("ugc", Target("exec_ugc_code")),
-            ("global", Target("exec_code")),
+            ("ugc", Target("exec_ugc_code", drop=("confirm",))),
+            ("global", Target("exec_code", drop=("confirm",))),
         ),
     ),
     Facade(
@@ -436,14 +460,58 @@ def _bridged_properties(td: Any) -> tuple[dict, dict, tuple[str, ...]]:
 
 
 def _merge_property(left: dict, right: dict) -> dict:
+    """Merge two target declarations into a schema that accepts both.
+
+    The advertised schema is also the validation contract FastMCP uses, so a
+    merged property must accept the union of both targets.  A validation key
+    (``type``/``enum``/bounds...) is therefore kept only when both targets
+    declare exactly the same value; otherwise it is dropped and the call is
+    checked against the selected target's own schema at dispatch time.
+
+    Descriptions are documentation, not validation, so they are merged and
+    deduplicated instead of collapsing the whole property to text.
+    """
     if left == right:
         return left
-    if not left:
-        return right
-    if not right:
-        return left
-    description = left.get("description") or right.get("description") or ""
-    return {"description": description} if description else {}
+
+    merged: dict[str, Any] = {}
+    for key in (
+        "type",
+        "items",
+        "enum",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "minItems",
+        "maxItems",
+        "uniqueItems",
+        "format",
+    ):
+        value = left.get(key)
+        if value is not None and value == right.get(key):
+            merged[key] = value
+
+    default = left.get("default")
+    if default is not None and default == right.get("default"):
+        merged["default"] = default
+
+    descriptions: list[str] = []
+    for text in (left.get("description"), right.get("description")):
+        if text and text not in descriptions:
+            descriptions.append(text)
+    if descriptions:
+        merged["description"] = " ".join(descriptions)
+    return merged
+
+
+def global_exec_enabled() -> bool:
+    """Whether mode=global Lua execution is explicitly allowed."""
+    return os.environ.get(GLOBAL_EXEC_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _build_parameters(
@@ -497,7 +565,26 @@ def build_facades(
         for selector, target in facade.targets:
             td = native.get(target.tool) or bridged.get(target.tool)
             if td is None:
-                raise KeyError(f"{facade.name}: unknown target tool {target.tool}")
+                # A missing official module must disable one selector, not
+                # prevent the whole plugin from loading.
+                reason = (
+                    f"tool {target.tool} is not available in this build; "
+                    f"{facade.name}.{selector} is disabled"
+                )
+                logger.warning("{}: {}", facade.name, reason)
+                resolved[selector] = {
+                    "target": target.tool,
+                    "required": (),
+                    "extra_required": target.required,
+                    "inject": dict(target.inject),
+                    "drop": set(target.drop),
+                    "properties": {},
+                    "defs": {},
+                    "timeout": 30,
+                    "mutating": True,
+                    "unavailable": reason,
+                }
+                continue
             if td.name in native:
                 props, defs, required = _native_properties(td, schema_fn, unset, script_source_type)
             else:
@@ -526,10 +613,24 @@ def build_facades(
             "description": f"Selects the underlying operation ({facade.selector}).",
         }
         parameters = _build_parameters(facade, resolved, selector_prop)
+
+        # The union schema can only require the selector, because required
+        # arguments differ per action.  Spell out the per-action requirement
+        # in the description so the model does not have to learn by trial.
+        required_rows: list[str] = []
+        for selector, entry in resolved.items():
+            names = list(entry["required"])
+            names.extend(name for name in entry["extra_required"] if name not in names)
+            if names:
+                required_rows.append(f"- {selector}: {', '.join(names)}")
+        description = facade.description
+        if required_rows:
+            description += f"\n\nRequired per {facade.selector}:\n" + "\n".join(required_rows)
+
         built.append(
             Facade(
                 name=facade.name,
-                description=facade.description,
+                description=description,
                 selector=facade.selector,
                 targets=facade.targets,
                 extra=facade.extra,
@@ -548,6 +649,28 @@ def build_facades(
 # ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------
+
+
+def _failure_text(result: Any) -> str:
+    """All human-readable failure text in an envelope, for narrow matching."""
+    if not isinstance(result, dict):
+        return str(result)
+    parts = [str(result.get("result") or "")]
+    error = result.get("error")
+    if isinstance(error, dict):
+        parts.append(str(error.get("message") or ""))
+        parts.append(str(error.get("code") or ""))
+    return " ".join(part for part in parts if part)
+
+
+def _is_not_found(result: Any) -> bool:
+    """Use the structured code when present, the legacy text otherwise."""
+    if not isinstance(result, dict):
+        return False
+    error = result.get("error")
+    if isinstance(error, dict) and error.get("code") == "NOT_FOUND":
+        return True
+    return "NOT_FOUND" in str(result.get("result") or "")
 
 
 def _fail(
@@ -594,6 +717,16 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                 {facade.selector: selector, **kwargs},
                 f"unknown {facade.selector}: {selector}",
             )
+        unavailable = entry.get("unavailable")
+        if unavailable:
+            return _fail(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "TOOL_UNAVAILABLE",
+                str(unavailable),
+            )
 
         payload: dict[str, Any] = {}
         for key, value in kwargs.items():
@@ -630,40 +763,25 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             if default is not None:
                 payload[name] = copy.deepcopy(default)
 
-        resource_probe = (
-            facade.name == "ai_tree" and selector in {"get", "save", "finalize", "arrange"}
-        ) or (facade.name in {"accept", "validate"} and selector == "ai_tree")
-        if resource_probe and payload.get("tree_uuid"):
-            probe = await rm.send_event(
-                "wait_saved",
-                {"uuid": payload["tree_uuid"]},
-                timeout=10.0,
-                mutating=False,
-            )
-            body = probe.get("result") if isinstance(probe.get("result"), dict) else {}
-            if (
-                isinstance(probe, dict)
-                and probe.get("success") is True
-                and body.get("found") is False
-            ):
+        if facade.name == "exec_lua" and selector == "global":
+            if not global_exec_enabled():
                 return _fail(
                     finish,
                     rm,
                     facade,
                     {facade.selector: selector, **kwargs},
-                    "NOT_FOUND",
-                    f"AI tree not found: {payload['tree_uuid']}",
+                    "TOOL_UNAVAILABLE",
+                    f"mode=global is disabled; set {GLOBAL_EXEC_ENV}=1 to allow it",
                 )
-
-        if facade.name == "ui_node" and selector == "remove" and payload.get("confirm") is not True:
-            return _fail(
-                finish,
-                rm,
-                facade,
-                {facade.selector: selector, **kwargs},
-                "CONFIRM_REQUIRED",
-                "ui_node remove requires confirm=true",
-            )
+            if kwargs.get("confirm") is not True:
+                return _fail(
+                    finish,
+                    rm,
+                    facade,
+                    {facade.selector: selector, **kwargs},
+                    "CONFIRM_REQUIRED",
+                    "exec_lua mode=global requires confirm=true",
+                )
 
         if facade.name == "prefab_session" and selector == "open":
             probe = await rm.send_event(
@@ -672,27 +790,21 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                 timeout=10.0,
                 mutating=False,
             )
-            if not (isinstance(probe, dict) and probe.get("success") is True):
-                return _fail(
-                    finish,
-                    rm,
-                    facade,
-                    {facade.selector: selector, **kwargs},
-                    "NOT_FOUND",
-                    f"prefab not found: {payload.get('uuid')}",
-                )
-            body = probe.get("result") if isinstance(probe.get("result"), dict) else {}
-            if body.get("memory_ready") is False or (
-                body.get("found") is False and body.get("ready") is False
-            ):
-                return _fail(
-                    finish,
-                    rm,
-                    facade,
-                    {facade.selector: selector, **kwargs},
-                    "NOT_FOUND",
-                    f"prefab not found: {payload.get('uuid')}",
-                )
+            # Only a *successful* probe that says the prefab is not in
+            # ScenePrefabMgr may be reported as NOT_FOUND.  A timeout or a
+            # disconnect is a transport failure, not a missing prefab, so it
+            # falls through to open_prefab and keeps its own error.
+            if isinstance(probe, dict) and probe.get("success") is True:
+                body = probe.get("result") if isinstance(probe.get("result"), dict) else {}
+                if body.get("memory_ready") is False:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        "NOT_FOUND",
+                        f"prefab not found: {payload.get('uuid')}",
+                    )
 
         started = time.perf_counter()
         try:
@@ -719,7 +831,7 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             and selector == "prefab"
             and isinstance(result, dict)
             and result.get("success") is not True
-            and "NOT_FOUND" in str(result.get("result", ""))
+            and _is_not_found(result)
             and payload.get("uuid")
         ):
             result = await rm.send_event(
@@ -741,7 +853,7 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             and selector == "save"
             and isinstance(result, dict)
             and result.get("success") is not True
-            and "finalize" in str(result.get("result", "")).lower()
+            and "must be finalized" in _failure_text(result).lower()
             and payload.get("expected_revision")
         ):
             finalized = await rm.send_event(
@@ -774,3 +886,68 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
     handler.__doc__ = facade.description
     handler.__dict__["__mcp_parameters__"] = facade.parameters
     return handler
+
+
+# ---------------------------------------------------------------------------
+# Folded official names
+# ---------------------------------------------------------------------------
+
+# Five official array tools share the native array_op implementation and differ
+# only by the injected action.
+FOLDED_ACTIONS: dict[str, str] = {
+    "list_array_items": "list",
+    "array_add_item": "add",
+    "array_set_item_member": "set_member",
+    "array_remove_item": "remove",
+    "array_clear": "clear",
+}
+
+# Replacement tool -> (advertised tool, selector key, selector value).  The
+# advertised names are what a client may call; the underlying native names are
+# no longer registered as MCP tools.
+FOLDED_ROUTES: dict[str, tuple[str, str | None, str | None]] = {
+    "update_node": ("prefab_node", "action", "update"),
+    "array_op": ("array_op", None, None),
+    "wait_saved": ("wait_saved", "kind", "resource"),
+    "delete_resource": ("delete_asset", "kind", "resource"),
+    "list_resources": ("list_resources", None, None),
+    "list_presets": ("preset", "action", "list"),
+    "get_preset": ("preset", "action", "get"),
+    "create_from_preset": ("preset", "action", "create"),
+}
+
+
+def load_folded_aliases(
+    catalog_path: Path = CATALOG_PATH,
+) -> dict[str, dict[str, Any]]:
+    """Map every folded official name to the advertised tool that replaces it.
+
+    The catalog records ``folded -> replacement native name``; MCP clients can
+    only call advertised tools, so this maps that native name again to the
+    facade (or standalone tool) and the arguments its selector needs.
+    """
+    catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
+    aliases: dict[str, dict[str, Any]] = {}
+    for entry in catalog.get("tools", []):
+        if entry.get("surface") != "folded":
+            continue
+        targets = entry.get("aliases") or []
+        if not targets:
+            continue
+        route = FOLDED_ROUTES.get(targets[0])
+        if route is None:
+            logger.warning("{}: no advertised route for {}", entry.get("name"), targets[0])
+            continue
+        tool, selector_key, selector_value = route
+        inject: dict[str, Any] = {}
+        if selector_key is not None:
+            inject[selector_key] = selector_value
+        action = FOLDED_ACTIONS.get(entry["name"])
+        if targets[0] == "array_op" and action is not None:
+            inject["action"] = action
+        aliases[entry["name"]] = {
+            "target": tool,
+            "inject": inject,
+            "parameters": entry.get("inputSchema") or {},
+        }
+    return aliases

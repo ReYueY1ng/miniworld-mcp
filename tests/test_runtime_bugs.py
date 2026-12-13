@@ -167,9 +167,10 @@ def _dispatch(client: SimpleNamespace, tool: str, args: dict) -> Any:
 
 
 def test_list_component_types_resolves_ugc_singleton(client: SimpleNamespace) -> None:
-    result = _dispatch(client, "list_component_types", {})
+    result = _dispatch(client, "list_component_types", {"include_schema": True})
 
     assert result.success is True, result.result
+    assert result.result.detail == "full"
     assert result.result.total == 1
     assert result.result.components["Script"].displayName == "Script"
     assert client.lua.globals().SCHEMA_STUB.componentCalls == 1
@@ -182,6 +183,14 @@ def test_list_component_types_resolves_ugc_singleton(client: SimpleNamespace) ->
         call for call in calls if call.name == "GetInst" and call.args.name == "SchemaExporter"
     ]
     assert failed == []
+
+
+def test_list_component_types_defaults_to_names_only(client: SimpleNamespace) -> None:
+    result = _dispatch(client, "list_component_types", {})
+
+    assert result.success is True, result.result
+    assert result.result.detail == "names"
+    assert result.result.components[1] == "Script"
 
 
 def test_list_scene_data_types_resolves_ugc_singleton(client: SimpleNamespace) -> None:

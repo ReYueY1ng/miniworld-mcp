@@ -35,6 +35,7 @@ import re
 import time
 from collections.abc import Callable
 from enum import Enum
+from pathlib import Path
 from typing import Annotated, Any, Optional
 
 from fastmcp.exceptions import ValidationError
@@ -56,26 +57,24 @@ _TYPE_MAP = {
 
 # The closed set of machine-readable codes exposed to MCP clients.  A code
 # outside this set is reported as ``UPSTREAM_ERROR`` and preserved verbatim in
-# ``error.upstream_code``.
-ERROR_CODES: frozenset[str] = frozenset(
-    {
-        "INVALID_PARAMS",
-        "UNKNOWN_TOOL",
-        "TOOL_UNAVAILABLE",
-        "SESSION_UNAVAILABLE",
-        "CLIENT_DISCONNECTED",
-        "TIMEOUT",
-        "CONFIRM_REQUIRED",
-        "NOT_FOUND",
-        "REVISION_MISMATCH",
-        "VALIDATION_FAILED",
-        "EXEC_FAILED",
-        "UPSTREAM_ERROR",
-        "INTERNAL_ERROR",
-        "RAW_LOADER_MISSING",
-    },
-)
-DEFAULT_ERROR_CODE = "EXEC_FAILED"
+# ``error.upstream_code``.  The set and its transport/business split live in
+# ``contract/error_codes.json`` so Python, tests and docs read one source.
+ERROR_CONTRACT_PATH = Path(__file__).with_name("contract") / "error_codes.json"
+
+
+def _load_error_contract() -> tuple[frozenset[str], str, frozenset[str]]:
+    data = json.loads(ERROR_CONTRACT_PATH.read_text(encoding="utf-8"))
+    codes = frozenset(str(code) for code in data["codes"])
+    default = str(data["default"])
+    transport = frozenset(str(code) for code in data["transport"])
+    if default not in codes:
+        raise ValueError(f"default error code {default} is not in the closed set")
+    if not transport <= codes:
+        raise ValueError(f"transport codes outside the closed set: {sorted(transport - codes)}")
+    return codes, default, transport
+
+
+ERROR_CODES, DEFAULT_ERROR_CODE, TRANSPORT_ERROR_CODES = _load_error_contract()
 
 # Lua errors carry their code as a ``CODE: message`` prefix because the
 # response bridge forwards only ``success``/``result``.
@@ -156,6 +155,35 @@ def build_error(envelope: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+AUDIT_VALUE_LIMIT = 160
+
+
+def _audit_args(args: dict[str, Any]) -> dict[str, Any]:
+    """Keep audit lines bounded without dropping which fields were used.
+
+    A full Lua source blob or a large property object is not useful in the
+    one-line trail and can leak user code into logs; keep a size marker
+    instead.  Short scalar arguments are recorded verbatim.
+    """
+    out: dict[str, Any] = {}
+    for key, value in (args or {}).items():
+        if value is None:
+            continue
+        if isinstance(value, str) and len(value) > AUDIT_VALUE_LIMIT:
+            out[key] = f"<str len={len(value)}>"
+            continue
+        if isinstance(value, (dict, list, tuple)):
+            try:
+                size = len(json.dumps(value, ensure_ascii=False, default=str))
+            except Exception:  # pragma: no cover - defensive only
+                size = -1
+            if size > AUDIT_VALUE_LIMIT:
+                out[key] = f"<{type(value).__name__} bytes={size}>"
+                continue
+        out[key] = value
+    return out
+
+
 def format_audit_line(
     tool: str,
     args: dict[str, Any],
@@ -176,7 +204,7 @@ def format_audit_line(
     record = {
         "tool": tool,
         "tag": tag,
-        "args": {key: value for key, value in (args or {}).items() if value is not None},
+        "args": _audit_args(args),
         "success": success,
         "outcome": "success" if success else "error",
         "error_code": None if success else error.get("code"),
@@ -267,11 +295,14 @@ def _request_tag(rm: Any) -> str | None:
 
 
 def _failure_result(envelope: dict[str, Any]) -> tuple[ToolResult, dict[str, Any]]:
-    """Wrap a failed envelope in ``ToolResult(is_error=True)``.
+    """Wrap a failed envelope in a ``ToolResult``.
 
-    The structured content keeps the original ``success``/``result`` and gains
-    the additive ``error`` object; the text content preserves the game's
-    result text so existing clients still see the message.
+    Only transport/execution failures are marked ``isError=true``.  Business
+    failures (missing prefab, bad arguments, confirmation required, revision
+    mismatch...) stay normal tool results with ``success=false`` and the
+    structured ``error`` object, matching the official MCP's ``success:false``
+    contract and preventing agents from retrying a business rejection as if the
+    server had crashed.
     """
     out = dict(envelope)
     out["error"] = build_error(out)
@@ -285,7 +316,11 @@ def _failure_result(envelope: dict[str, Any]) -> tuple[ToolResult, dict[str, Any
             text = json.dumps(text, ensure_ascii=False, default=str)
 
     return (
-        ToolResult(content=text, structured_content=out, is_error=True),
+        ToolResult(
+            content=text,
+            structured_content=out,
+            is_error=error["code"] in TRANSPORT_ERROR_CODES,
+        ),
         out,
     )
 
@@ -633,6 +668,39 @@ class ResultRenderingMiddleware(Middleware):
         tool = str(getattr(context.message, "name", "<unknown>"))
         result.content = [TextContent(type="text", text=render_success_text(tool, structured))]
         return result
+
+
+class FoldedAliasMiddleware(Middleware):
+    """Route the 14 folded official tool names to their advertised replacement.
+
+    The folded names are not advertised (``tools/list`` stays at 40), but a
+    client migrating from the official MCP may still call them.  The rewrite
+    happens before tool lookup, and the selector arguments are merged into the
+    caller's arguments (they are never accepted from the caller).
+    """
+
+    def __init__(self, aliases: dict[str, dict[str, Any]]) -> None:
+        self.aliases = aliases
+
+    async def on_call_tool(self, context: Any, call_next: Any) -> Any:
+        name = str(getattr(context.message, "name", ""))
+        route = self.aliases.get(name)
+        if route is None:
+            return await call_next(context)
+        arguments = dict(getattr(context.message, "arguments", None) or {})
+        problems = validate_arguments(route.get("parameters"), arguments)
+        if problems:
+            message = "; ".join(problems)
+            envelope = _error_envelope("INVALID_PARAMS", message)
+            logger.warning("{}: refused folded alias before dispatch: {}", name, message)
+            result, _ = _failure_result(envelope)
+            logger.info(format_audit_line(name, arguments, envelope, 0.0, None))
+            return result
+        arguments.update(route.get("inject") or {})
+        message = context.message.model_copy(
+            update={"name": route["target"], "arguments": arguments}
+        )
+        return await call_next(context.copy(message=message))
 
 
 class ArgumentErrorMiddleware(Middleware):

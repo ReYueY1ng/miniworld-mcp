@@ -148,8 +148,8 @@ def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     pyproject = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
 
-    assert manifest["version"] == "3.0.0"
-    assert pyproject["project"]["version"] == "3.0.0"
+    assert manifest["version"] == "3.2.0"
+    assert pyproject["project"]["version"] == "3.2.0"
     assert initialize.serverInfo.version == manifest["version"]
 
 
@@ -253,7 +253,8 @@ def test_behavior_change_contract_is_machine_readable(compat_text: str) -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
     assert token["version"] == manifest["version"]
-    assert contract["failure"] == {"success": False, "isError": True}
+    assert contract["business_failure"] == {"success": False, "isError": False}
+    assert contract["transport_failure"] == {"success": False, "isError": True}
     assert contract["success"] == {"success": True, "isError": False}
     assert contract["error_keys"] == list(
         handler_factory.build_error({"success": False, "result": "boom"})
@@ -277,8 +278,25 @@ def test_behavior_change_contract_is_machine_readable(compat_text: str) -> None:
             {},
         )
     )
-    assert failed.is_error is True
+    assert failed.is_error is False
     assert failed.structured_content["success"] is False
+    assert failed.structured_content["error"]["code"] == "EXEC_FAILED"
+
+    timed_out = asyncio.run(
+        handler_factory._invoke(
+            _StubRM(
+                {
+                    "success": False,
+                    "result": "TIMEOUT: later",
+                    "error": {"code": "TIMEOUT", "message": "later"},
+                }
+            ),
+            ping,
+            {},
+        )
+    )
+    assert timed_out.is_error is True
+    assert timed_out.structured_content["error"]["code"] == "TIMEOUT"
 
     succeeded = asyncio.run(
         handler_factory._invoke(

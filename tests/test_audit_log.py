@@ -130,7 +130,7 @@ async def test_failed_call_records_the_error_code(
 
     result = await asyncio.wait_for(handler(uuid="p1", confirm=True), DEADLOCK_GUARD_S)
 
-    assert isinstance(result, ToolResult) and result.is_error is True
+    assert isinstance(result, ToolResult) and result.is_error is False
     records = _audit_records(audit_lines)
     assert len(records) == 1
     assert records[0]["tool"] == "delete_prefab"

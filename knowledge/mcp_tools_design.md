@@ -4,7 +4,7 @@
 
 ## 2.1 工具面
 
-3.0.0 的 `tools/list` 总计 **40 个工具**：28 个 action/kind 门面加 12 个独立工具。底层仍注册 **52 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.2.0 的 `tools/list` 总计 **40 个工具**：28 个 action/kind 门面加 12 个独立工具。底层仍注册 **52 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -166,25 +166,25 @@ end
 ---
 
 #### `list_component_types`
-列出当前运行时所有组件类型及其属性定义。
+列出当前运行时所有组件类型。默认只返回名称；需要属性 schema 时显式传 `include_schema=true`。
 
 | 参数 | 类型 | 必填/可选 | 描述 |
 |------|------|-----------|------|
 | `name_filter` | string | 可选 | 组件名称子串过滤（不区分大小写） |
+| `limit` | integer | 可选 | 最多返回多少项（1–1000，默认 100） |
+| `include_schema` | boolean | 可选 | 返回完整属性 schema（默认 false，避免数百 KB 结果） |
 
-**输出格式：**
+**输出格式（默认 names）：**
 ```json
 {
-  "components": {
-    "Transform": {
-      "displayName": "Transform",
-      "properties": {
-        "position": { "type": "Vector3", "default": [0,0,0] }
-      }
-    }
-  },
-  "total": 150
+  "components": ["Transform", "Script"],
+  "detail": "names",
+  "total": 150,
+  "truncated": true
 }
+```
+
+`include_schema=true` 时 `components` 恢复为以组件名为键的对象，`detail` 为 `full`。
 ```
 
 **实现：** `SchemaExporter:BuildComponentCatalog()`
@@ -1863,12 +1863,12 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 **输出格式：**
 ```json
 {
-  "result": "执行结果",
+  "result": { "returns": ["执行结果"] },
   "success": true
 }
 ```
 
-**实现：** 全局 Lua 环境执行
+**实现：** 全局 Lua 环境执行；返回值去掉 `pcall` 的布尔标志后按顺序放在 `returns` 中（与 `exec_ugc_code` 一致）
 
 ---
 

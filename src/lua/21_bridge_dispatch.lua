@@ -54,6 +54,8 @@ local Bridge = {
     shadowed = {},
     unavailable = {},
     aliases = {},
+    folded_aliases = {},
+    folded_missing = {},
 }
 MiniWorldMCP.bridge = Bridge
 M.bridge = Bridge
@@ -338,6 +340,54 @@ end
 table.sort(bridged_names)
 for _, name in ipairs(bridged_names) do
     register_one(name, tools[name])
+end
+
+-- Folded official names are never advertised, but a client migrating from the
+-- official MCP may still call them.  Register them as direct aliases of the
+-- native handler that replaced them; the five array_* names differ only by the
+-- action they inject into array_op.
+local FOLDED_ACTIONS = {
+    list_array_items = "list",
+    array_add_item = "add",
+    array_set_item_member = "set_member",
+    array_remove_item = "remove",
+    array_clear = "clear",
+}
+
+local folded_names = {}
+for name, entry in pairs(tools) do
+    if entry.surface == "folded" then
+        folded_names[#folded_names + 1] = name
+    end
+end
+table.sort(folded_names)
+for _, name in ipairs(folded_names) do
+    local entry = tools[name]
+    local target = entry.aliases and entry.aliases[1] or nil
+    local handler = target and MiniWorldMCP.tools[target] or nil
+    if type(handler) == "function" then
+        local action = FOLDED_ACTIONS[name]
+        if action ~= nil then
+            local target_name = target
+            MiniWorldMCP.register(name, function(args)
+                local forwarded = DeepNullToNil(args) or {}
+                if type(forwarded) ~= "table" then
+                    return make_error("arguments must be an object", "INVALID_PARAMS")
+                end
+                forwarded.action = action
+                local current = MiniWorldMCP.tools[target_name]
+                if type(current) ~= "function" then
+                    return tool_unavailable("tool " .. tostring(target_name) .. " is not available")
+                end
+                return current(forwarded)
+            end)
+        else
+            MiniWorldMCP.register(name, handler)
+        end
+        Bridge.folded_aliases[name] = target
+    else
+        Bridge.folded_missing[name] = true
+    end
 end
 
 local function bridge_resolve(tool_name)

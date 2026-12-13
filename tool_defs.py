@@ -296,13 +296,13 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         read_only=False,
         destructive=True,
         idempotent=False,
-        open_world=False,
+        open_world=True,
         event="exec_code",
         description=(
             "Execute a Lua snippet in the **global** Lua environment (_G), "
             "outside the UGC sandbox. Use this for low-level debugging or "
             "accessing engine internals that the sandbox blocks. "
-            "Returns {success, result} where result is the first pcall return."
+            "Returns {success, result = {returns = [...]}} like exec_ugc_code."
         ),
         params=(
             Param("code", "str", required=True, description="Lua source code to execute."),
@@ -349,8 +349,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="list_component_types",
         description=(
             "List every component type available in the current runtime via "
-            "SchemaExporter:BuildComponentCatalog(). Each entry includes "
-            "property definitions, types and defaults. "
+            "SchemaExporter:BuildComponentCatalog(). By default this returns the "
+            "component names only; pass include_schema=true to receive each "
+            "component's property definitions, types and defaults. "
             "Pass name_filter to substring-match component names (case-insensitive)."
         ),
         params=(
@@ -365,6 +366,15 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "int",
                 default=100,
                 description="Max component entries (1-1000); total reports the match count.",
+            ),
+            Param(
+                "include_schema",
+                "bool",
+                default=False,
+                description=(
+                    "Include each component's full property schema. Off by default "
+                    "because the full catalog can be hundreds of kilobytes."
+                ),
             ),
         ),
     ),
@@ -1626,6 +1636,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("script_type", "str", default=_UNSET, description="Script type filter."),
             Param("clear", "bool", default=False, description="Clear logs after reading."),
             Param("grep", "str", default=_UNSET, description="Grep filter for log messages."),
+            Param(
+                "include_cache_keys",
+                "bool",
+                default=False,
+                description="Include the raw debug-cache key inventory for diagnostics.",
+            ),
         ),
     ),
 )
