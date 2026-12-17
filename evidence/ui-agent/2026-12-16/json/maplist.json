@@ -1,0 +1,33 @@
+{
+  "success": true,
+  "result": {
+    "truncated": false,
+    "ok": true,
+    "size": {},
+    "epoch": 4,
+    "count": 1,
+    "ms": 0,
+    "nodes": [
+      {
+        "id": "",
+        "name": "maplist",
+        "visible": true,
+        "name_path": "",
+        "touchable": true,
+        "depth": 0,
+        "ref": "1774",
+        "cls": "miniui.GList",
+        "text": "",
+        "rect": {
+          "y": 158,
+          "h": 477,
+          "w": 507,
+          "x": 281
+        },
+        "interactive": true,
+        "children": 0,
+        "path": ""
+      }
+    ]
+  }
+}

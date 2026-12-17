@@ -552,6 +552,12 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         app = self._mcp.http_app(
             host_origin_protection="auto",
             allowed_hosts=self._allowed_hosts,
+            # Callers open one short-lived client per call (ws/wget style), so a
+            # server-side MCP session buys nothing and costs a standing GET SSE
+            # stream: closing that stream raised ClosedResourceError in the
+            # writer, and a leftover session task made shutdown log
+            # "Cancel 1 running task(s), timeout graceful shutdown exceeded".
+            stateless_http=True,
         )
         config = uvicorn.Config(
             app,

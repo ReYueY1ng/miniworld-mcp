@@ -1,0 +1,5933 @@
+{
+  "success": true,
+  "result": {
+    "nodes": [
+      {
+        "name_path": "",
+        "ref": "6907",
+        "path": "",
+        "depth": 0,
+        "id": "",
+        "name": "VisualCodeMainViewAutoGen",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 33,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer",
+        "ref": "6908",
+        "path": "0",
+        "depth": 1,
+        "id": "",
+        "name": "stageLayer",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 4,
+        "rect": {
+          "x": -640,
+          "y": -360,
+          "h": 1440,
+          "w": 2560
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer/n1",
+        "ref": "6909",
+        "path": "0/0",
+        "depth": 2,
+        "id": "",
+        "name": "n1",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": -640,
+          "y": -304,
+          "h": 2147484416,
+          "w": 2147484928
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer/AddTemplate",
+        "ref": "6910",
+        "path": "0/1",
+        "depth": 2,
+        "id": "",
+        "name": "AddTemplate",
+        "cls": "miniui.GButton",
+        "text": "组件-世界组件1、添加触发器",
+        "children": 2,
+        "rect": {
+          "x": -538,
+          "y": 528,
+          "h": 60,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "stageLayer/AddTemplate/n0",
+        "ref": "6911",
+        "path": "0/1/0",
+        "depth": 3,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": -538,
+          "y": 528,
+          "h": 60,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer/AddTemplate/title",
+        "ref": "6912",
+        "path": "0/1/1",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "组件-世界组件1、添加触发器",
+        "children": 0,
+        "rect": {
+          "x": -538,
+          "y": 468,
+          "h": 60,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer/AddEventBtn",
+        "ref": "6913",
+        "path": "0/2",
+        "depth": 2,
+        "id": "",
+        "name": "AddEventBtn",
+        "cls": "miniui.GButton",
+        "text": "组件-世界组件1、添加触发器",
+        "children": 3,
+        "rect": {
+          "x": -422,
+          "y": 639,
+          "h": 56,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "stageLayer/AddEventBtn/n0",
+        "ref": "6914",
+        "path": "0/2/0",
+        "depth": 3,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": -422,
+          "y": 639,
+          "h": 56,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer/AddEventBtn/title",
+        "ref": "6915",
+        "path": "0/2/1",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "组件-世界组件1、添加触发器",
+        "children": 0,
+        "rect": {
+          "x": -422,
+          "y": 583,
+          "h": 56,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer/AddEventBtn/n2",
+        "ref": "6916",
+        "path": "0/2/2",
+        "depth": 3,
+        "id": "",
+        "name": "n2",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": -422,
+          "y": 639,
+          "h": 56,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "stageLayer/BlockRootNode",
+        "ref": "7329",
+        "path": "0/3",
+        "depth": 2,
+        "id": "",
+        "name": "BlockRootNode",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 640,
+          "y": 360,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "blockMask",
+        "ref": "6917",
+        "path": "1",
+        "depth": 1,
+        "id": "",
+        "name": "blockMask",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit",
+        "ref": "6918",
+        "path": "2",
+        "depth": 1,
+        "id": "",
+        "name": "scriptEdit",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit/bg",
+        "ref": "6919",
+        "path": "2/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": -101,
+          "h": 1000,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit/inputbg",
+        "ref": "6920",
+        "path": "2/1",
+        "depth": 2,
+        "id": "",
+        "name": "inputbg",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 159,
+          "y": 0,
+          "h": 720,
+          "w": 1120
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit/inputbgloader",
+        "ref": "6921",
+        "path": "2/2",
+        "depth": 2,
+        "id": "",
+        "name": "inputbgloader",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 159,
+          "y": 0,
+          "h": 720,
+          "w": 1120
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit/editcompent",
+        "ref": "6922",
+        "path": "2/3",
+        "depth": 2,
+        "id": "",
+        "name": "editcompent",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 169,
+          "y": 52,
+          "h": 654,
+          "w": 1098
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit/editcompent/linelist",
+        "ref": "6923",
+        "path": "2/3/0",
+        "depth": 3,
+        "id": "",
+        "name": "linelist",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 175,
+          "y": 780,
+          "h": 636,
+          "w": 1087
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit/editcompent/inputbox",
+        "ref": "6924",
+        "path": "2/3/1",
+        "depth": 3,
+        "id": "",
+        "name": "inputbox",
+        "cls": "miniui.GTextInput",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 178,
+          "y": 779,
+          "h": 636,
+          "w": 1083
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "scriptEdit/menu",
+        "ref": "6925",
+        "path": "2/4",
+        "depth": 2,
+        "id": "",
+        "name": "menu",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 195,
+          "y": 5,
+          "h": 44,
+          "w": 507
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "scriptEdit/menuitem",
+        "ref": "6926",
+        "path": "2/5",
+        "depth": 2,
+        "id": "",
+        "name": "menuitem",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 258,
+          "y": 54,
+          "h": 218,
+          "w": 98
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "bg",
+        "ref": "6927",
+        "path": "3",
+        "depth": 1,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "attributeRoot",
+        "ref": "6928",
+        "path": "4",
+        "depth": 1,
+        "id": "",
+        "name": "attributeRoot",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "BlockNumber",
+        "ref": "6929",
+        "path": "5",
+        "depth": 1,
+        "id": "",
+        "name": "BlockNumber",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 160,
+          "y": 0,
+          "h": 720,
+          "w": 50
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "BlockNumber/eventNumberBG",
+        "ref": "6930",
+        "path": "5/0",
+        "depth": 2,
+        "id": "",
+        "name": "eventNumberBG",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 160,
+          "y": 0,
+          "h": 720,
+          "w": 50
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "BlockNumber/blockParent",
+        "ref": "6931",
+        "path": "5/1",
+        "depth": 2,
+        "id": "",
+        "name": "blockParent",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 160,
+          "y": 0,
+          "h": 720,
+          "w": 50
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "closeBtn",
+        "ref": "6932",
+        "path": "6",
+        "depth": 1,
+        "id": "",
+        "name": "closeBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 73,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "closeBtn/icon",
+        "ref": "6933",
+        "path": "6/0",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 73,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "showBtn",
+        "ref": "6934",
+        "path": "7",
+        "depth": 1,
+        "id": "",
+        "name": "showBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 73,
+          "y": 120,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "showBtn/bg",
+        "ref": "6935",
+        "path": "7/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 73,
+          "y": 120,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "showBtn/actorIcon",
+        "ref": "6936",
+        "path": "7/1",
+        "depth": 2,
+        "id": "",
+        "name": "actorIcon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 78,
+          "y": 125,
+          "h": 46,
+          "w": 46
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "readModeBtn",
+        "ref": "6937",
+        "path": "8",
+        "depth": 1,
+        "id": "",
+        "name": "readModeBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 902,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "readModeBtn/bg",
+        "ref": "6938",
+        "path": "8/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 902,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "readModeBtn/icon",
+        "ref": "6939",
+        "path": "8/1",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 902,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "ArrangeModeBtn",
+        "ref": "6940",
+        "path": "9",
+        "depth": 1,
+        "id": "",
+        "name": "ArrangeModeBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 972,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "ArrangeModeBtn/bg",
+        "ref": "6941",
+        "path": "9/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 972,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "ArrangeModeBtn/icon",
+        "ref": "6942",
+        "path": "9/1",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 972,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "questionBtn",
+        "ref": "6943",
+        "path": "10",
+        "depth": 1,
+        "id": "",
+        "name": "questionBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 832,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "questionBtn/bg",
+        "ref": "6944",
+        "path": "10/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 832,
+          "y": 32,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "questionBtn/n7",
+        "ref": "6945",
+        "path": "10/1",
+        "depth": 2,
+        "id": "",
+        "name": "n7",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 840,
+          "y": 40,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "debugBtn",
+        "ref": "6946",
+        "path": "11",
+        "depth": 1,
+        "id": "",
+        "name": "debugBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 1250,
+          "y": 31,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "debugBtn/icon",
+        "ref": "6947",
+        "path": "11/0",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1250,
+          "y": 31,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "backBtn",
+        "ref": "6948",
+        "path": "12",
+        "depth": 1,
+        "id": "",
+        "name": "backBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 73,
+          "y": 435,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "backBtn/icon",
+        "ref": "6949",
+        "path": "12/0",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 73,
+          "y": 435,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "forwardBtn",
+        "ref": "6950",
+        "path": "13",
+        "depth": 1,
+        "id": "",
+        "name": "forwardBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 73,
+          "y": 523,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "forwardBtn/icon",
+        "ref": "6951",
+        "path": "13/0",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 73,
+          "y": 523,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "playBtn",
+        "ref": "6952",
+        "path": "14",
+        "depth": 1,
+        "id": "",
+        "name": "playBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 73,
+          "y": 608,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "playBtn/icon",
+        "ref": "6953",
+        "path": "14/0",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 73,
+          "y": 608,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "actorName",
+        "ref": "6954",
+        "path": "15",
+        "depth": 1,
+        "id": "",
+        "name": "actorName",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 4,
+        "rect": {
+          "x": 972,
+          "y": 32,
+          "h": 56,
+          "w": 162
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "actorName/bg",
+        "ref": "6955",
+        "path": "15/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 972,
+          "y": 32,
+          "h": 56,
+          "w": 162
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "actorName/icon",
+        "ref": "6956",
+        "path": "15/1",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 990,
+          "y": 48,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "actorName/name",
+        "ref": "6957",
+        "path": "15/2",
+        "depth": 2,
+        "id": "",
+        "name": "name",
+        "cls": "miniui.GBasicTextField",
+        "text": "触发器组 1",
+        "children": 0,
+        "rect": {
+          "x": 1019,
+          "y": 25,
+          "h": 24,
+          "w": 84
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "actorName/n7",
+        "ref": "6958",
+        "path": "15/3",
+        "depth": 2,
+        "id": "",
+        "name": "n7",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1104,
+          "y": 51,
+          "h": 18,
+          "w": 18
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "modeSelect",
+        "ref": "6959",
+        "path": "16",
+        "depth": 1,
+        "id": "",
+        "name": "modeSelect",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 3,
+        "rect": {
+          "x": 72,
+          "y": 248,
+          "h": 112,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "modeSelect/n3",
+        "ref": "6960",
+        "path": "16/0",
+        "depth": 2,
+        "id": "",
+        "name": "n3",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 72,
+          "y": 248,
+          "h": 112,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "modeSelect/n4",
+        "ref": "6961",
+        "path": "16/1",
+        "depth": 2,
+        "id": "",
+        "name": "n4",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 72,
+          "y": 248,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "modeSelect/n5",
+        "ref": "6962",
+        "path": "16/2",
+        "depth": 2,
+        "id": "",
+        "name": "n5",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 72,
+          "y": 304,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "debugBtn2",
+        "ref": "6963",
+        "path": "17",
+        "depth": 1,
+        "id": "",
+        "name": "debugBtn2",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 1044,
+          "y": 33,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "debugBtn2/icon",
+        "ref": "6964",
+        "path": "17/0",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1044,
+          "y": 33,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "mask",
+        "ref": "6965",
+        "path": "18",
+        "depth": 1,
+        "id": "",
+        "name": "mask",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1281,
+          "y": 0,
+          "h": 720,
+          "w": 228
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg",
+        "ref": "6991",
+        "path": "19",
+        "depth": 1,
+        "id": "",
+        "name": "leftBg",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 8,
+        "rect": {
+          "x": 1281,
+          "y": 44,
+          "h": 632,
+          "w": 568
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/bg",
+        "ref": "6992",
+        "path": "19/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 713,
+          "y": 44,
+          "h": 632,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/bgRight",
+        "ref": "6993",
+        "path": "19/1",
+        "depth": 2,
+        "id": "",
+        "name": "bgRight",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1009,
+          "y": 44,
+          "h": 632,
+          "w": 104
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/titlelist",
+        "ref": "6994",
+        "path": "19/2",
+        "depth": 2,
+        "id": "",
+        "name": "titlelist",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 3,
+        "rect": {
+          "x": 722,
+          "y": 68,
+          "h": 60,
+          "w": 286
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist/",
+        "ref": "7335",
+        "path": "19/2/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "全局变量",
+        "children": 2,
+        "rect": {
+          "x": 722,
+          "y": 68,
+          "h": 60,
+          "w": 120
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist//n44",
+        "ref": "7336",
+        "path": "19/2/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "n44",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 9,
+          "y": 744,
+          "h": 60,
+          "w": 120
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist//title",
+        "ref": "7337",
+        "path": "19/2/0/1",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "全局变量",
+        "children": 0,
+        "rect": {
+          "x": 69,
+          "y": 774,
+          "h": 28,
+          "w": 96
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist/",
+        "ref": "7338",
+        "path": "19/2/1",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "全局变量",
+        "children": 2,
+        "rect": {
+          "x": 845,
+          "y": 68,
+          "h": 60,
+          "w": 120
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist//n44",
+        "ref": "7339",
+        "path": "19/2/1/0",
+        "depth": 4,
+        "id": "",
+        "name": "n44",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 132,
+          "y": 744,
+          "h": 60,
+          "w": 120
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist//title",
+        "ref": "7340",
+        "path": "19/2/1/1",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "玩家变量",
+        "children": 0,
+        "rect": {
+          "x": 192,
+          "y": 774,
+          "h": 28,
+          "w": 96
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist/",
+        "ref": "7341",
+        "path": "19/2/2",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "全局变量",
+        "children": 2,
+        "rect": {
+          "x": 968,
+          "y": 68,
+          "h": 60,
+          "w": 120
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist//n44",
+        "ref": "7342",
+        "path": "19/2/2/0",
+        "depth": 4,
+        "id": "",
+        "name": "n44",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 255,
+          "y": 744,
+          "h": 60,
+          "w": 120
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/titlelist//title",
+        "ref": "7343",
+        "path": "19/2/2/1",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "组件属性",
+        "children": 0,
+        "rect": {
+          "x": 315,
+          "y": 774,
+          "h": 28,
+          "w": 96
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/list",
+        "ref": "6995",
+        "path": "19/3",
+        "depth": 2,
+        "id": "",
+        "name": "list",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 721,
+          "y": 55,
+          "h": 609,
+          "w": 288
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList",
+        "ref": "6996",
+        "path": "19/4",
+        "depth": 2,
+        "id": "",
+        "name": "typeList",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 7,
+        "rect": {
+          "x": 1137,
+          "y": 44,
+          "h": 630,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList/",
+        "ref": "6997",
+        "path": "19/4/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "事件",
+        "children": 3,
+        "rect": {
+          "x": 1137,
+          "y": 44,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//selectBg",
+        "ref": "6998",
+        "path": "19/4/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "selectBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 44,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList//icon",
+        "ref": "6999",
+        "path": "19/4/0/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1157,
+          "y": 48,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//title",
+        "ref": "7000",
+        "path": "19/4/0/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "事件",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 83,
+          "h": 34,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList/",
+        "ref": "7001",
+        "path": "19/4/1",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "条件",
+        "children": 3,
+        "rect": {
+          "x": 1137,
+          "y": 135,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//selectBg",
+        "ref": "7002",
+        "path": "19/4/1/0",
+        "depth": 4,
+        "id": "",
+        "name": "selectBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 135,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList//icon",
+        "ref": "7003",
+        "path": "19/4/1/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1157,
+          "y": 139,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//title",
+        "ref": "7004",
+        "path": "19/4/1/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "条件",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 174,
+          "h": 34,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList/",
+        "ref": "7005",
+        "path": "19/4/2",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "动作",
+        "children": 3,
+        "rect": {
+          "x": 1137,
+          "y": 226,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//selectBg",
+        "ref": "7006",
+        "path": "19/4/2/0",
+        "depth": 4,
+        "id": "",
+        "name": "selectBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 226,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList//icon",
+        "ref": "7007",
+        "path": "19/4/2/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1157,
+          "y": 230,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//title",
+        "ref": "7008",
+        "path": "19/4/2/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "动作",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 265,
+          "h": 34,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList/",
+        "ref": "7009",
+        "path": "19/4/3",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "取值",
+        "children": 3,
+        "rect": {
+          "x": 1137,
+          "y": 317,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//selectBg",
+        "ref": "7010",
+        "path": "19/4/3/0",
+        "depth": 4,
+        "id": "",
+        "name": "selectBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 317,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList//icon",
+        "ref": "7011",
+        "path": "19/4/3/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1157,
+          "y": 321,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//title",
+        "ref": "7012",
+        "path": "19/4/3/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "取值",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 356,
+          "h": 34,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList/",
+        "ref": "7013",
+        "path": "19/4/4",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "控制",
+        "children": 3,
+        "rect": {
+          "x": 1137,
+          "y": 408,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//selectBg",
+        "ref": "7014",
+        "path": "19/4/4/0",
+        "depth": 4,
+        "id": "",
+        "name": "selectBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 408,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList//icon",
+        "ref": "7015",
+        "path": "19/4/4/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1157,
+          "y": 412,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//title",
+        "ref": "7016",
+        "path": "19/4/4/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "控制",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 447,
+          "h": 34,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList/",
+        "ref": "7017",
+        "path": "19/4/5",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "变量",
+        "children": 3,
+        "rect": {
+          "x": 1137,
+          "y": 499,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//selectBg",
+        "ref": "7018",
+        "path": "19/4/5/0",
+        "depth": 4,
+        "id": "",
+        "name": "selectBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 499,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList//icon",
+        "ref": "7019",
+        "path": "19/4/5/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1157,
+          "y": 503,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//title",
+        "ref": "7020",
+        "path": "19/4/5/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "变量",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 538,
+          "h": 34,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList/",
+        "ref": "7021",
+        "path": "19/4/6",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "自定义",
+        "children": 3,
+        "rect": {
+          "x": 1137,
+          "y": 590,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//selectBg",
+        "ref": "7022",
+        "path": "19/4/6/0",
+        "depth": 4,
+        "id": "",
+        "name": "selectBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 590,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/typeList//icon",
+        "ref": "7023",
+        "path": "19/4/6/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1157,
+          "y": 594,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/typeList//title",
+        "ref": "7024",
+        "path": "19/4/6/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "自定义",
+        "children": 0,
+        "rect": {
+          "x": 1137,
+          "y": 629,
+          "h": 34,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List",
+        "ref": "7033",
+        "path": "19/5",
+        "depth": 2,
+        "id": "",
+        "name": "type2List",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 5,
+        "rect": {
+          "x": 1022,
+          "y": 128,
+          "h": 533,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/type2List/",
+        "ref": "7034",
+        "path": "19/5/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "特效类型组",
+        "children": 3,
+        "rect": {
+          "x": 1022,
+          "y": 128,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//bg",
+        "ref": "7035",
+        "path": "19/5/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1026,
+          "y": 132,
+          "h": 72,
+          "w": 72
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//icon",
+        "ref": "7036",
+        "path": "19/5/0/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1042,
+          "y": 138,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//title",
+        "ref": "7037",
+        "path": "19/5/0/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "特效类型组",
+        "children": 0,
+        "rect": {
+          "x": 1027,
+          "y": 153,
+          "h": 24,
+          "w": 70
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List/",
+        "ref": "7038",
+        "path": "19/5/1",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "特效类型组",
+        "children": 3,
+        "rect": {
+          "x": 1022,
+          "y": 212,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//bg",
+        "ref": "7039",
+        "path": "19/5/1/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1026,
+          "y": 216,
+          "h": 72,
+          "w": 72
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//icon",
+        "ref": "7040",
+        "path": "19/5/1/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1042,
+          "y": 222,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//title",
+        "ref": "7041",
+        "path": "19/5/1/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "特效类型组",
+        "children": 0,
+        "rect": {
+          "x": 1027,
+          "y": 237,
+          "h": 24,
+          "w": 70
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List/",
+        "ref": "7042",
+        "path": "19/5/2",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "特效类型组",
+        "children": 3,
+        "rect": {
+          "x": 1022,
+          "y": 296,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//bg",
+        "ref": "7043",
+        "path": "19/5/2/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1026,
+          "y": 300,
+          "h": 72,
+          "w": 72
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//icon",
+        "ref": "7044",
+        "path": "19/5/2/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1042,
+          "y": 306,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//title",
+        "ref": "7045",
+        "path": "19/5/2/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "特效类型组",
+        "children": 0,
+        "rect": {
+          "x": 1027,
+          "y": 321,
+          "h": 24,
+          "w": 70
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List/",
+        "ref": "7046",
+        "path": "19/5/3",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "特效类型组",
+        "children": 3,
+        "rect": {
+          "x": 1022,
+          "y": 380,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//bg",
+        "ref": "7047",
+        "path": "19/5/3/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1026,
+          "y": 384,
+          "h": 72,
+          "w": 72
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//icon",
+        "ref": "7048",
+        "path": "19/5/3/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1042,
+          "y": 390,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//title",
+        "ref": "7049",
+        "path": "19/5/3/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "特效类型组",
+        "children": 0,
+        "rect": {
+          "x": 1027,
+          "y": 405,
+          "h": 24,
+          "w": 70
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List/",
+        "ref": "7050",
+        "path": "19/5/4",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "特效类型组",
+        "children": 3,
+        "rect": {
+          "x": 1022,
+          "y": 464,
+          "h": 80,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//bg",
+        "ref": "7051",
+        "path": "19/5/4/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1026,
+          "y": 468,
+          "h": 72,
+          "w": 72
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//icon",
+        "ref": "7052",
+        "path": "19/5/4/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1042,
+          "y": 474,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/type2List//title",
+        "ref": "7053",
+        "path": "19/5/4/2",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "特效类型组",
+        "children": 0,
+        "rect": {
+          "x": 1027,
+          "y": 489,
+          "h": 24,
+          "w": 70
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/searchBtn",
+        "ref": "7054",
+        "path": "19/6",
+        "depth": 2,
+        "id": "",
+        "name": "searchBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 1031,
+          "y": 61,
+          "h": 60,
+          "w": 60
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "leftBg/searchBtn/n0",
+        "ref": "7055",
+        "path": "19/6/0",
+        "depth": 3,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1045,
+          "y": 75,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "leftBg/splitLine",
+        "ref": "7056",
+        "path": "19/7",
+        "depth": 2,
+        "id": "",
+        "name": "splitLine",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1037,
+          "y": 122,
+          "h": 2,
+          "w": 48
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "deleteRange",
+        "ref": "7057",
+        "path": "20",
+        "depth": 1,
+        "id": "",
+        "name": "deleteRange",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 3,
+        "rect": {
+          "x": 1121,
+          "y": 0,
+          "h": 720,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "deleteRange/bg",
+        "ref": "7058",
+        "path": "20/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1121,
+          "y": 0,
+          "h": 720,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "deleteRange/normal",
+        "ref": "7059",
+        "path": "20/1",
+        "depth": 2,
+        "id": "",
+        "name": "normal",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1169,
+          "y": 328,
+          "h": 64,
+          "w": 64
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "deleteRange/select",
+        "ref": "7060",
+        "path": "20/2",
+        "depth": 2,
+        "id": "",
+        "name": "select",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1169,
+          "y": 328,
+          "h": 64,
+          "w": 64
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "selectorMainAnchor",
+        "ref": "7061",
+        "path": "21",
+        "depth": 1,
+        "id": "",
+        "name": "selectorMainAnchor",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1217,
+          "y": 32,
+          "h": 1,
+          "w": 1
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "searchMainAnchor",
+        "ref": "7062",
+        "path": "22",
+        "depth": 1,
+        "id": "",
+        "name": "searchMainAnchor",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1113,
+          "y": 44,
+          "h": 1,
+          "w": 1
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "btn_save_jump",
+        "ref": "7063",
+        "path": "23",
+        "depth": 1,
+        "id": "",
+        "name": "btn_save_jump",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 776,
+          "y": 127,
+          "h": 46,
+          "w": 359
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "btn_save_jump/bg",
+        "ref": "7064",
+        "path": "23/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 761.5,
+          "y": 127,
+          "h": 46,
+          "w": 359
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "btn_save_jump/text_tip",
+        "ref": "7065",
+        "path": "23/1",
+        "depth": 2,
+        "id": "",
+        "name": "text_tip",
+        "cls": "miniui.GRichTextField",
+        "text": "保存成功，点击\"添加组\" [color=#2981ED]查看[/color]",
+        "children": 0,
+        "rect": {
+          "x": 761.5,
+          "y": 127,
+          "h": 32,
+          "w": 320
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "saveTips",
+        "ref": "7066",
+        "path": "24",
+        "depth": 1,
+        "id": "",
+        "name": "saveTips",
+        "cls": "miniui.GBasicTextField",
+        "text": "自动保存完成",
+        "children": 0,
+        "rect": {
+          "x": 575,
+          "y": 154,
+          "h": 25,
+          "w": 132
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "blockCode",
+        "ref": "7225",
+        "path": "25",
+        "depth": 1,
+        "id": "",
+        "name": "blockCode",
+        "cls": "miniui.GGroup",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1281
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "selectorMain",
+        "ref": "7226",
+        "path": "26",
+        "depth": 1,
+        "id": "",
+        "name": "selectorMain",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 1393,
+          "y": 47,
+          "h": 624,
+          "w": 800
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "selectorMain/rightBG",
+        "ref": "7227",
+        "path": "26/0",
+        "depth": 2,
+        "id": "",
+        "name": "rightBG",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1313,
+          "y": 47,
+          "h": 624,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "selectorMain/selecttypelist",
+        "ref": "7228",
+        "path": "26/1",
+        "depth": 2,
+        "id": "",
+        "name": "selecttypelist",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1313,
+          "y": 77,
+          "h": 568,
+          "w": 72
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp",
+        "ref": "7229",
+        "path": "27",
+        "depth": 1,
+        "id": "",
+        "name": "previewTmp",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 8,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1300
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "previewTmp/n0",
+        "ref": "7230",
+        "path": "27/0",
+        "depth": 2,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1300
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/n3",
+        "ref": "7231",
+        "path": "27/1",
+        "depth": 2,
+        "id": "",
+        "name": "n3",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 453,
+          "y": 48,
+          "h": 624,
+          "w": 773
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/n4",
+        "ref": "7232",
+        "path": "27/2",
+        "depth": 2,
+        "id": "",
+        "name": "n4",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 72,
+          "y": 48,
+          "h": 624,
+          "w": 352
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/blockList",
+        "ref": "7233",
+        "path": "27/3",
+        "depth": 2,
+        "id": "",
+        "name": "blockList",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 460,
+          "y": 73,
+          "h": 567,
+          "w": 758
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/blockList/",
+        "ref": "7234",
+        "path": "27/3/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 460,
+          "y": 73,
+          "h": 567,
+          "w": 1018
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/blockList//",
+        "ref": "7304",
+        "path": "27/3/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 460,
+          "y": 73,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/n5",
+        "ref": "7235",
+        "path": "27/4",
+        "depth": 2,
+        "id": "",
+        "name": "n5",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 453,
+          "y": 511,
+          "h": 160,
+          "w": 773
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/btnOK",
+        "ref": "7236",
+        "path": "27/5",
+        "depth": 2,
+        "id": "",
+        "name": "btnOK",
+        "cls": "miniui.GButton",
+        "text": "确定添加",
+        "children": 2,
+        "rect": {
+          "x": 865,
+          "y": 575,
+          "h": 64,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/btnOK/icon",
+        "ref": "7237",
+        "path": "27/5/0",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 865,
+          "y": 575,
+          "h": 64,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/btnOK/title",
+        "ref": "7238",
+        "path": "27/5/1",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "确定添加",
+        "children": 0,
+        "rect": {
+          "x": 865,
+          "y": 511,
+          "h": 64,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/btnCancel",
+        "ref": "7239",
+        "path": "27/6",
+        "depth": 2,
+        "id": "",
+        "name": "btnCancel",
+        "cls": "miniui.GButton",
+        "text": "取消",
+        "children": 2,
+        "rect": {
+          "x": 652,
+          "y": 576,
+          "h": 64,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/btnCancel/icon",
+        "ref": "7240",
+        "path": "27/6/0",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 652,
+          "y": 576,
+          "h": 64,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/btnCancel/title",
+        "ref": "7241",
+        "path": "27/6/1",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "取消",
+        "children": 0,
+        "rect": {
+          "x": 652,
+          "y": 540,
+          "h": 46,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList",
+        "ref": "7242",
+        "path": "27/7",
+        "depth": 2,
+        "id": "",
+        "name": "desList",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 71,
+          "y": 48,
+          "h": 624,
+          "w": 352
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList/",
+        "ref": "7243",
+        "path": "27/7/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 11,
+        "rect": {
+          "x": 71,
+          "y": 48,
+          "h": 624,
+          "w": 352
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//n0",
+        "ref": "7244",
+        "path": "27/7/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GBasicTextField",
+        "text": "模板名称",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 65,
+          "h": 23,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//tempName",
+        "ref": "7245",
+        "path": "27/7/0/1",
+        "depth": 4,
+        "id": "",
+        "name": "tempName",
+        "cls": "miniui.GBasicTextField",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 68,
+          "h": 34,
+          "w": 52
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//n2",
+        "ref": "7246",
+        "path": "27/7/0/2",
+        "depth": 4,
+        "id": "",
+        "name": "n2",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 154,
+          "h": 1,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//n3",
+        "ref": "7247",
+        "path": "27/7/0/3",
+        "depth": 4,
+        "id": "",
+        "name": "n3",
+        "cls": "miniui.GBasicTextField",
+        "text": "介绍",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 174,
+          "h": 23,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//des",
+        "ref": "7248",
+        "path": "27/7/0/4",
+        "depth": 4,
+        "id": "",
+        "name": "des",
+        "cls": "miniui.GBasicTextField",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 113,
+          "h": 98,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//n5",
+        "ref": "7249",
+        "path": "27/7/0/5",
+        "depth": 4,
+        "id": "",
+        "name": "n5",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 327,
+          "h": 1,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//n6",
+        "ref": "7250",
+        "path": "27/7/0/6",
+        "depth": 4,
+        "id": "",
+        "name": "n6",
+        "cls": "miniui.GBasicTextField",
+        "text": "触发器结构",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 351,
+          "h": 23,
+          "w": 100
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//eventListBg",
+        "ref": "7251",
+        "path": "27/7/0/7",
+        "depth": 4,
+        "id": "",
+        "name": "eventListBg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 393,
+          "h": 246,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//n8",
+        "ref": "7252",
+        "path": "27/7/0/8",
+        "depth": 4,
+        "id": "",
+        "name": "n8",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 114,
+          "y": 410,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//groupName",
+        "ref": "7253",
+        "path": "27/7/0/9",
+        "depth": 4,
+        "id": "",
+        "name": "groupName",
+        "cls": "miniui.GBasicTextField",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 149,
+          "y": 373,
+          "h": 34,
+          "w": 76
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "previewTmp/desList//n10",
+        "ref": "7254",
+        "path": "27/7/0/10",
+        "depth": 4,
+        "id": "",
+        "name": "n10",
+        "cls": "miniui.GGroup",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 95,
+          "y": 327,
+          "h": 312,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "tempList",
+        "ref": "7255",
+        "path": "28",
+        "depth": 1,
+        "id": "",
+        "name": "tempList",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 7,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "tempList/n4",
+        "ref": "7256",
+        "path": "28/0",
+        "depth": 2,
+        "id": "",
+        "name": "n4",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/n1",
+        "ref": "7257",
+        "path": "28/1",
+        "depth": 2,
+        "id": "",
+        "name": "n1",
+        "cls": "miniui.GButton",
+        "text": "推荐模板",
+        "children": 2,
+        "rect": {
+          "x": 125,
+          "y": 53,
+          "h": 64,
+          "w": 136
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/n1/icon",
+        "ref": "7258",
+        "path": "28/1/0",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 125,
+          "y": 53,
+          "h": 64,
+          "w": 136
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/n1/title",
+        "ref": "7259",
+        "path": "28/1/1",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "推荐模板",
+        "children": 0,
+        "rect": {
+          "x": 125,
+          "y": -11,
+          "h": 64,
+          "w": 136
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/n5",
+        "ref": "7260",
+        "path": "28/2",
+        "depth": 2,
+        "id": "",
+        "name": "n5",
+        "cls": "miniui.GButton",
+        "text": "我的模板",
+        "children": 2,
+        "rect": {
+          "x": 294,
+          "y": 53,
+          "h": 64,
+          "w": 136
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/n5/icon",
+        "ref": "7261",
+        "path": "28/2/0",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 294,
+          "y": 53,
+          "h": 64,
+          "w": 136
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/n5/title",
+        "ref": "7262",
+        "path": "28/2/1",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "我的模板",
+        "children": 0,
+        "rect": {
+          "x": 294,
+          "y": -11,
+          "h": 64,
+          "w": 136
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/tmpList",
+        "ref": "7263",
+        "path": "28/3",
+        "depth": 2,
+        "id": "",
+        "name": "tmpList",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 112,
+          "y": 139,
+          "h": 557,
+          "w": 1056
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/closeBtn",
+        "ref": "7284",
+        "path": "28/4",
+        "depth": 2,
+        "id": "",
+        "name": "closeBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 1115,
+          "y": 61,
+          "h": 48,
+          "w": 48
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/closeBtn/icon",
+        "ref": "7285",
+        "path": "28/4/0",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1115,
+          "y": 61,
+          "h": 48,
+          "w": 48
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "tempList/n6",
+        "ref": "7286",
+        "path": "28/5",
+        "depth": 2,
+        "id": "",
+        "name": "n6",
+        "cls": "miniui.GBasicTextField",
+        "text": "模板为空",
+        "children": 0,
+        "rect": {
+          "x": 640,
+          "y": 334,
+          "h": 33,
+          "w": 112
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "tempList/n7",
+        "ref": "7287",
+        "path": "28/6",
+        "depth": 2,
+        "id": "",
+        "name": "n7",
+        "cls": "miniui.GBasicTextField",
+        "text": "可在“触发器组—更多—保存模板”中保存",
+        "children": 0,
+        "rect": {
+          "x": 640,
+          "y": 390,
+          "h": 28,
+          "w": 456
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "savePreviewTmp",
+        "ref": "7288",
+        "path": "29",
+        "depth": 1,
+        "id": "",
+        "name": "savePreviewTmp",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 8,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1300
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "savePreviewTmp/n0",
+        "ref": "7289",
+        "path": "29/0",
+        "depth": 2,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1300
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/btn_cancel",
+        "ref": "7290",
+        "path": "29/1",
+        "depth": 2,
+        "id": "",
+        "name": "btn_cancel",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 570,
+          "y": 596,
+          "h": 60,
+          "w": 60
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/btn_cancel/n0",
+        "ref": "7291",
+        "path": "29/1/0",
+        "depth": 3,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 570,
+          "y": 596,
+          "h": 60,
+          "w": 60
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/btn_ok",
+        "ref": "7292",
+        "path": "29/2",
+        "depth": 2,
+        "id": "",
+        "name": "btn_ok",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 652,
+          "y": 597,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/btn_ok/icon",
+        "ref": "7293",
+        "path": "29/2/0",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 652,
+          "y": 597,
+          "h": 56,
+          "w": 56
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/btn_ok/title",
+        "ref": "7294",
+        "path": "29/2/1",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 646,
+          "y": 630,
+          "h": 24,
+          "w": 68
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/btn_name",
+        "ref": "7295",
+        "path": "29/3",
+        "depth": 2,
+        "id": "",
+        "name": "btn_name",
+        "cls": "miniui.GButton",
+        "text": "触发器模板1",
+        "children": 1,
+        "rect": {
+          "x": 527,
+          "y": 36,
+          "h": 37,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/btn_name/title",
+        "ref": "7296",
+        "path": "29/3/0",
+        "depth": 3,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "触发器模板1",
+        "children": 0,
+        "rect": {
+          "x": 527,
+          "y": 36,
+          "h": 37,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/n16",
+        "ref": "7297",
+        "path": "29/4",
+        "depth": 2,
+        "id": "",
+        "name": "n16",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 718,
+          "y": 40,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/n16/icon",
+        "ref": "7298",
+        "path": "29/4/0",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 718,
+          "y": 40,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/n17",
+        "ref": "7299",
+        "path": "29/5",
+        "depth": 2,
+        "id": "",
+        "name": "n17",
+        "cls": "miniui.GBasicTextField",
+        "text": "保存后可以在“添加组--我的模板”中使用，提高编程效率",
+        "children": 0,
+        "rect": {
+          "x": 636,
+          "y": 114,
+          "h": 28,
+          "w": 628
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/n3",
+        "ref": "7300",
+        "path": "29/6",
+        "depth": 2,
+        "id": "",
+        "name": "n3",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 178,
+          "y": 180,
+          "h": 396,
+          "w": 922
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/blockList",
+        "ref": "7301",
+        "path": "29/7",
+        "depth": 2,
+        "id": "",
+        "name": "blockList",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 214,
+          "y": 181,
+          "h": 390,
+          "w": 857
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/blockList/",
+        "ref": "7302",
+        "path": "29/7/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 214,
+          "y": 181,
+          "h": 567,
+          "w": 1018
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "savePreviewTmp/blockList//",
+        "ref": "7305",
+        "path": "29/7/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 214,
+          "y": 181,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode",
+        "ref": "7306",
+        "path": "30",
+        "depth": 1,
+        "id": "",
+        "name": "topTouchNode",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 4,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/tipsRoot",
+        "ref": "7307",
+        "path": "30/0",
+        "depth": 2,
+        "id": "",
+        "name": "tipsRoot",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/tipsRoot/",
+        "ref": "7308",
+        "path": "30/0/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 4,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 108,
+          "w": 200
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/tipsRoot//n1",
+        "ref": "7309",
+        "path": "30/0/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "n1",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/tipsRoot//n0",
+        "ref": "7310",
+        "path": "30/0/0/1",
+        "depth": 4,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 16,
+          "w": 16
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/tipsRoot//bg",
+        "ref": "7311",
+        "path": "30/0/0/2",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": -100,
+          "y": -106,
+          "h": 92,
+          "w": 200
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/tipsRoot//n2",
+        "ref": "7312",
+        "path": "30/0/0/3",
+        "depth": 4,
+        "id": "",
+        "name": "n2",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1.9073486328125e-06,
+          "y": 0,
+          "h": 14,
+          "w": 22
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/tipsRoot/tipsContent",
+        "ref": "7313",
+        "path": "30/0/1",
+        "depth": 3,
+        "id": "",
+        "name": "tipsContent",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/itemTipsRoot",
+        "ref": "7314",
+        "path": "30/1",
+        "depth": 2,
+        "id": "",
+        "name": "itemTipsRoot",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "topTouchNode/itemTipsRoot/",
+        "ref": "7315",
+        "path": "30/1/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 224,
+          "w": 272
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/itemTipsRoot//bg",
+        "ref": "7316",
+        "path": "30/1/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 224,
+          "w": 272
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/itemTipsRoot/itemTipsContent",
+        "ref": "7317",
+        "path": "30/1/1",
+        "depth": 3,
+        "id": "",
+        "name": "itemTipsContent",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/CenterTipsRoot",
+        "ref": "7318",
+        "path": "30/2",
+        "depth": 2,
+        "id": "",
+        "name": "CenterTipsRoot",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "topTouchNode/CenterTipsRoot/",
+        "ref": "7319",
+        "path": "30/2/0",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 4,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 224,
+          "w": 612
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/CenterTipsRoot//bg",
+        "ref": "7320",
+        "path": "30/2/0/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "h": 224,
+          "w": 612
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/CenterTipsRoot//title",
+        "ref": "7321",
+        "path": "30/2/0/1",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 24,
+          "y": -15,
+          "h": 39,
+          "w": 87
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/CenterTipsRoot//info",
+        "ref": "7322",
+        "path": "30/2/0/2",
+        "depth": 4,
+        "id": "",
+        "name": "info",
+        "cls": "miniui.GBasicTextField",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 18,
+          "y": -39,
+          "h": 118,
+          "w": 564
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/CenterTipsRoot//closeBtn",
+        "ref": "7323",
+        "path": "30/2/0/3",
+        "depth": 4,
+        "id": "",
+        "name": "closeBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 565,
+          "y": 16,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode/",
+        "ref": "7325",
+        "path": "30/3",
+        "depth": 2,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 3,
+        "rect": {
+          "x": 640,
+          "y": 360,
+          "h": 160,
+          "w": 340
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode//bg",
+        "ref": "7326",
+        "path": "30/3/0",
+        "depth": 3,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 470,
+          "y": 280,
+          "h": 164,
+          "w": 344
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode//tip",
+        "ref": "7327",
+        "path": "30/3/1",
+        "depth": 3,
+        "id": "",
+        "name": "tip",
+        "cls": "miniui.GBasicTextField",
+        "text": "添加触发器",
+        "children": 0,
+        "rect": {
+          "x": 470,
+          "y": 368,
+          "h": 36,
+          "w": 340
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "topTouchNode//name",
+        "ref": "7328",
+        "path": "30/3/2",
+        "depth": 3,
+        "id": "",
+        "name": "name",
+        "cls": "miniui.GBasicTextField",
+        "text": "世界组件1",
+        "children": 0,
+        "rect": {
+          "x": 475,
+          "y": 320,
+          "h": 29,
+          "w": 333
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList",
+        "ref": "6966",
+        "path": "31",
+        "depth": 1,
+        "id": "",
+        "name": "eventList",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 1,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "eventList/bg",
+        "ref": "6967",
+        "path": "31/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 159,
+          "y": 0,
+          "h": 720,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/bgMask",
+        "ref": "6968",
+        "path": "31/1",
+        "depth": 2,
+        "id": "",
+        "name": "bgMask",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 157,
+          "y": 0,
+          "h": 720,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/list",
+        "ref": "6969",
+        "path": "31/2",
+        "depth": 2,
+        "id": "",
+        "name": "list",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 157,
+          "y": 0,
+          "h": 576,
+          "w": 400
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "eventList/addBtn",
+        "ref": "6970",
+        "path": "31/3",
+        "depth": 2,
+        "id": "",
+        "name": "addBtn",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 2,
+        "rect": {
+          "x": 189,
+          "y": 602,
+          "h": 64,
+          "w": 336
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/addBtn/bg",
+        "ref": "6971",
+        "path": "31/3/0",
+        "depth": 3,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 189,
+          "y": 602,
+          "h": 64,
+          "w": 336
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/addBtn/n4",
+        "ref": "6972",
+        "path": "31/3/1",
+        "depth": 3,
+        "id": "",
+        "name": "n4",
+        "cls": "miniui.GBasicTextField",
+        "text": "+添加组",
+        "children": 0,
+        "rect": {
+          "x": 314,
+          "y": 621,
+          "h": 28,
+          "w": 86
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMask",
+        "ref": "6973",
+        "path": "31/4",
+        "depth": 2,
+        "id": "",
+        "name": "eventMask",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "eventList/eventMenu",
+        "ref": "6974",
+        "path": "31/5",
+        "depth": 2,
+        "id": "",
+        "name": "eventMenu",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 1561,
+          "y": 495,
+          "h": 300,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "eventList/eventMenu/n0",
+        "ref": "6975",
+        "path": "31/5/0",
+        "depth": 3,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1545,
+          "y": 479,
+          "h": 261,
+          "w": 204
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/rename",
+        "ref": "6976",
+        "path": "31/5/1",
+        "depth": 3,
+        "id": "",
+        "name": "rename",
+        "cls": "miniui.GButton",
+        "text": "重命名",
+        "children": 2,
+        "rect": {
+          "x": 1561,
+          "y": 496,
+          "h": 56,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/rename/title",
+        "ref": "6977",
+        "path": "31/5/1/0",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "重命名",
+        "children": 0,
+        "rect": {
+          "x": 1585,
+          "y": 484,
+          "h": 29,
+          "w": 84
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/rename/icon",
+        "ref": "6978",
+        "path": "31/5/1/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1676,
+          "y": 510,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/copy",
+        "ref": "6979",
+        "path": "31/5/2",
+        "depth": 3,
+        "id": "",
+        "name": "copy",
+        "cls": "miniui.GButton",
+        "text": "复制",
+        "children": 2,
+        "rect": {
+          "x": 1561,
+          "y": 553,
+          "h": 56,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/copy/title",
+        "ref": "6980",
+        "path": "31/5/2/0",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "复制",
+        "children": 0,
+        "rect": {
+          "x": 1585,
+          "y": 541,
+          "h": 29,
+          "w": 84
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/copy/icon",
+        "ref": "6981",
+        "path": "31/5/2/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1676,
+          "y": 567,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/show",
+        "ref": "6982",
+        "path": "31/5/3",
+        "depth": 3,
+        "id": "",
+        "name": "show",
+        "cls": "miniui.GButton",
+        "text": "显示",
+        "children": 2,
+        "rect": {
+          "x": 1561,
+          "y": 610,
+          "h": 56,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/show/title",
+        "ref": "6983",
+        "path": "31/5/3/0",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "显示",
+        "children": 0,
+        "rect": {
+          "x": 1585,
+          "y": 598,
+          "h": 29,
+          "w": 84
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/show/icon",
+        "ref": "6984",
+        "path": "31/5/3/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1676,
+          "y": 624,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/save",
+        "ref": "6985",
+        "path": "31/5/4",
+        "depth": 3,
+        "id": "",
+        "name": "save",
+        "cls": "miniui.GButton",
+        "text": "存为模板",
+        "children": 2,
+        "rect": {
+          "x": 1561,
+          "y": 610,
+          "h": 56,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/save/title",
+        "ref": "6986",
+        "path": "31/5/4/0",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "存为模板",
+        "children": 0,
+        "rect": {
+          "x": 1585,
+          "y": 598,
+          "h": 29,
+          "w": 84
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/save/icon",
+        "ref": "6987",
+        "path": "31/5/4/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1676,
+          "y": 624,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/delete",
+        "ref": "6988",
+        "path": "31/5/5",
+        "depth": 3,
+        "id": "",
+        "name": "delete",
+        "cls": "miniui.GButton",
+        "text": "删除",
+        "children": 2,
+        "rect": {
+          "x": 1560,
+          "y": 667,
+          "h": 56,
+          "w": 172
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/delete/title",
+        "ref": "6989",
+        "path": "31/5/5/0",
+        "depth": 4,
+        "id": "",
+        "name": "title",
+        "cls": "miniui.GBasicTextField",
+        "text": "删除",
+        "children": 0,
+        "rect": {
+          "x": 1584,
+          "y": 655,
+          "h": 29,
+          "w": 84
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "eventList/eventMenu/delete/icon",
+        "ref": "6990",
+        "path": "31/5/5/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1675,
+          "y": 681,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr",
+        "ref": "7067",
+        "path": "32",
+        "depth": 1,
+        "id": "",
+        "name": "workspacemgr",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 8,
+        "rect": {
+          "x": 1,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/mask",
+        "ref": "7068",
+        "path": "32/0",
+        "depth": 2,
+        "id": "",
+        "name": "mask",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1,
+          "y": 0,
+          "h": 720,
+          "w": 1280
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/n13",
+        "ref": "7069",
+        "path": "32/1",
+        "depth": 2,
+        "id": "",
+        "name": "n13",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 159,
+          "y": 0,
+          "h": 720,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/listMask",
+        "ref": "7070",
+        "path": "32/2",
+        "depth": 2,
+        "id": "",
+        "name": "listMask",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 161,
+          "y": 0,
+          "h": 720,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/list",
+        "ref": "7071",
+        "path": "32/3",
+        "depth": 2,
+        "id": "",
+        "name": "list",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 159,
+          "y": 0,
+          "h": 720,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace",
+        "ref": "7072",
+        "path": "32/4",
+        "depth": 2,
+        "id": "",
+        "name": "compScriptWorkspace",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 3,
+        "rect": {
+          "x": 159,
+          "y": 0,
+          "h": 720,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/name",
+        "ref": "7073",
+        "path": "32/4/0",
+        "depth": 3,
+        "id": "",
+        "name": "name",
+        "cls": "miniui.GBasicTextField",
+        "text": "世界组件",
+        "children": 0,
+        "rect": {
+          "x": 179,
+          "y": -28,
+          "h": 44,
+          "w": 264
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list",
+        "ref": "7074",
+        "path": "32/4/1",
+        "depth": 3,
+        "id": "",
+        "name": "list",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 15,
+        "rect": {
+          "x": 159,
+          "y": 142,
+          "h": 578,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7075",
+        "path": "32/4/1/0",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 159,
+          "y": 142,
+          "h": 56,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7077",
+        "path": "32/4/1/1",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 198,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7085",
+        "path": "32/4/1/2",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 286,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7093",
+        "path": "32/4/1/3",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 374,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7101",
+        "path": "32/4/1/4",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 159,
+          "y": 462,
+          "h": 56,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7103",
+        "path": "32/4/1/5",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 518,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7111",
+        "path": "32/4/1/6",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 606,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7119",
+        "path": "32/4/1/7",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 694,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7127",
+        "path": "32/4/1/8",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 159,
+          "y": 782,
+          "h": 56,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7129",
+        "path": "32/4/1/9",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 838,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7137",
+        "path": "32/4/1/10",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 926,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7145",
+        "path": "32/4/1/11",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 1014,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7153",
+        "path": "32/4/1/12",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 1102,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7161",
+        "path": "32/4/1/13",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 1190,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/list/",
+        "ref": "7169",
+        "path": "32/4/1/14",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 159,
+          "y": 1278,
+          "h": 88,
+          "w": 304
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/searchComp",
+        "ref": "7177",
+        "path": "32/4/2",
+        "depth": 3,
+        "id": "",
+        "name": "searchComp",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 5,
+        "rect": {
+          "x": 179,
+          "y": 74,
+          "h": 56,
+          "w": 264
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/searchComp/n0",
+        "ref": "7178",
+        "path": "32/4/2/0",
+        "depth": 4,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 179,
+          "y": 74,
+          "h": 56,
+          "w": 264
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/searchComp/input",
+        "ref": "7179",
+        "path": "32/4/2/1",
+        "depth": 4,
+        "id": "",
+        "name": "input",
+        "cls": "miniui.GTextInput",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 190,
+          "y": 86,
+          "h": 39,
+          "w": 242
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/searchComp/inputTipIcon",
+        "ref": "7180",
+        "path": "32/4/2/2",
+        "depth": 4,
+        "id": "",
+        "name": "inputTipIcon",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 191,
+          "y": 90,
+          "h": 27,
+          "w": 27
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/searchComp/inputTipTxt",
+        "ref": "7181",
+        "path": "32/4/2/3",
+        "depth": 4,
+        "id": "",
+        "name": "inputTipTxt",
+        "cls": "miniui.GBasicTextField",
+        "text": "搜索",
+        "children": 0,
+        "rect": {
+          "x": 221,
+          "y": 94,
+          "h": 23,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/compScriptWorkspace/searchComp/closeSearch",
+        "ref": "7182",
+        "path": "32/4/2/4",
+        "depth": 4,
+        "id": "",
+        "name": "closeSearch",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 407,
+          "y": 90,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/compScriptMask",
+        "ref": "7184",
+        "path": "32/5",
+        "depth": 2,
+        "id": "",
+        "name": "compScriptMask",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1,
+          "y": 0,
+          "h": 720,
+          "w": 1560
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/bindComp",
+        "ref": "7185",
+        "path": "32/6",
+        "depth": 2,
+        "id": "",
+        "name": "bindComp",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 1270,
+          "y": 752,
+          "h": 262,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/bindComp/bg",
+        "ref": "7186",
+        "path": "32/6/0",
+        "depth": 3,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1270,
+          "y": 752,
+          "h": 262,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/bindComp/close",
+        "ref": "7187",
+        "path": "32/6/1",
+        "depth": 3,
+        "id": "",
+        "name": "close",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 1438,
+          "y": 760,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/bindComp/close/icon",
+        "ref": "7188",
+        "path": "32/6/1/0",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1438,
+          "y": 760,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/bindComp/n4",
+        "ref": "7189",
+        "path": "32/6/2",
+        "depth": 3,
+        "id": "",
+        "name": "n4",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1286,
+          "y": 760,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/bindComp/bg2",
+        "ref": "7190",
+        "path": "32/6/3",
+        "depth": 3,
+        "id": "",
+        "name": "bg2",
+        "cls": "miniui.GImage",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1278,
+          "y": 800,
+          "h": 206,
+          "w": 200
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/bindComp/n7",
+        "ref": "7191",
+        "path": "32/6/4",
+        "depth": 3,
+        "id": "",
+        "name": "n7",
+        "cls": "miniui.GBasicTextField",
+        "text": "查看引用",
+        "children": 0,
+        "rect": {
+          "x": 1319,
+          "y": 760,
+          "h": 23,
+          "w": 80
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/bindComp/list",
+        "ref": "7192",
+        "path": "32/6/5",
+        "depth": 3,
+        "id": "",
+        "name": "list",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1298,
+          "y": 819,
+          "h": 176,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp",
+        "ref": "7193",
+        "path": "32/7",
+        "depth": 2,
+        "id": "",
+        "name": "quickMenuComp",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 4,
+        "rect": {
+          "x": 1031,
+          "y": 759,
+          "h": 223,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/n0",
+        "ref": "7194",
+        "path": "32/7/0",
+        "depth": 3,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1031,
+          "y": 759,
+          "h": 223,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList",
+        "ref": "7195",
+        "path": "32/7/1",
+        "depth": 3,
+        "id": "",
+        "name": "btnList",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 4,
+        "rect": {
+          "x": 1031,
+          "y": 759,
+          "h": 223,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList/",
+        "ref": "7196",
+        "path": "32/7/1/0",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "重命名",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 759,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList/",
+        "ref": "7199",
+        "path": "32/7/1/1",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "编辑组件卡片",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 815,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList/",
+        "ref": "7202",
+        "path": "32/7/1/2",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "复制",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 871,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList/",
+        "ref": "7205",
+        "path": "32/7/1/3",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "删除",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 927,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/n0_",
+        "ref": "7208",
+        "path": "32/7/2",
+        "depth": 3,
+        "id": "",
+        "name": "n0_",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 1031,
+          "y": 759,
+          "h": 337,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList_",
+        "ref": "7209",
+        "path": "32/7/3",
+        "depth": 3,
+        "id": "",
+        "name": "btnList_",
+        "cls": "miniui.GList",
+        "text": "",
+        "children": 5,
+        "rect": {
+          "x": 1031,
+          "y": 759,
+          "h": 337,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList_/",
+        "ref": "7210",
+        "path": "32/7/3/0",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "重命名",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 759,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList_/",
+        "ref": "7213",
+        "path": "32/7/3/1",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "编辑组件卡片",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 815,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList_/",
+        "ref": "7216",
+        "path": "32/7/3/2",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "查看引用",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 871,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList_/",
+        "ref": "7219",
+        "path": "32/7/3/3",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "复制",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 927,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "workspacemgr/quickMenuComp/btnList_/",
+        "ref": "7222",
+        "path": "32/7/3/4",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "删除",
+        "children": 2,
+        "rect": {
+          "x": 1031,
+          "y": 983,
+          "h": 56,
+          "w": 216
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      }
+    ],
+    "ok": true,
+    "count": 296,
+    "epoch": 37,
+    "ms": 204,
+    "truncated": true,
+    "size": {}
+  }
+}

@@ -136,6 +136,23 @@ before the plugin is loaded.
 | `MWRC_DUMPS` | unset | Root of the decompiled Mini World client Lua dump. Used only by `python tools/gen_official_contract.py` to re-extract and verify `contract/official_catalog.json`; normal operation uses the committed catalog. When unset, the dump comparison is skipped explicitly. |
 | `MWRC_MCP_TEXT` | `auto` | How successful results are rendered in the model-facing text block. `auto` pretty-prints small payloads and summarizes large ones; `summary` always summarizes; `json` restores the legacy one-line envelope. `structuredContent` is unchanged in every mode. |
 
+## Live UI control (`fgui`)
+
+`fgui` is the runtime FairyGUI facade, ported from the former `ui-agent` plugin:
+
+| action | what it does |
+|---|---|
+| `session` | `mode=control` takes a short lease; acting requires it |
+| `snapshot` / `find` / `hit` | tree, by-name lookup, and the topmost node at a screen point |
+| `act` | click / set text / focus / scroll / back (guarded words need `confirm=true`) |
+| `wait` | wait for exists / visible / gone / text |
+| `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first |
+| `events` / `screen` | click ring buffer, and the strata/root listing |
+
+The capture is two-phase: `shot` returns `pending=true` with `path` and
+`fallback_path`; the game writes the frame a moment later, so poll those files.
+Details: `knowledge/ui-agent/`.
+
 ## Tool surface
 
 The live registry advertises **41 tools**. Under them sit the same

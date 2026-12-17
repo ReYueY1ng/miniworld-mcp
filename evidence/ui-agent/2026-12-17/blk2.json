@@ -1,0 +1,533 @@
+{
+  "success": true,
+  "result": {
+    "nodes": [
+      {
+        "name_path": "",
+        "ref": "7329",
+        "path": "",
+        "depth": 0,
+        "id": "",
+        "name": "BlockRootNode",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 640,
+          "y": 8,
+          "h": 0,
+          "w": 0
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004",
+        "ref": "7494",
+        "path": "0",
+        "depth": 1,
+        "id": "",
+        "name": "1_1_v179748458910004",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 6,
+        "rect": {
+          "x": 5,
+          "y": 438,
+          "h": 64,
+          "w": 193
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/bg",
+        "ref": "7495",
+        "path": "0/0",
+        "depth": 2,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 5,
+          "y": 438,
+          "h": 90,
+          "w": 271.40625
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/icon",
+        "ref": "7496",
+        "path": "0/1",
+        "depth": 2,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 41,
+          "y": 470,
+          "h": 40,
+          "w": 40
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/blockName",
+        "ref": "7497",
+        "path": "0/2",
+        "depth": 2,
+        "id": "",
+        "name": "blockName",
+        "cls": "miniui.GBasicTextField",
+        "text": "当游戏创建1",
+        "children": 0,
+        "rect": {
+          "x": 6,
+          "y": 436,
+          "h": 26,
+          "w": 280
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/left",
+        "ref": "7498",
+        "path": "0/3",
+        "depth": 2,
+        "id": "",
+        "name": "left",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 5,
+          "y": 497.86666870117,
+          "h": 120.13333129883,
+          "w": 20
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/",
+        "ref": "7499",
+        "path": "0/4",
+        "depth": 2,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GBasicTextField",
+        "text": "当游戏创建",
+        "children": 0,
+        "rect": {
+          "x": 78,
+          "y": 458.5,
+          "h": 23,
+          "w": 100
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006",
+        "ref": "7616",
+        "path": "0/5",
+        "depth": 2,
+        "id": "",
+        "name": "1_2_v179748466910006",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 8,
+        "rect": {
+          "x": 23,
+          "y": 500,
+          "h": 64,
+          "w": 422
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/bg",
+        "ref": "7617",
+        "path": "0/5/0",
+        "depth": 3,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 23,
+          "y": 500,
+          "h": 64,
+          "w": 422
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/icon",
+        "ref": "7618",
+        "path": "0/5/1",
+        "depth": 3,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 39,
+          "y": 516,
+          "h": 32,
+          "w": 32
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/",
+        "ref": "7619",
+        "path": "0/5/2",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GBasicTextField",
+        "text": "输出",
+        "children": 0,
+        "rect": {
+          "x": 81,
+          "y": 520.5,
+          "h": 23,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/comboBox",
+        "ref": "7620",
+        "path": "0/5/3",
+        "depth": 3,
+        "id": "",
+        "name": "comboBox",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 3,
+        "rect": {
+          "x": 126,
+          "y": 512,
+          "h": 40,
+          "w": 81
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/comboBox/bgStroke",
+        "ref": "7621",
+        "path": "0/5/3/0",
+        "depth": 4,
+        "id": "",
+        "name": "bgStroke",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 125,
+          "y": 511,
+          "h": 40,
+          "w": 81
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/comboBox/moreIcon",
+        "ref": "7622",
+        "path": "0/5/3/1",
+        "depth": 4,
+        "id": "",
+        "name": "moreIcon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 191,
+          "y": 532,
+          "h": 16,
+          "w": 16
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/comboBox/text",
+        "ref": "7623",
+        "path": "0/5/3/2",
+        "depth": 4,
+        "id": "",
+        "name": "text",
+        "cls": "miniui.GBasicTextField",
+        "text": "日志",
+        "children": 0,
+        "rect": {
+          "x": 136,
+          "y": 532,
+          "h": 23,
+          "w": 40
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/inputComboBoxIcon",
+        "ref": "7624",
+        "path": "0/5/4",
+        "depth": 3,
+        "id": "",
+        "name": "inputComboBoxIcon",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 5,
+        "rect": {
+          "x": 212,
+          "y": 512,
+          "h": 40,
+          "w": 183
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/inputComboBoxIcon/bg",
+        "ref": "7625",
+        "path": "0/5/4/0",
+        "depth": 4,
+        "id": "",
+        "name": "bg",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 212,
+          "y": 512,
+          "h": 40,
+          "w": 183
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/inputComboBoxIcon/icon",
+        "ref": "7626",
+        "path": "0/5/4/1",
+        "depth": 4,
+        "id": "",
+        "name": "icon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 233,
+          "y": 532,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": false
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/inputComboBoxIcon/moreIcon",
+        "ref": "7627",
+        "path": "0/5/4/2",
+        "depth": 4,
+        "id": "",
+        "name": "moreIcon",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 377,
+          "y": 532,
+          "h": 16,
+          "w": 16
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/inputComboBoxIcon/text",
+        "ref": "7628",
+        "path": "0/5/4/3",
+        "depth": 4,
+        "id": "",
+        "name": "text",
+        "cls": "miniui.GBasicTextField",
+        "text": "日志输出框",
+        "children": 0,
+        "rect": {
+          "x": 260,
+          "y": 532,
+          "h": 23,
+          "w": 100
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/inputComboBoxIcon/",
+        "ref": "7633",
+        "path": "0/5/4/4",
+        "depth": 4,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 225,
+          "y": 532,
+          "h": 40,
+          "w": 30
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/",
+        "ref": "7629",
+        "path": "0/5/5",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 407,
+          "y": 520,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006//n0",
+        "ref": "7630",
+        "path": "0/5/5/0",
+        "depth": 4,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 407,
+          "y": 520,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/",
+        "ref": "7631",
+        "path": "0/5/6",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GButton",
+        "text": "",
+        "children": 1,
+        "rect": {
+          "x": 23,
+          "y": 500,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": true,
+        "interactive": true,
+        "visible": false
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006//n0",
+        "ref": "7632",
+        "path": "0/5/6/0",
+        "depth": 4,
+        "id": "",
+        "name": "n0",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 23,
+          "y": 500,
+          "h": 24,
+          "w": 24
+        },
+        "touchable": false,
+        "interactive": false,
+        "visible": true
+      },
+      {
+        "name_path": "1_1_v179748458910004/1_2_v179748466910006/",
+        "ref": "7634",
+        "path": "0/5/7",
+        "depth": 3,
+        "id": "",
+        "name": "",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "children": 0,
+        "rect": {
+          "x": 25,
+          "y": 564,
+          "h": 56,
+          "w": 160
+        },
+        "touchable": true,
+        "interactive": false,
+        "visible": true
+      }
+    ],
+    "ok": true,
+    "count": 26,
+    "epoch": 42,
+    "ms": 77,
+    "truncated": false,
+    "size": {}
+  }
+}

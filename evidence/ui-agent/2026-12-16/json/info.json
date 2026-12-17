@@ -1,0 +1,293 @@
+{
+  "success": true,
+  "result": {
+    "truncated": false,
+    "ok": true,
+    "size": {},
+    "epoch": 3,
+    "count": 14,
+    "ms": 0,
+    "nodes": [
+      {
+        "id": "",
+        "name": "info",
+        "visible": true,
+        "name_path": "",
+        "touchable": true,
+        "depth": 0,
+        "ref": "1780",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "rect": {
+          "y": 157,
+          "h": 480,
+          "w": 360,
+          "x": 807
+        },
+        "interactive": false,
+        "children": 10,
+        "path": ""
+      },
+      {
+        "id": "",
+        "name": "n8",
+        "visible": true,
+        "name_path": "n8",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1781",
+        "cls": "miniui.GImage",
+        "text": "",
+        "rect": {
+          "y": 880,
+          "h": 192,
+          "w": 340,
+          "x": 817
+        },
+        "interactive": false,
+        "children": 0,
+        "path": "0"
+      },
+      {
+        "id": "",
+        "name": "mapInfo",
+        "visible": true,
+        "name_path": "mapInfo",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1782",
+        "cls": "miniui.GComponent",
+        "text": "",
+        "rect": {
+          "y": 886,
+          "h": 186,
+          "w": 328,
+          "x": 823
+        },
+        "interactive": false,
+        "children": 3,
+        "path": "1"
+      },
+      {
+        "id": "",
+        "name": "mask",
+        "visible": true,
+        "name_path": "mapInfo/mask",
+        "touchable": true,
+        "depth": 2,
+        "ref": "1783",
+        "cls": "miniui.GGraph",
+        "text": "",
+        "rect": {
+          "y": 700,
+          "h": 186,
+          "w": 328,
+          "x": 823
+        },
+        "interactive": false,
+        "children": 0,
+        "path": "1/0"
+      },
+      {
+        "id": "",
+        "name": "icon",
+        "visible": true,
+        "name_path": "mapInfo/icon",
+        "touchable": true,
+        "depth": 2,
+        "ref": "1784",
+        "cls": "miniui.GLoader",
+        "text": "",
+        "rect": {
+          "y": 886,
+          "h": 150,
+          "w": 328,
+          "x": 823
+        },
+        "interactive": false,
+        "children": 0,
+        "path": "1/1"
+      },
+      {
+        "id": "",
+        "name": "name",
+        "visible": true,
+        "name_path": "mapInfo/name",
+        "touchable": true,
+        "depth": 2,
+        "ref": "1785",
+        "cls": "miniui.GBasicTextField",
+        "text": "地图模版1",
+        "rect": {
+          "y": 1006,
+          "h": 32,
+          "w": 209,
+          "x": 882
+        },
+        "interactive": true,
+        "children": 0,
+        "path": "1/2"
+      },
+      {
+        "id": "",
+        "name": "introTitle",
+        "visible": true,
+        "name_path": "introTitle",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1786",
+        "cls": "miniui.GBasicTextField",
+        "text": "模版介绍：",
+        "rect": {
+          "y": 1085,
+          "h": 22,
+          "w": 90,
+          "x": 820
+        },
+        "interactive": true,
+        "children": 0,
+        "path": "2"
+      },
+      {
+        "id": "",
+        "name": "introTxt",
+        "visible": true,
+        "name_path": "introTxt",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1787",
+        "cls": "miniui.GBasicTextField",
+        "text": "                   你好你好！你好你好！你好你好！你好你好！你好你好！你好你好！你好你好！",
+        "rect": {
+          "y": 1035,
+          "h": 51,
+          "w": 334,
+          "x": 820
+        },
+        "interactive": true,
+        "children": 0,
+        "path": "3"
+      },
+      {
+        "id": "",
+        "name": "nameTitle",
+        "visible": true,
+        "name_path": "nameTitle",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1788",
+        "cls": "miniui.GBasicTextField",
+        "text": "地图名字：",
+        "rect": {
+          "y": 1148,
+          "h": 22,
+          "w": 90,
+          "x": 820
+        },
+        "interactive": true,
+        "children": 0,
+        "path": "4"
+      },
+      {
+        "id": "",
+        "name": "n9",
+        "visible": true,
+        "name_path": "n9",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1789",
+        "cls": "miniui.GImage",
+        "text": "",
+        "rect": {
+          "y": 1143,
+          "h": 38,
+          "w": 253,
+          "x": 901
+        },
+        "interactive": false,
+        "children": 0,
+        "path": "5"
+      },
+      {
+        "id": "",
+        "name": "nameEdit",
+        "visible": true,
+        "name_path": "nameEdit",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1790",
+        "cls": "miniui.GTextInput",
+        "text": "",
+        "rect": {
+          "y": 1150,
+          "h": 24,
+          "w": 229,
+          "x": 913
+        },
+        "interactive": true,
+        "children": 0,
+        "path": "6"
+      },
+      {
+        "id": "",
+        "name": "modTitle",
+        "visible": true,
+        "name_path": "modTitle",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1791",
+        "cls": "miniui.GBasicTextField",
+        "text": "资源包：",
+        "rect": {
+          "y": 1195,
+          "h": 22,
+          "w": 72,
+          "x": 820
+        },
+        "interactive": true,
+        "children": 0,
+        "path": "7"
+      },
+      {
+        "id": "",
+        "name": "modBg",
+        "visible": true,
+        "name_path": "modBg",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1792",
+        "cls": "miniui.GImage",
+        "text": "",
+        "rect": {
+          "y": 1222,
+          "h": 87,
+          "w": 340,
+          "x": 820
+        },
+        "interactive": false,
+        "children": 0,
+        "path": "8"
+      },
+      {
+        "id": "",
+        "name": "modList",
+        "visible": true,
+        "name_path": "modList",
+        "touchable": true,
+        "depth": 1,
+        "ref": "1793",
+        "cls": "miniui.GList",
+        "text": "",
+        "rect": {
+          "y": 1232,
+          "h": 67,
+          "w": 323,
+          "x": 828
+        },
+        "interactive": true,
+        "children": 0,
+        "path": "9"
+      }
+    ]
+  }
+}

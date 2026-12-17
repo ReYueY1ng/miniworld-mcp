@@ -90,6 +90,16 @@ end
 ---@param path string
 ---@return boolean
 local function file_exists(path)
+    -- The engine writes with native path handling; Lua's io.open on the same
+    -- "C:/..." string is sandboxed and misses the file. gFunc_isFileExist is the
+    -- game's own check and sees what the writer wrote.
+    local native = rawget(_G, "gFunc_isFileExist")
+    if type(native) == "function" then
+        local ok, exists = pcall(native, path)
+        if ok and exists == true then
+            return true
+        end
+    end
     local handle = io.open(path, "rb")
     if handle == nil then
         return false
@@ -99,16 +109,20 @@ local function file_exists(path)
 end
 
 --- Wait for the async snapshot writer, yielding to the game loop between polls.
+--- Counted in polls, not os.clock(): os.clock() is CPU time and barely moves while
+--- threadpool.wait yields, so a clock deadline spins instead of waiting.
 ---@param path string
----@param seconds number
+---@param polls number
 ---@return boolean
 local function wait_file(path, seconds)
-    local deadline = os.clock() + seconds
-    while os.clock() < deadline do
+    -- os.time, not os.clock: the engine writes the frame asynchronously a couple
+    -- of seconds later, and os.clock only counts CPU time (threadpool.wait yields).
+    local start = os.time()
+    while os.time() - start < seconds do
         if file_exists(path) then
             return true
         end
-        pump(1)
+        pump(2)
     end
     return file_exists(path)
 end
@@ -163,7 +177,7 @@ function M.ui_shot_run(args)
     local relative = string.format("data/http/fgui_%d_%d.png", os.time(), seq)
     local full = root .. relative
 
-    -- ui = the composited frame (what the player sees); screen honours hide_ui.
+    -- ui = the composited frame (what the player sees).  screen honours hide_ui.
     local with_ui = true
     if scope == "screen" and args.hide_ui == true then
         with_ui = false
@@ -183,37 +197,32 @@ function M.ui_shot_run(args)
                 end
             end
             if #overlay > 0 then
-                -- The boxes live in the FGUI layer, so a UI-less frame would not show them.
+                -- The boxes live in the FGUI layer; a UI-less frame would not show them.
                 with_ui = true
-                pump(3)
             end
         end
     end
 
-    local via, captureError = nil, nil
-    if scope == "node" then
-        local ok, nodeErr = capture_node(node, full)
-        via = "capture_node"
-        if not ok then
-            captureError = nodeErr
-        end
-    else
-        local snapshotMgr = rawget(_G, "Snapshot")
-        if snapshotMgr == nil or type(snapshotMgr.doSnapshotWithCompress) ~= "function" then
-            captureError = "Snapshot:doSnapshotWithCompress unavailable"
+    local width = tonumber(args.width) or 0
+    local height = tonumber(args.height) or 0
+    if width <= 0 or height <= 0 then
+        local size = M.ui.call(ui.groot(), "getSize")
+        width = size and size.x or 1280
+        height = size and size.y or 720
+    end
+
+    --- The engine writes the frame on its own thread a moment later.  Blocking
+    --- the request worker here starves that writer (and the MCP keepalive), so the
+    --- capture is scheduled on the game loop and the caller polls the path.
+    local function capture()
+        if scope == "node" then
+            capture_node(node, full)
         else
-            local width = tonumber(args.width) or 0
-            local height = tonumber(args.height) or 0
-            if width <= 0 or height <= 0 then
-                local size = M.ui.call(M.ui.groot(), "getSize")
-                width = size and size.x or 1280
-                height = size and size.y or 720
-            end
-            -- Sixth arg is ``withUI`` (1 = include UI).  The game's own call sites
-            -- pass ``hideUI and 0 or 1``; passing `hide_ui and 1 or 0` is what made
-            -- hide_ui show the UI.
-            local function shoot(include_ui)
-                local ok, callErr = pcall(
+            local snapshotMgr = rawget(_G, "Snapshot")
+            if snapshotMgr ~= nil and type(snapshotMgr.doSnapshotWithCompress) == "function" then
+                -- Sixth argument is ``withUI`` (1 = include UI); the game's own call
+                -- sites pass ``hideUI and 0 or 1``.
+                pcall(
                     snapshotMgr.doSnapshotWithCompress,
                     snapshotMgr,
                     relative,
@@ -221,55 +230,51 @@ function M.ui_shot_run(args)
                     -1,
                     width,
                     height,
-                    include_ui and 1 or 0
+                    with_ui and 1 or 0
                 )
-                if not ok then
-                    return tostring(callErr)
-                end
-                return nil
-            end
-
-            local callError = shoot(with_ui)
-            if callError ~= nil then
-                captureError = callError
-            else
-                via = with_ui and "snapshot_with_ui" or "snapshot_no_ui"
-                if not wait_file(full, 2.0) then
-                    -- Outside a world (login, lobby) the engine frame has nothing to
-                    -- render, so a UI-less snapshot writes no file.  Retry with UI.
-                    if not with_ui then
-                        local secondError = shoot(true)
-                        if secondError ~= nil then
-                            captureError = secondError
-                        elseif wait_file(full, 2.0) then
-                            via = "snapshot_with_ui_fallback"
-                        end
-                    end
-                end
-            end
-
-            if captureError == nil and not file_exists(full) then
-                local ok, nodeErr = capture_node(ui.groot(), full)
-                if ok then
-                    via = "capture_node_fallback"
-                else
-                    captureError = nodeErr or "no frame captured"
-                end
             end
         end
     end
 
-    clear_overlay(overlay)
+    local fallback_relative = relative:gsub("%.png$", "_ui.png")
+    local fallback_full = root .. fallback_relative
+
+    local pool = rawget(_G, "threadpool")
+    if pool ~= nil and type(pool.delay) == "function" then
+        pcall(pool.delay, pool, 0.15, capture)
+        if overlay ~= nil then
+            -- The snapshot is rendered asynchronously; clearing the boxes with the
+            -- capture call removed them before the frame was drawn.  0.8s is after
+            -- the write and short enough not to linger on screen.
+            pcall(pool.delay, pool, 0.8, function()
+                clear_overlay(overlay)
+            end)
+        end
+        if scope ~= "node" then
+            -- Outside a world the engine has no frame at all, so a UI-less
+            -- snapshot writes nothing.  Late check on the game loop: rasterise the
+            -- FGUI layer instead, under a sibling name the snapshot never touches.
+            pcall(pool.delay, pool, 1.8, function()
+                if not file_exists(full) then
+                    capture_node(ui.groot(), fallback_full)
+                end
+            end)
+        end
+    else
+        capture()
+    end
 
     return M.make_success({
         scope = scope,
         path = full,
         relative = relative,
-        pending = false,
-        captured = file_exists(full),
-        via = via,
+        pending = true,
+        via = scope == "node" and "capture_node" or (with_ui and "snapshot_with_ui" or "snapshot_no_ui"),
         with_ui = with_ui,
         overlay = overlay ~= nil,
-        error = captureError,
+        width = width,
+        height = height,
+        fallback_path = fallback_full,
+        fallback_relative = fallback_relative,
     })
 end
