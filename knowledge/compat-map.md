@@ -3,8 +3,8 @@
 Version: `3.2.0`.
 
 This file is the migration contract for the public MCP surface. The 3.2.0
-server advertises exactly **40** tools: 28 facades plus 12 standalone tools.
-Under them it keeps **52 native** plugin handlers and **68 tools bridged** from
+server advertises exactly **41** tools: 29 facades plus 12 standalone tools.
+Under them it keeps **62 native** plugin handlers and **68 tools bridged** from
 the official Mini World MCP catalog, so the old per-operation names remain
 dispatchable through a facade. The **14** official names in the table below
 are adapter-only and never advertised; the **New name** column names the

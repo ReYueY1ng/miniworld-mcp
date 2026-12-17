@@ -5445,6 +5445,1574 @@ end)
 end
 
 do
+-- 30_ui_ref.lua — ported from ui-agent 10_ui_ref.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui
+
+local ui = {}
+
+---@param obj any
+---@param method string
+---@return any
+local function call(obj, method, ...)
+    if obj == nil then
+        return nil
+    end
+    local fn = obj[method]
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(fn, obj, ...)
+    if ok then
+        return value
+    end
+    return nil
+end
+ui.call = call
+
+---@return any
+function ui.groot()
+    local groot = rawget(_G, "GRoot")
+    if groot and type(groot.getInstance) == "function" then
+        local ok, root = pcall(groot.getInstance)
+        if ok and root then
+            return root
+        end
+    end
+    local director = rawget(_G, "Director")
+    if director and type(director.getInstance) == "function" then
+        local ok, scene = pcall(function()
+            return director:getInstance():getRunningScene()
+        end)
+        if ok and scene and type(scene.getRoot) == "function" then
+            local okRoot, root = pcall(scene.getRoot, scene)
+            if okRoot and root then
+                return root
+            end
+        end
+    end
+    return nil
+end
+
+---@return table list of { name = string, node = any }
+--- Every FGUI root this client exposes: the global GRoot, the running scene's
+--- root, the MiniUI scene root and the FGUI manager's scene root. They are all
+--- the same object on the lobby screens and differ inside the UGC editor, so
+--- callers that want to reach any of them walk this list.
+function ui.roots()
+    local list, seen = {}, {}
+    local function add(name, node)
+        if node == nil or not ui.is_valid(node) then
+            return
+        end
+        local key = ui.uid(node) or tostring(node)
+        if seen[key] then
+            return
+        end
+        seen[key] = true
+        list[#list + 1] = { name = name, node = node }
+    end
+
+    add("groot", ui.groot())
+
+    local getinst = rawget(_G, "GetInst")
+    if type(getinst) == "function" then
+        local okScene, sceneMgr = pcall(getinst, "MiniUISceneMgr")
+        if okScene and sceneMgr and type(sceneMgr.getCurrentSceneRootNode) == "function" then
+            local okRoot, node = pcall(sceneMgr.getCurrentSceneRootNode, sceneMgr)
+            if okRoot then
+                add("miniuiscene", node)
+            end
+        end
+        local okUI, uiMgr = pcall(getinst, "MiniUIManager")
+        if okUI and uiMgr and type(uiMgr.GetFGUIMgr) == "function" then
+            local okF, fguiMgr = pcall(uiMgr.GetFGUIMgr, uiMgr)
+            if okF and fguiMgr then
+                local inner = rawget(fguiMgr, "innerInterface")
+                if inner and type(inner.GetCurSceneRootNode) == "function" then
+                    local okRoot, node = pcall(inner.GetCurSceneRootNode, inner)
+                    if okRoot then
+                        add("fgui", node)
+                    end
+                end
+            end
+        end
+    end
+
+    return list
+end
+
+---@param name string
+---@return any|nil
+function ui.root_by_name(name)
+    for _, entry in ipairs(ui.roots()) do
+        if entry.name == name then
+            return entry.node
+        end
+    end
+    return nil
+end
+
+---@return any
+function ui.scene()
+    local director = rawget(_G, "Director")
+    if director and type(director.getInstance) == "function" then
+        local ok, scene = pcall(function()
+            return director:getInstance():getRunningScene()
+        end)
+        if ok then
+            return scene
+        end
+    end
+    return nil
+end
+
+---@param obj any
+---@return boolean
+function ui.is_valid(obj)
+    if obj == nil then
+        return false
+    end
+    local tolua = rawget(_G, "tolua")
+    if tolua and type(tolua.isnull) == "function" then
+        local ok, null = pcall(tolua.isnull, obj)
+        if ok then
+            return not null
+        end
+    end
+    return true
+end
+
+---@param obj any
+---@return string|nil
+function ui.uid(obj)
+    local value = call(obj, "getUid")
+    if value == nil then
+        return nil
+    end
+    return tostring(value)
+end
+
+---@param obj any
+---@return string
+function ui.name(obj)
+    local value = call(obj, "getName")
+    if type(value) == "string" then
+        return value
+    end
+    return ""
+end
+
+---@param obj any
+---@return string
+function ui.id(obj)
+    local value = call(obj, "id")
+    if value == nil then
+        value = call(obj, "getId")
+    end
+    if value == nil then
+        return ""
+    end
+    return tostring(value)
+end
+
+---@param obj any
+---@return string
+function ui.cls(obj)
+    local tolua = rawget(_G, "tolua")
+    if tolua and type(tolua.type) == "function" then
+        local ok, name = pcall(tolua.type, obj)
+        if ok and type(name) == "string" and name ~= "" then
+            return name
+        end
+    end
+    return "GObject"
+end
+
+---@param obj any
+---@return string
+function ui.text(obj)
+    local value = call(obj, "getText")
+    if type(value) == "string" then
+        return value
+    end
+    return ""
+end
+
+---@param obj any
+---@return {x:number,y:number}
+function ui.global_pos(obj)
+    local pos = call(obj, "getLogicalGlobalPos")
+    if pos and type(pos.x) == "number" and type(pos.y) == "number" then
+        return { x = pos.x, y = pos.y }
+    end
+    local x, y = 0, 0
+    local cursor = obj
+    local guard = 0
+    while cursor ~= nil and guard < 64 do
+        local localPos = call(cursor, "getPosition")
+        if localPos and type(localPos.x) == "number" then
+            x = x + localPos.x
+            y = y + localPos.y
+        end
+        cursor = call(cursor, "getParent")
+        guard = guard + 1
+    end
+    return { x = x, y = y }
+end
+
+---@param obj any
+---@return {x:number,y:number,w:number,h:number}
+function ui.rect(obj)
+    local pos = ui.global_pos(obj)
+    local size = call(obj, "getSize")
+    local w, h = 0, 0
+    if size then
+        w = size.x or size.width or 0
+        h = size.y or size.height or 0
+    end
+    return { x = pos.x, y = pos.y, w = w, h = h }
+end
+
+---@param obj any
+---@param root any|nil
+---@return string indexPath, string namePath
+function ui.path(obj, root)
+    local indexPath, namePath = {}, {}
+    local cursor = obj
+    local top = root or ui.groot()
+    local guard = 0
+    while cursor ~= nil and cursor ~= top and guard < 64 do
+        local parent = call(cursor, "getParent")
+        if parent == nil then
+            break
+        end
+        local index = call(parent, "getChildIndex", cursor)
+        table.insert(indexPath, 1, tostring(index or 0))
+        table.insert(namePath, 1, ui.name(cursor))
+        cursor = parent
+        guard = guard + 1
+    end
+    return table.concat(indexPath, "/"), table.concat(namePath, "/")
+end
+
+---@param obj any
+---@param root any|nil
+---@return table
+function ui.make(obj, root)
+    if not ui.is_valid(obj) then
+        return nil
+    end
+    local indexPath, namePath = ui.path(obj, root)
+    return {
+        ref = ui.uid(obj),
+        path = indexPath,
+        name_path = namePath,
+        name = ui.name(obj),
+        id = ui.id(obj),
+        cls = ui.cls(obj),
+        text = ui.text(obj),
+        rect = ui.rect(obj),
+        visible = call(obj, "isVisible") ~= false,
+        touchable = call(obj, "isTouchable") ~= false,
+        children = call(obj, "numChildren") or 0,
+    }
+end
+
+---@param path string
+---@param root any|nil
+---@return any|nil, string|nil
+function ui.by_path(path, root)
+    if type(path) ~= "string" or path == "" then
+        return nil, "empty path"
+    end
+    local cursor = root or ui.groot()
+    if cursor == nil then
+        return nil, "no GRoot"
+    end
+    for piece in string.gmatch(path, "[^/]+") do
+        local index = tonumber(piece)
+        if index == nil then
+            return nil, "bad path segment: " .. tostring(piece)
+        end
+        cursor = call(cursor, "getChildAt", index)
+        if cursor == nil then
+            return nil, "path not found: " .. path
+        end
+    end
+    return cursor
+end
+
+---@param root any
+---@param uid string
+---@param limit number|nil
+---@return any|nil
+function ui.by_uid(root, uid, limit)
+    local budget = limit or 4000
+    local queue = { root }
+    local head = 1
+    while head <= #queue and budget > 0 do
+        local node = queue[head]
+        head = head + 1
+        budget = budget - 1
+        if ui.uid(node) == uid then
+            return node
+        end
+        local count = call(node, "numChildren") or 0
+        for index = 0, count - 1 do
+            local child = call(node, "getChildAt", index)
+            if child ~= nil then
+                queue[#queue + 1] = child
+            end
+        end
+    end
+    return nil
+end
+
+---@param ref any
+---@param root any|nil
+---@return any|nil, string|nil
+function ui.resolve(ref, root)
+    local top = root or ui.groot()
+    if top == nil then
+        return nil, "no GRoot"
+    end
+    local wantUid, wantPath
+    if type(ref) == "string" then
+        wantUid = ref
+    elseif type(ref) == "table" then
+        wantUid = ref.ref or ref.uid
+        wantPath = ref.path
+    else
+        return nil, "missing ref"
+    end
+    if wantUid ~= nil then
+        wantUid = tostring(wantUid)
+    end
+
+    -- A snapshot taken with root="all" prefixes paths with the root name
+    -- ("miniuiscene/3/0"), so the ref itself says which root to descend from.
+    local namedRoot
+    if wantPath then
+        local name, rest = string.match(wantPath, "^(%a[%w_]*)/(.*)$")
+        if name then
+            namedRoot = ui.root_by_name(name)
+            if namedRoot then
+                top = namedRoot
+                wantPath = rest
+            end
+        end
+    end
+
+    local target
+    if wantPath and wantPath ~= "" then
+        target = ui.by_path(wantPath, top)
+    end
+    if target == nil and wantUid then
+        target = ui.by_uid(top, wantUid)
+    end
+    if target == nil and wantUid and root == nil then
+        for _, entry in ipairs(ui.roots()) do
+            if entry.node ~= top then
+                target = ui.by_uid(entry.node, wantUid)
+                if target ~= nil then
+                    break
+                end
+            end
+        end
+    end
+    if target == nil then
+        return nil, "STALE_REF: node is gone; call ui_snapshot again"
+    end
+    if not ui.is_valid(target) then
+        return nil, "STALE_REF: node was destroyed; call ui_snapshot again"
+    end
+    if wantUid and ui.uid(target) ~= wantUid then
+        return nil, "STALE_REF: uid mismatch; call ui_snapshot again"
+    end
+    return target
+end
+
+---@param x number
+---@param y number
+---@return any|nil
+function ui.hit(x, y)
+    local root = ui.groot()
+    if root == nil then
+        return nil
+    end
+    return ui.call(root, "getObjByPos", { x = x, y = y })
+end
+
+---@param selector table
+---@param root any|nil
+---@return table
+function ui.find(selector, root)
+    selector = selector or {}
+    local top = root or ui.groot()
+    if top == nil then
+        return {}
+    end
+    local matches = {}
+    local limit = tonumber(selector.limit) or 50
+    local maxDepth = tonumber(selector.depth) or 8
+    local namePat = selector.name
+    local idPat = selector.id
+    local textPat = selector.text
+    local clsPat = selector.cls
+
+    local function hit(node)
+        local name = ui.name(node)
+        local id = ui.id(node)
+        local text = ui.text(node)
+        local cls = ui.cls(node)
+        if namePat and namePat ~= "" and not string.find(name, namePat, 1, true) then
+            return false
+        end
+        if idPat and idPat ~= "" and not string.find(id, idPat, 1, true) then
+            return false
+        end
+        if textPat and textPat ~= "" and not string.find(text, textPat, 1, true) then
+            return false
+        end
+        if clsPat and clsPat ~= "" and not string.find(cls, clsPat, 1, true) then
+            return false
+        end
+        if selector.visible ~= nil and (ui.call(node, "isVisible") ~= false) ~= selector.visible then
+            return false
+        end
+        return true
+    end
+
+    local queue = { { node = top, depth = 0 } }
+    local head = 1
+    local budget = 4000
+    while head <= #queue and #matches < limit and budget > 0 do
+        local item = queue[head]
+        head = head + 1
+        budget = budget - 1
+        local node = item.node
+        if item.depth > 0 and hit(node) then
+            matches[#matches + 1] = ui.make(node, top)
+        end
+        if item.depth < maxDepth then
+            local count = ui.call(node, "numChildren") or 0
+            for index = 0, count - 1 do
+                local child = ui.call(node, "getChildAt", index)
+                if child ~= nil then
+                    queue[#queue + 1] = { node = child, depth = item.depth + 1 }
+                end
+            end
+        end
+    end
+    return matches
+end
+
+M.ui = ui
+
+end
+
+do
+-- 31_ui_snapshot.lua — ported from ui-agent 11_ui_snapshot.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui_snapshot
+
+local ui = M.ui
+
+local snapshot = { epoch = 0, last = nil }
+
+local INTERACTIVE_HINTS = { "Button", "TextInput", "List", "ComboBox", "Slider", "Tree" }
+
+---@param cls string
+---@return boolean
+local function interactive_class(cls)
+    for _, hint in ipairs(INTERACTIVE_HINTS) do
+        if string.find(cls, hint, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+---@param node table
+---@return string
+local function fingerprint(node)
+    local rect = node.rect or {}
+    return table.concat({
+        tostring(node.ref),
+        tostring(node.text or ""),
+        tostring(rect.x), tostring(rect.y), tostring(rect.w), tostring(rect.h),
+        tostring(node.visible),
+        tostring(node.children or 0),
+    }, "|")
+end
+
+---@param node any
+---@param depth number
+---@param maxDepth number
+---@param budget table
+---@param out table
+---@param root any
+local function walk(node, depth, maxDepth, budget, out, root)
+    if budget.left <= 0 then
+        budget.truncated = true
+        return
+    end
+    local entry = ui.make(node, root)
+    if entry == nil then
+        return
+    end
+    budget.left = budget.left - 1
+    entry.interactive = entry.touchable and (interactive_class(entry.cls) or entry.text ~= "")
+    entry.depth = depth
+    out[#out + 1] = entry
+    if depth >= maxDepth then
+        if (entry.children or 0) > 0 then
+            budget.truncated = true
+        end
+        return
+    end
+    local count = ui.call(node, "numChildren") or 0
+    for index = 0, count - 1 do
+        local child = ui.call(node, "getChildAt", index)
+        if child ~= nil then
+            walk(child, depth + 1, maxDepth, budget, out, root)
+        end
+    end
+end
+
+---@param opts table
+---@return table
+function snapshot.build(opts)
+    opts = opts or {}
+    local root = nil
+    local roots = nil
+    if opts.ref ~= nil then
+        local err
+        root, err = ui.resolve(opts.ref)
+        if root == nil then
+            return { ok = false, error = err or "STALE_REF" }
+        end
+    elseif opts.root == "all" then
+        roots = ui.roots()
+        if #roots == 0 then
+            return { ok = false, error = "no FGUI root (game UI not ready)" }
+        end
+        root = roots[1].node
+    elseif opts.root ~= nil and opts.root ~= "" then
+        root = ui.root_by_name(opts.root) or ui.groot()
+    else
+        root = ui.groot()
+    end
+    if root == nil then
+        return { ok = false, error = "no GRoot (game UI not ready)" }
+    end
+
+    snapshot.epoch = snapshot.epoch + 1
+    local budget = {
+        left = math.max(1, tonumber(opts.max_nodes) or 250),
+        truncated = false,
+    }
+    local nodes = {}
+    local maxDepth = tonumber(opts.max_depth) or 6
+    local started = os.clock()
+
+    if opts.filter == "interactive" then
+        local matches = ui.find({ limit = budget.left, depth = maxDepth }, root)
+        for _, entry in ipairs(matches) do
+            entry.interactive = entry.touchable and (interactive_class(entry.cls) or entry.text ~= "")
+            entry.depth = 0
+            nodes[#nodes + 1] = entry
+        end
+    elseif roots ~= nil then
+        for _, entry in ipairs(roots) do
+            local before = #nodes
+            walk(entry.node, 0, maxDepth, budget, nodes, entry.node)
+            for index = before + 1, #nodes do
+                local inner = nodes[index].path
+                if inner == nil or inner == "" then
+                    nodes[index].path = entry.name
+                else
+                    nodes[index].path = entry.name .. "/" .. inner
+                end
+            end
+            if budget.left <= 0 then
+                budget.truncated = true
+                break
+            end
+        end
+    else
+        walk(root, 0, maxDepth, budget, nodes, root)
+    end
+
+    local flat = {}
+    for _, entry in ipairs(nodes) do
+        if entry.ref ~= nil then
+            flat[tostring(entry.ref)] = fingerprint(entry)
+        end
+    end
+
+    local diff = nil
+    if opts.mode == "diff" and snapshot.last ~= nil then
+        diff = { added = {}, removed = {}, changed = {} }
+        for uid, value in pairs(flat) do
+            local before = snapshot.last[uid]
+            if before == nil then
+                diff.added[#diff.added + 1] = uid
+            elseif before ~= value then
+                diff.changed[#diff.changed + 1] = uid
+            end
+        end
+        for uid in pairs(snapshot.last) do
+            if flat[uid] == nil then
+                diff.removed[#diff.removed + 1] = uid
+            end
+        end
+    end
+
+    local rootSize = ui.call(root, "getSize")
+    local result = {
+        ok = true,
+        epoch = snapshot.epoch,
+        ms = math.floor((os.clock() - started) * 1000),
+        size = rootSize and { w = rootSize.x, h = rootSize.y } or nil,
+        count = #nodes,
+        truncated = budget.truncated,
+        nodes = nodes,
+        diff = diff,
+    }
+
+    if opts.mode ~= "diff" or snapshot.last == nil then
+        snapshot.last = flat
+    else
+        for uid, value in pairs(flat) do
+            snapshot.last[uid] = value
+        end
+        for uid in pairs(snapshot.last) do
+            if flat[uid] == nil and (diff and diff.removed) then
+                snapshot.last[uid] = nil
+            end
+        end
+    end
+
+    if opts.filter == "interactive" then
+        result.count = #nodes
+    end
+    return result
+end
+
+---@return number
+function snapshot.current_epoch()
+    return snapshot.epoch
+end
+
+M.ui_snapshot = snapshot
+
+end
+
+do
+-- 32_ui_act.lua — ported from ui-agent 12_ui_act.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui_act_run
+
+local ui = M.ui
+
+local DENY_WORDS = {
+    "购买", "充值", "支付", "删除", "发布", "退出", "分享", "解散", "举报", "清空",
+}
+
+---@param node any
+---@return string|nil
+local function denied_word(node)
+    local haystack = ui.text(node) .. " " .. ui.name(node)
+    for _, word in ipairs(DENY_WORDS) do
+        if string.find(haystack, word, 1, true) then
+            return word
+        end
+    end
+    return nil
+end
+
+---@param node any
+---@param text string
+---@return string|nil
+local function apply_text(node, text)
+    if type(node.setText) == "function" then
+        local ok = pcall(node.setText, node, text)
+        if ok then
+            return "setText"
+        end
+    end
+    if type(node.setTitle) == "function" then
+        local ok = pcall(node.setTitle, node, text)
+        if ok then
+            return "setTitle"
+        end
+    end
+    return nil
+end
+
+---@param node any
+---@param args table
+---@return table
+local function do_scroll(node, args)
+    local pane = ui.call(node, "getScrollPane")
+    if pane == nil then
+        return M.make_error("target has no scroll pane", "NOT_SUPPORTED")
+    end
+    local x = tonumber(args.x) or 0
+    local y = tonumber(args.y) or (tonumber(args.dy) or 0)
+    if type(pane.setPos) == "function" and pcall(pane.setPos, pane, x, y) then
+        return M.make_success({ action = "scroll", via = "ScrollPane:setPos", x = x, y = y })
+    end
+    if type(pane.setScrollOffset) == "function" and pcall(pane.setScrollOffset, pane, x, y) then
+        return M.make_success({ action = "scroll", via = "ScrollPane:setScrollOffset", x = x, y = y })
+    end
+    return M.make_error("scroll pane has no usable setter", "NOT_SUPPORTED")
+end
+
+---@param args table
+---@return table
+function M.ui_act_run(args)
+    args = args or {}
+    local action = args.action or "click"
+    if action ~= "click" and action ~= "set" and action ~= "focus" and action ~= "scroll" and action ~= "back" then
+        return M.make_error("action must be click|set|focus|scroll|back", "INVALID_PARAMS")
+    end
+    if M.ui_session == nil or not M.ui_session.can_write() then
+        return M.make_error(
+            "ui_session(mode='control') required; current mode is observe",
+            "READ_ONLY",
+            { hint = "call ui_session with mode=control before acting" }
+        )
+    end
+
+    if action == "back" then
+        local getInst = rawget(_G, "GetInst")
+        local manager = type(getInst) == "function" and select(2, pcall(getInst, "MiniUIManager")) or nil
+        if manager == nil or type(manager.OnAccelKey_Escape) ~= "function" then
+            return M.make_error("MiniUIManager:OnAccelKey_Escape unavailable", "NOT_SUPPORTED")
+        end
+        local ok = pcall(manager.OnAccelKey_Escape, manager)
+        if not ok then
+            return M.make_error("OnAccelKey_Escape failed", "XPCALL_FAILED")
+        end
+        return M.make_success({ action = "back", via = "MiniUIManager:OnAccelKey_Escape" })
+    end
+
+    local node, err = ui.resolve(args.target)
+    if node == nil then
+        return M.make_error(err or "target not found", "STALE_REF")
+    end
+
+    if action == "click" or action == "set" then
+        local word = denied_word(node)
+        if word ~= nil and args.confirm ~= true then
+            return M.make_error(
+                "target matches a guarded action ('" .. word .. "'); pass confirm=true",
+                "CONFIRM_REQUIRED",
+                { guarded_word = word }
+            )
+        end
+    end
+
+    local entry = ui.make(node)
+    if action == "click" then
+        local groot = ui.groot()
+        local processor = ui.call(groot, "getInputProcessor")
+        if processor == nil then
+            return M.make_error("GRoot:getInputProcessor() unavailable", "NOT_SUPPORTED")
+        end
+        if type(processor.simulateClick) ~= "function" then
+            return M.make_error("InputProcessor:simulateClick unavailable", "NOT_SUPPORTED")
+        end
+        local ok, clickErr = pcall(processor.simulateClick, processor, node)
+        if not ok then
+            return M.make_error("simulateClick failed: " .. tostring(clickErr), "XPCALL_FAILED")
+        end
+        return M.make_success({
+            action = "click",
+            via = "InputProcessor:simulateClick",
+            target = entry,
+            epoch = M.ui_snapshot and M.ui_snapshot.current_epoch() or nil,
+        })
+    end
+
+    if action == "set" then
+        if args.text == nil then
+            return M.make_error("set requires text", "INVALID_PARAMS")
+        end
+        local applied = apply_text(node, tostring(args.text))
+        if applied == nil then
+            return M.make_error("target has no setText/setTitle", "NOT_SUPPORTED")
+        end
+        return M.make_success({ action = "set", via = applied, target = entry, text = tostring(args.text) })
+    end
+
+    if action == "focus" then
+        if type(node.setFocus) ~= "function" then
+            return M.make_error("target has no setFocus", "NOT_SUPPORTED")
+        end
+        local ok, focusErr = pcall(node.setFocus, node, true)
+        if not ok then
+            return M.make_error("setFocus failed: " .. tostring(focusErr), "XPCALL_FAILED")
+        end
+        return M.make_success({ action = "focus", via = "GTextInput:setFocus", target = entry })
+    end
+
+    return do_scroll(node, args)
+end
+
+end
+
+do
+-- 33_ui_wait.lua — ported from ui-agent 13_ui_wait.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui_wait_run
+
+local ui = M.ui
+
+local function pool()
+    local threadpool = rawget(_G, "threadpool")
+    if threadpool ~= nil and type(threadpool.wait) == "function" then
+        return threadpool
+    end
+    return nil
+end
+
+---@param args table
+---@return table
+local function probe(args)
+    args = args or {}
+    local node, err = ui.resolve(args.target)
+    if node == nil then
+        if (args.condition or "exists") == "gone" then
+            return { ok = true, condition = "gone" }
+        end
+        return { ok = false, error = err or "STALE_REF", missing = true }
+    end
+    local condition = args.condition or "exists"
+    if condition == "exists" then
+        return { ok = true, condition = condition }
+    end
+    if condition == "visible" then
+        local visible = ui.call(node, "isVisible") ~= false
+        return { ok = visible, condition = condition, value = visible }
+    end
+    if condition == "gone" then
+        return { ok = false, condition = condition, value = true }
+    end
+    if condition == "text" then
+        local text = ui.text(node)
+        local want = args.text
+        local matched = want == nil or string.find(text, want, 1, true) ~= nil
+        return { ok = matched, condition = condition, value = text }
+    end
+    return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
+end
+
+---@param args table
+---@return table
+function M.ui_probe(args)
+    local result = probe(args)
+    if result.error and result.code then
+        return M.make_error(result.error, result.code)
+    end
+    return M.make_success(result)
+end
+
+---@param args table
+---@return table
+function M.ui_wait_run(args)
+    args = args or {}
+    local timeout = tonumber(args.timeout_ms) or 2000
+    if timeout < 0 then
+        timeout = 0
+    end
+    if timeout > 30000 then
+        timeout = 30000
+    end
+    local step = 0.05
+    local iterations = math.max(1, math.floor(timeout / (step * 1000)))
+    local scheduler = pool()
+    local started = os.clock()
+    local last
+
+    for index = 1, iterations do
+        last = probe(args)
+        if last.ok or (last.error and last.code) then
+            return M.make_success(last)
+        end
+        if scheduler ~= nil then
+            pcall(scheduler.wait, step)
+        end
+        if index > 4 and (os.clock() - started) < 0.002 then
+            return M.make_success({
+                supported = false,
+                ok = false,
+                condition = args.condition,
+                hint = "threadpool.wait does not yield here; poll ui_probe from the host",
+            })
+        end
+    end
+
+    last = last or { ok = false }
+    last.supported = true
+    last.timed_out = true
+    return M.make_success(last)
+end
+
+end
+
+do
+-- 34_ui_shot.lua — ported from ui-agent 14_ui_shot.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui_shot_run
+
+local ui = M.ui
+local seq = 0
+
+---@return string
+local function stdio_root()
+    local interface = rawget(_G, "LuaInterface")
+    if interface ~= nil and type(interface.getStdioRoot) == "function" then
+        local ok, root = pcall(interface.getStdioRoot, interface)
+        if ok and type(root) == "string" then
+            return root
+        end
+    end
+    return ""
+end
+
+---@param count number
+local function pump(count)
+    local threadpool = rawget(_G, "threadpool")
+    if threadpool == nil or type(threadpool.wait) ~= "function" then
+        return
+    end
+    for _ = 1, count do
+        pcall(threadpool.wait, 0.05)
+    end
+end
+
+---@param node any
+---@param width number
+---@param height number
+---@param label string
+---@return any|nil
+local function make_box(node, width, height, label)
+    local groot = ui.groot()
+    local graphClass = rawget(_G, "GGraph")
+    if groot == nil or graphClass == nil then
+        return nil
+    end
+    local ok, graph = pcall(function()
+        return graphClass:create()
+    end)
+    if not ok or graph == nil then
+        return nil
+    end
+    local cc = rawget(_G, "cc")
+    local lineColor = cc and cc.c4f(1, 0.15, 0.15, 1) or nil
+    local fillColor = cc and cc.c4f(0, 0, 0, 0) or nil
+    local drawn = pcall(function()
+        graph:drawRect(width, height, 2, lineColor, fillColor)
+        graph:setPosition(node.rect.x, node.rect.y)
+        groot:addChild(graph)
+    end)
+    if not drawn then
+        return nil
+    end
+    local textClass = rawget(_G, "GTextField")
+    if textClass ~= nil and label ~= nil then
+        local okText, textField = pcall(function()
+            return textClass:create()
+        end)
+        if okText and textField ~= nil then
+            pcall(function()
+                textField:setText(label)
+                textField:setPosition(node.rect.x + 2, node.rect.y - 14)
+                groot:addChild(textField)
+            end)
+            return { graph = graph, text = textField }
+        end
+    end
+    return { graph = graph }
+end
+
+---@param handle table|nil
+local function clear_overlay(handle)
+    if handle == nil then
+        return
+    end
+    for _, item in ipairs(handle) do
+        for _, object in pairs(item) do
+            pcall(function()
+                object:removeFromParent()
+            end)
+        end
+    end
+end
+
+---@param path string
+---@return boolean
+local function file_exists(path)
+    local handle = io.open(path, "rb")
+    if handle == nil then
+        return false
+    end
+    handle:close()
+    return true
+end
+
+--- Wait for the async snapshot writer, yielding to the game loop between polls.
+---@param path string
+---@param seconds number
+---@return boolean
+local function wait_file(path, seconds)
+    local deadline = os.clock() + seconds
+    while os.clock() < deadline do
+        if file_exists(path) then
+            return true
+        end
+        pump(1)
+    end
+    return file_exists(path)
+end
+
+--- Rasterise one FGUI node (capture_node path). Kept for element crops only:
+--- the renderer ignores ancestor visibility/clipping and applies the UI scale,
+--- so it is never used for a full-screen shot.
+---@param node any
+---@param full string
+---@return boolean, string|nil
+local function capture_node(node, full)
+    local utils = rawget(_G, "ccUtils")
+    if utils == nil or type(utils.captureNode) ~= "function" or type(utils.saveRainbowTexture2D) ~= "function" then
+        return false, "ccUtils.captureNode unavailable"
+    end
+    local okDisplay, display = pcall(function()
+        return node:displayObject()
+    end)
+    if not okDisplay or display == nil then
+        return false, "target has no displayObject()"
+    end
+    local done, saveError = false, nil
+    local ok, callErr = pcall(utils.captureNode, display, function(texture)
+        local saved, err = pcall(utils.saveRainbowTexture2D, texture, full)
+        done = saved == true
+        saveError = saved and nil or tostring(err)
+    end, true)
+    if not ok then
+        return false, tostring(callErr)
+    end
+    pump(4)
+    return done and file_exists(full) or false, saveError
+end
+
+---@param args table
+---@return table
+function M.ui_shot_run(args)
+    args = args or {}
+    local scope = args.scope or "ui"
+    local node, err
+    if scope == "node" then
+        node, err = ui.resolve(args.target)
+        if node == nil then
+            return M.make_error(err or "target not found", "STALE_REF")
+        end
+    elseif scope ~= "ui" and scope ~= "screen" then
+        return M.make_error("scope must be node|ui|screen", "INVALID_PARAMS")
+    end
+
+    local root = stdio_root()
+    seq = seq + 1
+    local relative = string.format("data/http/fgui_%d_%d.png", os.time(), seq)
+    local full = root .. relative
+
+    -- ui = the composited frame (what the player sees); screen honours hide_ui.
+    local with_ui = true
+    if scope == "screen" and args.hide_ui == true then
+        with_ui = false
+    end
+
+    local overlay = nil
+    if args.overlay == true and scope ~= "node" then
+        local snapped = M.ui_snapshot.build({ max_nodes = tonumber(args.max_nodes) or 200, max_depth = tonumber(args.max_depth) or 6 })
+        if snapped.ok then
+            overlay = {}
+            for index, entry in ipairs(snapped.nodes) do
+                if entry.rect ~= nil and entry.rect.w > 0 then
+                    local handle = make_box(entry, entry.rect.w, entry.rect.h, tostring(index))
+                    if handle ~= nil then
+                        overlay[#overlay + 1] = { handle.graph, handle.text }
+                    end
+                end
+            end
+            if #overlay > 0 then
+                -- The boxes live in the FGUI layer, so a UI-less frame would not show them.
+                with_ui = true
+                pump(3)
+            end
+        end
+    end
+
+    local via, captureError = nil, nil
+    if scope == "node" then
+        local ok, nodeErr = capture_node(node, full)
+        via = "capture_node"
+        if not ok then
+            captureError = nodeErr
+        end
+    else
+        local snapshotMgr = rawget(_G, "Snapshot")
+        if snapshotMgr == nil or type(snapshotMgr.doSnapshotWithCompress) ~= "function" then
+            captureError = "Snapshot:doSnapshotWithCompress unavailable"
+        else
+            local width = tonumber(args.width) or 0
+            local height = tonumber(args.height) or 0
+            if width <= 0 or height <= 0 then
+                local size = M.ui.call(M.ui.groot(), "getSize")
+                width = size and size.x or 1280
+                height = size and size.y or 720
+            end
+            -- Sixth arg is ``withUI`` (1 = include UI).  The game's own call sites
+            -- pass ``hideUI and 0 or 1``; passing `hide_ui and 1 or 0` is what made
+            -- hide_ui show the UI.
+            local function shoot(include_ui)
+                local ok, callErr = pcall(
+                    snapshotMgr.doSnapshotWithCompress,
+                    snapshotMgr,
+                    relative,
+                    -1,
+                    -1,
+                    width,
+                    height,
+                    include_ui and 1 or 0
+                )
+                if not ok then
+                    return tostring(callErr)
+                end
+                return nil
+            end
+
+            local callError = shoot(with_ui)
+            if callError ~= nil then
+                captureError = callError
+            else
+                via = with_ui and "snapshot_with_ui" or "snapshot_no_ui"
+                if not wait_file(full, 2.0) then
+                    -- Outside a world (login, lobby) the engine frame has nothing to
+                    -- render, so a UI-less snapshot writes no file.  Retry with UI.
+                    if not with_ui then
+                        local secondError = shoot(true)
+                        if secondError ~= nil then
+                            captureError = secondError
+                        elseif wait_file(full, 2.0) then
+                            via = "snapshot_with_ui_fallback"
+                        end
+                    end
+                end
+            end
+
+            if captureError == nil and not file_exists(full) then
+                local ok, nodeErr = capture_node(ui.groot(), full)
+                if ok then
+                    via = "capture_node_fallback"
+                else
+                    captureError = nodeErr or "no frame captured"
+                end
+            end
+        end
+    end
+
+    clear_overlay(overlay)
+
+    return M.make_success({
+        scope = scope,
+        path = full,
+        relative = relative,
+        pending = false,
+        captured = file_exists(full),
+        via = via,
+        with_ui = with_ui,
+        overlay = overlay ~= nil,
+        error = captureError,
+    })
+end
+
+end
+
+do
+-- 35_ui_events.lua — ported from ui-agent 15_ui_events.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui_events
+
+local ui = M.ui
+local events = { buffer = {}, listener = nil, target = nil, dropped = 0 }
+
+local MAX_BUFFER = 64
+
+---@param entry table
+local function push(entry)
+    local buffer = events.buffer
+    buffer[#buffer + 1] = entry
+    while #buffer > MAX_BUFFER do
+        table.remove(buffer, 1)
+        events.dropped = events.dropped + 1
+    end
+end
+
+---@return boolean
+function events.install()
+    if events.listener ~= nil then
+        return true
+    end
+    local root = ui.groot()
+    if root == nil then
+        return false
+    end
+    local dispatcher = nil
+    local getInst = rawget(_G, "GetInst")
+    if type(getInst) == "function" then
+        local ok, value = pcall(getInst, "MiniUIEventDispatcher")
+        if ok then
+            dispatcher = value
+        end
+    end
+    local eventType = rawget(_G, "UIEventType_TouchBegin")
+    if dispatcher == nil or type(dispatcher.addEventListener) ~= "function" or eventType == nil then
+        return false
+    end
+    local ok, handle = pcall(dispatcher.addEventListener, dispatcher, root, eventType, function(_, context)
+        local target = nil
+        if context ~= nil and type(context.getInput) == "function" then
+            local input = ui.call(context, "getInput")
+            if input ~= nil then
+                target = input
+            end
+        end
+        local node = ui.call(root, "getTouchTarget")
+        if node == nil then
+            node = target
+        end
+        local entry = { at = os.time(), type = "touch_begin" }
+        if node ~= nil then
+            local made = ui.make(node, root)
+            if made ~= nil then
+                entry.target = made
+            end
+        end
+        push(entry)
+    end)
+    if not ok then
+        return false
+    end
+    events.listener = handle
+    events.target = root
+    return true
+end
+
+---@return boolean
+function events.remove()
+    if events.listener == nil then
+        return true
+    end
+    local getInst = rawget(_G, "GetInst")
+    local okInst, dispatcher = pcall(getInst, "MiniUIEventDispatcher")
+    if okInst and dispatcher ~= nil and type(dispatcher.removeEventListener) == "function" then
+        pcall(dispatcher.removeEventListener, dispatcher, events.target, events.listener)
+    end
+    events.listener = nil
+    events.target = nil
+    return true
+end
+
+---@param args table
+---@return table
+function events.run(args)
+    args = args or {}
+    local action = args.action or "poll"
+    if action == "install" or action == "subscribe" then
+        local ok = events.install()
+        return M.make_success({ subscribed = ok, pending = #events.buffer })
+    end
+    if action == "uninstall" or action == "unsubscribe" then
+        events.remove()
+        return M.make_success({ subscribed = false, pending = #events.buffer })
+    end
+    if action ~= "poll" then
+        return M.make_error("action must be poll|subscribe|unsubscribe", "INVALID_PARAMS")
+    end
+    local drained = events.buffer
+    events.buffer = {}
+    local dropped = events.dropped
+    events.dropped = 0
+    return M.make_success({
+        subscribed = events.listener ~= nil,
+        events = drained,
+        dropped = dropped,
+    })
+end
+
+M.ui_events = events
+
+end
+
+do
+-- 36_ui_session.lua — ported from ui-agent 16_ui_session.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui_session
+
+local session = {
+    mode = "observe",
+    expires_at = nil,
+    lease_ms = 60000,
+}
+
+---@return table
+function session.status()
+    local now = os.time()
+    if session.mode == "control" and session.expires_at ~= nil and now >= session.expires_at then
+        session.mode = "observe"
+        session.expires_at = nil
+    end
+    local groot = M.ui and M.ui.groot()
+    local caps = {
+        fgui = groot ~= nil,
+        capture_node = rawget(_G, "ccUtils") ~= nil and type(rawget(_G, "ccUtils").captureNode) == "function",
+        snapshot_mgr = rawget(_G, "Snapshot") ~= nil,
+        grich = rawget(_G, "GGraph") ~= nil,
+        stdio_root = rawget(_G, "LuaInterface") ~= nil,
+        threadpool_wait = rawget(_G, "threadpool") ~= nil and type(rawget(_G, "threadpool").wait) == "function",
+    }
+    return {
+        ok = true,
+        mode = session.mode,
+        expires_in_ms = session.expires_at and math.max(0, (session.expires_at - now) * 1000) or nil,
+        caps = caps,
+    }
+end
+
+---@param args table
+---@return table
+function session.set(args)
+    args = args or {}
+    local mode = args.mode
+    if mode == nil then
+        return session.status()
+    end
+    if mode ~= "observe" and mode ~= "control" then
+        return { ok = false, error = "mode must be observe or control" }
+    end
+    if mode == "observe" then
+        session.mode = "observe"
+        session.expires_at = nil
+        return session.status()
+    end
+    if M.ui == nil or M.ui.groot() == nil then
+        return { ok = false, error = "no GRoot (game UI not ready)" }
+    end
+    local lease = tonumber(args.lease_ms) or 60000
+    if lease < 5000 then
+        lease = 5000
+    end
+    if lease > 3600000 then
+        lease = 3600000
+    end
+    session.lease_ms = lease
+    session.mode = "control"
+    session.expires_at = os.time() + math.floor(lease / 1000)
+    return session.status()
+end
+
+---@return string
+function session.current_mode()
+    session.status()
+    return session.mode
+end
+
+---@return boolean
+function session.can_write()
+    return session.current_mode() == "control"
+end
+
+M.ui_session = session
+
+end
+
+do
+-- 37_ui_screen.lua — ported from ui-agent 17_ui_screen.lua; registered as fgui_* tools by 19_tools_fgui.lua.
+-- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
+-- Exports via M: ui_screen_run
+
+local ui = M.ui
+
+---@return any|nil
+local function ui_manager()
+    local getInst = rawget(_G, "GetInst")
+    if type(getInst) ~= "function" then
+        return nil
+    end
+    local ok, manager = pcall(getInst, "MiniUIManager")
+    if ok then
+        return manager
+    end
+    return nil
+end
+
+---@param action string
+---@param args table
+---@return table
+local function mutate(action, args)
+    if M.ui_session == nil or not M.ui_session.can_write() then
+        return M.make_error("ui_session(mode='control') required", "READ_ONLY")
+    end
+    local manager = ui_manager()
+    if manager == nil then
+        return M.make_error("MiniUIManager unavailable", "NOT_SUPPORTED")
+    end
+    local name = args.name
+    if type(name) ~= "string" or name == "" then
+        return M.make_error("name is required", "INVALID_PARAMS")
+    end
+    if action == "open" then
+        local pkgpath = args.pkgpath
+        local classlua = args.classlua
+        if type(pkgpath) ~= "string" or type(classlua) ~= "string" then
+            return M.make_error("open requires pkgpath and classlua (see MiniUIManager:OpenUI)", "INVALID_PARAMS")
+        end
+        local ok, err = pcall(manager.OpenUI, manager, name, pkgpath, classlua, args.param)
+        if not ok then
+            return M.make_error("OpenUI failed: " .. tostring(err), "XPCALL_FAILED")
+        end
+        return M.make_success({ action = "open", name = name })
+    end
+    local method = ({ close = "CloseUI", show = "ShowUI", hide = "HideUI" })[action]
+    if method == nil or type(manager[method]) ~= "function" then
+        return M.make_error("unsupported action: " .. tostring(action), "INVALID_PARAMS")
+    end
+    local ok, err = pcall(manager[method], manager, name)
+    if not ok then
+        return M.make_error(method .. " failed: " .. tostring(err), "XPCALL_FAILED")
+    end
+    return M.make_success({ action = action, name = name })
+end
+
+---@param args table
+---@return table
+function M.ui_screen_run(args)
+    args = args or {}
+    local action = args.action or "list"
+    if action ~= "list" then
+        return mutate(action, args)
+    end
+    local root = ui.groot()
+    if root == nil then
+        return M.make_error("no GRoot", "NOT_SUPPORTED")
+    end
+    local screens = {}
+    local count = ui.call(root, "numChildren") or 0
+    for index = 0, count - 1 do
+        local child = ui.call(root, "getChildAt", index)
+        if child ~= nil then
+            local entry = ui.make(child, root)
+            if entry ~= nil then
+                entry.index = index
+                screens[#screens + 1] = entry
+            end
+        end
+    end
+    return M.make_success({ screens = screens, count = #screens })
+end
+
+end
+
+do
+-- 19_tools_fgui.lua — runtime FairyGUI control (fgui_* tools).
+-- Dependencies: 00_util (make_success/make_error), 30..37 (M.ui*), 01_registry.
+-- Registers: fgui_session, fgui_snapshot, fgui_find, fgui_hit, fgui_act,
+--            fgui_wait, fgui_shot, fgui_events, fgui_screen, fgui_probe
+--
+-- These are the tools that were shipped as the standalone `ui-agent` plugin.
+-- They are prefixed `fgui_` because the official surface already owns the plain
+-- `ui_*` names (ui_project / ui_node / ui_set facades and the bridged ui tools).
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+
+MiniWorldMCP.register("fgui_session", function(args)
+    return make_success(M.ui_session.set(args))
+end)
+
+MiniWorldMCP.register("fgui_snapshot", function(args)
+    local result = M.ui_snapshot.build(args)
+    if result.ok then
+        return make_success(result)
+    end
+    return make_error(result.error, "STALE_REF")
+end)
+
+MiniWorldMCP.register("fgui_hit", function(args)
+    local x = tonumber(args.x)
+    local y = tonumber(args.y)
+    if x == nil or y == nil then
+        return make_error("fgui_hit requires x and y", "INVALID_PARAMS")
+    end
+    local node = M.ui.hit(x, y)
+    if node == nil then
+        return make_success({ hit = false })
+    end
+    return make_success({ hit = true, node = M.ui.make(node) })
+end)
+
+MiniWorldMCP.register("fgui_find", function(args)
+    local matches = M.ui.find(args)
+    return make_success({ matches = matches, count = #matches })
+end)
+
+MiniWorldMCP.register("fgui_act", function(args)
+    return M.ui_act_run(args)
+end)
+
+MiniWorldMCP.register("fgui_probe", function(args)
+    return M.ui_probe(args)
+end)
+
+MiniWorldMCP.register("fgui_wait", function(args)
+    return M.ui_wait_run(args)
+end)
+
+MiniWorldMCP.register("fgui_shot", function(args)
+    return M.ui_shot_run(args)
+end)
+
+MiniWorldMCP.register("fgui_events", function(args)
+    return M.ui_events.run(args)
+end)
+
+MiniWorldMCP.register("fgui_screen", function(args)
+    return M.ui_screen_run(args)
+end)
+
+-- The event ring buffer only lives while the plugin is enabled, so piggy-back on
+-- the registry lifecycle instead of installing at load time.
+local base_enable = MiniWorldMCP.OnEnable
+function MiniWorldMCP:OnEnable()
+    base_enable(self)
+    pcall(M.ui_events.install)
+end
+
+local base_disable = MiniWorldMCP.OnDisable
+function MiniWorldMCP:OnDisable()
+    pcall(M.ui_events.remove)
+    base_disable(self)
+end
+
+end
+
+do
 -- 21_tool_contract.lua (generated by tools/gen_official_contract.py; DO NOT EDIT)
 -- Source: contract/official_catalog.json
 -- Extraction date: 2026-10-31

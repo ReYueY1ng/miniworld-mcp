@@ -431,6 +431,29 @@ FACADES: tuple[Facade, ...] = (
             ("skill", Target("list_skill_capabilities")),
         ),
     ),
+    Facade(
+        name="fgui",
+        description=(
+            "Live FairyGUI control. action=session|snapshot|find|hit|act|wait|shot|events|"
+            "screen|probe selects the runtime tool; refs come from action=snapshot/find and are "
+            "validated on every action, and acting requires action=session mode=control."
+        ),
+        selector="action",
+        targets=(
+            ("session", Target("fgui_session")),
+            ("snapshot", Target("fgui_snapshot")),
+            ("find", Target("fgui_find")),
+            ("hit", Target("fgui_hit")),
+            ("act", Target("fgui_act")),
+            ("wait", Target("fgui_wait")),
+            ("shot", Target("fgui_shot")),
+            ("events", Target("fgui_events")),
+            ("screen", Target("fgui_screen")),
+            ("probe", Target("fgui_probe")),
+        ),
+        timeout=60,
+        read_only=False,
+    ),
 )
 
 

@@ -4,7 +4,7 @@
 
 ## 2.0 工具面
 
-3.0.0 的 `tools/list` 总计 **40 个工具**：28 个门面加 12 个独立工具。底层仍注册 **52 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目），由 `merged_tools.py` 按选择器转发。
+3.0.0 的 `tools/list` 总计 **41 个工具**：29 个门面加 12 个独立工具。底层仍注册 **62 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目），由 `merged_tools.py` 按选择器转发。
 
 另有 **14 个官方名**折叠成适配行。它们保留在兼容映射里，但不会出现在 `tools/list`，调用方需要按 `knowledge/compat-map.md` 换成对应的原生工具。
 
@@ -44,7 +44,7 @@
 
 ### 5. 官方参数补齐
 
-官方目录的 118 条记录里有 8 个同名工具带项目缺少的参数，现在都已接受，底层 handler 仍是 120 个，对外门面是 40 个：
+官方目录的 118 条记录里有 8 个同名工具带项目缺少的参数，现在都已接受，底层 handler 仍是 130 个，对外门面是 41 个：
 
 | 工具 | 新增参数 | 行为 |
 |---|---|---|
@@ -101,7 +101,7 @@ python tests/test_tool_snapshot.py    # 写回 tests/tool_snapshot.json
 python -m pytest tests/ -q
 ```
 
-`tests/test_tool_snapshot.py` 是唯一快照生成器。它覆盖 40 个对外工具的 name、selector、target、参数、schema 哈希和 annotations，并验证运行时 `tools/list` 与快照一致；底层 52+68 个 handler 由 `test_contract.py` 锁定。
+`tests/test_tool_snapshot.py` 是唯一快照生成器。它覆盖 41 个对外工具的 name、selector、target、参数、schema 哈希和 annotations，并验证运行时 `tools/list` 与快照一致；底层 62+68 个 handler 由 `test_contract.py` 锁定。
 
 ### 官方契约
 
@@ -141,12 +141,12 @@ bash tools/check.sh
 
 ## 工具数量口径
 
-`mcp_tools_design.md` 里的分类统计只统计底层原生 handler，所以合计是 52。底层 handler 面是 120，等于 52 个原生工具加 68 个桥接工具；对外 `tools/list` 是 40 个门面/独立工具。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。
+`mcp_tools_design.md` 里的分类统计只统计底层原生 handler，所以合计是 62。底层 handler 面是 130，等于 62 个原生工具加 68 个桥接工具；对外 `tools/list` 是 41 个门面/独立工具。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。
 
 ## 2.1.0 变更
 
 - 8 个官方同名工具的官方参数全部接受（`attach_to_world`、`keep_open`、
-  `template`、`name_prefix`、`allow_open_editor`、`type`），底层 handler 仍是 120 个，对外门面 40 个。
+  `template`、`name_prefix`、`allow_open_editor`、`type`），底层 handler 仍是 130 个，对外门面 41 个。
 - `create_trigger_component.open_editor` 改为必填，与官方 schema 一致；
   这是 2.1.0 唯一的破坏性变更，省略该参数的调用会得到 `INVALID_PARAMS`。
 - `attach_to_world` 与 `template` 通过 `M.official_tool` 委托官方模块，
@@ -183,7 +183,7 @@ bash tools/check.sh
   必填参数清单。
 - 14 个官方折叠名现在可调用：Lua 分发注册别名（`array_*` 注入对应
   `action`），MCP 中间件把旧名改写为门面/独立工具；`tools/list` 仍只有
-  40 个工具。
+  41 个工具。
 - 安全：`MWRC_MCP_TOKEN` 启用 Bearer 鉴权；Host/Origin 防护默认开启；
   非回环绑定无 token 时拒绝启动。`exec_lua mode=global` 默认关闭，需
   `MWRC_MCP_ALLOW_GLOBAL_EXEC=1` 且 `confirm=true`，注解改为
@@ -199,8 +199,8 @@ bash tools/check.sh
 
 ## 3.0.0 变更
 
-- `tools/list` 从 120 个逐操作工具收窄为 40 个：28 个门面加 12 个独立工具。
-  底层 52 原生与 68 桥接 handler 仍注册在游戏内，由门面按
+- `tools/list` 从 120 个逐操作工具收窄为 41 个：29 个门面加 12 个独立工具。
+  底层 62 原生与 68 桥接 handler 仍注册在游戏内，由门面按
   `action`/`kind`/`section`/`target`/`source`/`detail`/`domain`/`mode` 转发。
 - 旧工具名不再出现在 `tools/list`；门面映射见 `knowledge/compat-map.md` 的
   Facade map。门面按目标 schema 校验必填与未知参数，并在成功结果回显

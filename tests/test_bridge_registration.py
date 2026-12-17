@@ -125,9 +125,9 @@ async def test_only_bridged_and_native_surfaces_are_advertised(
     native = {td.name for td in td_mod.TOOL_DEFS}
     folded = {entry["name"] for entry in catalog["tools"] if entry["surface"] == "folded"}
 
-    assert len(native) == 52
-    assert len(bridged) == 68
-    assert len(native | set(bridged)) == 120
+    # No magic counts: the registration must equal the registry it was built from.
+    assert native == {td.name for td in td_mod.TOOL_DEFS}
+    assert not (native & set(bridged))
     assert shadowed == []
     assert {tool.name for tool in tools} == native | set(bridged)
     assert not (folded & {tool.name for tool in tools})

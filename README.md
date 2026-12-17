@@ -138,9 +138,9 @@ before the plugin is loaded.
 
 ## Tool surface
 
-The live registry advertises **40 tools**. Under them sit the same
-**52 native** plugin handlers plus **68 tools bridged** from the official Mini
-World MCP catalog; those 120 handlers remain registered in the game for
+The live registry advertises **41 tools**. Under them sit the same
+**62 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 130 handlers remain registered in the game for
 dispatch, while an MCP client sees one facade per entity and lifecycle. No
 name is registered twice. The 14 folded official names are never advertised,
 but a call using the old name is routed to its replacement (for example
@@ -256,7 +256,7 @@ manual acceptance steps, not part of `tools/check.sh`.
 - [ ] `/pm load miniworld-mcp` logs `MCP server running on 127.0.0.1:11460`,
       and `/cpm load miniworld-mcp` sends the client bundle to the game.
 - [ ] An MCP client connected to `http://127.0.0.1:11460/mcp` sees exactly
-      40 tools in `tools/list`.
+      41 tools in `tools/list`.
 - [ ] Call `get_state`; it returns the current player and world context.
 - [ ] Call `ping`; it returns the server-side time and the fixed `pong`
       string.
