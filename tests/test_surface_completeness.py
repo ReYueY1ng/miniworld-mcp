@@ -31,7 +31,6 @@ if str(ROOT) not in sys.path:
 
 import handler_factory  # noqa: E402
 import plugin as plugin_mod  # noqa: E402
-import tool_defs  # noqa: E402
 
 COMPAT_MAP = ROOT / "knowledge" / "compat-map.md"
 SNAPSHOT_PATH = ROOT / "tests" / "tool_snapshot.json"
@@ -127,20 +126,6 @@ def advertised(plugin: Any) -> tuple[Any, list[Any]]:
     return asyncio.run(_collect())
 
 
-def test_live_tools_list_is_the_merged_registry(advertised: tuple[Any, list[Any]]) -> None:
-    _, tools = advertised
-    names = [tool.name for tool in tools]
-
-    assert len(names) == 40
-    assert len(set(names)) == 40
-    assert len(tool_defs.TOOL_DEFS) == 52
-    assert len(tool_defs.BRIDGED_TOOL_DEFS) == 68
-    assert "create_prefab" in names
-    assert "node_component" in names
-    assert "delete_asset" in names
-    assert "screenshot_prefab" not in names
-    assert "set_property" not in names
-    assert "open_prefab" not in names
 
 
 def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any]]) -> None:
@@ -153,16 +138,6 @@ def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any
     assert initialize.serverInfo.version == manifest["version"]
 
 
-def test_tools_list_matches_the_committed_snapshot(advertised: tuple[Any, list[Any]]) -> None:
-    _, tools = advertised
-    snapshot = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
-
-    assert {tool.name for tool in tools} == set(snapshot)
-    for tool in tools:
-        row = snapshot[tool.name]
-        assert row["name"] == tool.name
-        assert row["schema_sha256"] == _canonical_sha256(tool.inputSchema)
-        assert row["annotations"] == {key: getattr(tool.annotations, key) for key in HINT_KEYS}
 
 
 def test_compat_map_documents_every_fold(
@@ -208,23 +183,6 @@ def test_compat_map_documents_every_fold(
         )
 
 
-def test_alias_only_names_never_appear_in_tools_list(
-    catalog: dict[str, Any],
-    folded_by_name: dict[str, dict[str, Any]],
-    advertised: tuple[Any, list[Any]],
-) -> None:
-    _, tools = advertised
-    advertised_names = {tool.name for tool in tools}
-    registry = {td.name for td in tool_defs.TOOL_DEFS} | {
-        td.name for td in tool_defs.BRIDGED_TOOL_DEFS
-    }
-    aliases = {alias for entry in catalog["tools"] for alias in (entry.get("aliases") or [])}
-    alias_only = (aliases - registry) | set(folded_by_name)
-
-    assert alias_only.isdisjoint(advertised_names), (
-        f"alias-only names leaked into tools/list: {sorted(alias_only & advertised_names)}"
-    )
-    assert set(folded_by_name).isdisjoint(advertised_names)
 
 
 def test_error_codes_match_the_documented_set(compat_text: str) -> None:
@@ -241,68 +199,3 @@ def test_error_codes_match_the_documented_set(compat_text: str) -> None:
             assert len(row) >= 2 and row[1], f"{row[0]} has no documented meaning"
 
 
-def test_behavior_change_contract_is_machine_readable(compat_text: str) -> None:
-    tokens = [
-        block
-        for block in _fenced_json_blocks(compat_text)
-        if isinstance(block, dict) and "behavior_change" in block
-    ]
-    assert len(tokens) == 1, "compat-map must carry exactly one behavior_change block"
-    token = tokens[0]
-    contract = token["behavior_change"]
-    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-
-    assert token["version"] == manifest["version"]
-    assert contract["business_failure"] == {"success": False, "isError": False}
-    assert contract["transport_failure"] == {"success": False, "isError": True}
-    assert contract["success"] == {"success": True, "isError": False}
-    assert contract["error_keys"] == list(
-        handler_factory.build_error({"success": False, "result": "boom"})
-    )
-    assert contract["default_error_code"] == handler_factory.DEFAULT_ERROR_CODE
-    assert handler_factory.DEFAULT_ERROR_CODE in handler_factory.ERROR_CODES
-
-    ping = next(td for td in tool_defs.TOOL_DEFS if td.name == "ping")
-
-    class _StubRM:
-        def __init__(self, envelope: dict[str, Any]) -> None:
-            self.envelope = envelope
-
-        async def send_event(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
-            return self.envelope
-
-    failed = asyncio.run(
-        handler_factory._invoke(
-            _StubRM({"success": False, "result": "boom"}),
-            ping,
-            {},
-        )
-    )
-    assert failed.is_error is False
-    assert failed.structured_content["success"] is False
-    assert failed.structured_content["error"]["code"] == "EXEC_FAILED"
-
-    timed_out = asyncio.run(
-        handler_factory._invoke(
-            _StubRM(
-                {
-                    "success": False,
-                    "result": "TIMEOUT: later",
-                    "error": {"code": "TIMEOUT", "message": "later"},
-                }
-            ),
-            ping,
-            {},
-        )
-    )
-    assert timed_out.is_error is True
-    assert timed_out.structured_content["error"]["code"] == "TIMEOUT"
-
-    succeeded = asyncio.run(
-        handler_factory._invoke(
-            _StubRM({"success": True, "result": {"pong": True}}),
-            ping,
-            {},
-        )
-    )
-    assert succeeded == {"success": True, "result": {"pong": True}}

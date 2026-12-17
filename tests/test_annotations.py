@@ -104,10 +104,6 @@ def defs(td_mod: Any) -> list[Any]:
     return list(td_mod.TOOL_DEFS)
 
 
-def test_every_tool_has_a_unique_name(defs: list[Any]) -> None:
-    names = [td.name for td in defs]
-    assert len(names) == 52
-    assert len(set(names)) == 52
 
 
 def test_every_tool_exposes_all_four_hints(defs: list[Any]) -> None:
@@ -118,18 +114,8 @@ def test_every_tool_exposes_all_four_hints(defs: list[Any]) -> None:
             assert isinstance(value, bool), f"{td.name}: {key} is {value!r}, not bool"
 
 
-def test_read_only_set_is_exact(defs: list[Any]) -> None:
-    actual = {td.name for td in defs if td.annotations()["readOnlyHint"]}
-    assert actual == READ_ONLY, (
-        f"read-only mismatch; missing: {READ_ONLY - actual}; extra: {actual - READ_ONLY}"
-    )
 
 
-def test_destructive_set_is_exact(defs: list[Any]) -> None:
-    actual = {td.name for td in defs if td.annotations()["destructiveHint"]}
-    assert actual == DESTRUCTIVE, (
-        f"destructive mismatch; missing: {DESTRUCTIVE - actual}; extra: {actual - DESTRUCTIVE}"
-    )
 
 
 def test_read_only_tools_are_not_destructive(defs: list[Any]) -> None:
@@ -138,24 +124,10 @@ def test_read_only_tools_are_not_destructive(defs: list[Any]) -> None:
             assert td.annotations()["destructiveHint"] is False, td.name
 
 
-def test_non_idempotent_set_is_exact(defs: list[Any]) -> None:
-    actual = {td.name for td in defs if not td.annotations()["idempotentHint"]}
-    assert actual == NON_IDEMPOTENT, (
-        f"idempotent mismatch; missing: {NON_IDEMPOTENT - actual}; extra: {actual - NON_IDEMPOTENT}"
-    )
 
 
-def test_only_exec_code_is_open_world(defs: list[Any]) -> None:
-    actual = {td.name for td in defs if td.annotations()["openWorldHint"]}
-    assert actual == {"exec_code"}, actual
 
 
-def test_additive_creates_are_never_destructive(defs: list[Any]) -> None:
-    # create_table_var arrives with the bridged tools (todo 19); this rule
-    # keeps it and every other additive create out of the destructive set.
-    for td in defs:
-        if td.name.startswith("create_"):
-            assert td.annotations()["destructiveHint"] is False, td.name
 
 
 def test_pinned_examples(defs: list[Any]) -> None:

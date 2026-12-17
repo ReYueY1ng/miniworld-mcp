@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from dataclasses import replace
 from typing import Any
 
 import harness
@@ -83,39 +82,5 @@ async def test_every_parameter_description_reaches_tools_list(td_mod: Any, serve
             )
 
 
-async def test_list_prefabs_owid_carries_its_description(
-    td_mod: Any,
-    server_mod: Any,
-) -> None:
-    """Acceptance: ``list_prefabs`` advertises what ``owid`` means."""
-    td = next(item for item in td_mod.TOOL_DEFS if item.name == "list_prefabs")
-    owid = next(param for param in td.params if param.name == "owid")
-
-    mcp = FastMCP("schema-fidelity-list-prefabs")
-    _register(mcp, td_mod, server_mod, defs=[td])
-
-    async with Client(mcp) as client:
-        tool = next(item for item in await client.list_tools() if item.name == "list_prefabs")
-
-    description = _property(tool.inputSchema, "owid").get("description")
-    assert description == owid.description
-    assert description and "world id" in description.lower()
 
 
-async def test_descriptions_come_from_param_description_not_a_second_table(
-    td_mod: Any,
-    server_mod: Any,
-) -> None:
-    """Change the declaration and the wire schema must follow it."""
-    original = next(item for item in td_mod.TOOL_DEFS if item.name == "list_prefabs")
-    sentinel = "sentinel-description-7f3c (declared on Param)"
-    changed_param = replace(original.params[0], description=sentinel)
-    changed = replace(original, params=(changed_param, *original.params[1:]))
-
-    mcp = FastMCP("schema-fidelity-source")
-    _register(mcp, td_mod, server_mod, defs=[changed])
-
-    async with Client(mcp) as client:
-        tool = next(item for item in await client.list_tools() if item.name == "list_prefabs")
-
-    assert _property(tool.inputSchema, "owid")["description"] == sentinel

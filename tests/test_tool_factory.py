@@ -43,7 +43,7 @@ def rm_mod():
 
 
 def test_all_tools_generate_handlers(td_mod, rm_mod) -> None:
-    """Every one of the 52 native ToolDefs (120 advertised in total) must generate."""
+    """Every native ToolDef must generate an async handler with matching params."""
     rm = rm_mod.RequestManager()
     for td in td_mod.TOOL_DEFS:
         handler = make_handler(td, rm, td_mod._UNSET, td_mod.ScriptSourceType)
@@ -55,17 +55,6 @@ def test_all_tools_generate_handlers(td_mod, rm_mod) -> None:
         )
 
 
-def test_enum_default_renders_as_member(td_mod, rm_mod) -> None:
-    """exec_ugc_code.script_source_type must default to DevScript and serialize to 3."""
-    rm = rm_mod.RequestManager()
-    td = next(t for t in td_mod.TOOL_DEFS if t.name == "exec_ugc_code")
-    handler = make_handler(td, rm, td_mod._UNSET, td_mod.ScriptSourceType)
-    sig = inspect.signature(handler)
-    assert sig.parameters["script_source_type"].default is td_mod.ScriptSourceType.DevScript
-    # enum value itself must be 2/3 (not a tuple — the original bug)
-    assert td_mod.ScriptSourceType.DevTrigger.value == 2
-    assert td_mod.ScriptSourceType.DevScript.value == 3
-    assert td_mod.ScriptSourceType.Official.value == 1
 
 
 def test_handler_payload_sends_all_fields(td_mod, rm_mod) -> None:

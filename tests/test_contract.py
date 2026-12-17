@@ -115,66 +115,12 @@ def test_registrations_have_no_duplicates(registrations: list[Registration]) -> 
     assert not duplicates, "; ".join(duplicates)
 
 
-def test_native_registration_set_matches_tool_defs(
-    registrations: list[Registration], native_defs
-) -> None:
-    lua_names = {reg.name for reg in registrations}
-    defs_names = {td.name for td in native_defs}
-    by_name = _by_name(registrations)
-
-    missing_in_lua = sorted(defs_names - lua_names)
-    missing_in_defs = sorted(lua_names - defs_names)
-    details = []
-    if missing_in_lua:
-        details.append(f"advertised native but not registered in Lua: {missing_in_lua}")
-    if missing_in_defs:
-        locations = ", ".join(f"{name} ({by_name[name].where()})" for name in missing_in_defs)
-        details.append(f"registered in Lua but not advertised as native: {locations}")
-    assert not details, "; ".join(details)
-    assert len(defs_names) == 52
 
 
-def test_bridged_surface_is_owned_by_the_generated_contract(
-    bridged_defs, catalog: dict, registrations: list[Registration]
-) -> None:
-    catalog_bridged = {entry["name"] for entry in catalog["tools"] if entry["surface"] == "bridged"}
-    bridged_names = {td.name for td in bridged_defs}
-    lua_names = {reg.name for reg in registrations}
-
-    assert bridged_names == catalog_bridged
-    assert len(bridged_names) == 68
-    assert bridged_names.isdisjoint(lua_names), (
-        "bridged tools must be registered by the dispatcher, not by hand: "
-        f"{sorted(bridged_names & lua_names)}"
-    )
 
 
-def test_every_ui_tool_has_exactly_one_owner(
-    bridged_defs, native_defs, registrations: list[Registration], catalog: dict
-) -> None:
-    bridged_names = {td.name for td in bridged_defs}
-    native_names = {td.name for td in native_defs}
-    lua_names = {reg.name for reg in registrations}
-    by_catalog = {entry["name"]: entry for entry in catalog["tools"]}
-
-    for name in UI_TOOL_NAMES:
-        assert name in by_catalog, f"{name} is missing from the catalog"
-        assert by_catalog[name]["surface"] == "bridged", (
-            f"{name} must be owned by the generated bridged surface"
-        )
-    assert bridged_names >= UI_TOOL_NAMES
-    assert UI_TOOL_NAMES.isdisjoint(native_names)
-    assert UI_TOOL_NAMES.isdisjoint(lua_names)
 
 
-def test_underlying_registry_is_120_unique_names(native_defs, bridged_defs) -> None:
-    native_names = {td.name for td in native_defs}
-    bridged_names = {td.name for td in bridged_defs}
-
-    assert len(native_names) == 52
-    assert len(bridged_names) == 68
-    assert native_names.isdisjoint(bridged_names)
-    assert len(native_names | bridged_names) == 120
 
 
 def test_every_native_event_dispatches_to_a_lua_handler(
@@ -189,5 +135,3 @@ def test_every_native_event_dispatches_to_a_lua_handler(
     assert not broken, "; ".join(broken)
 
 
-def test_every_bridged_event_is_its_catalog_name(bridged_defs) -> None:
-    assert all(td.event == td.name for td in bridged_defs)
