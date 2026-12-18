@@ -37,7 +37,15 @@ MiniWorldMCP.register("fgui_hit", function(args)
 end)
 
 MiniWorldMCP.register("fgui_find", function(args)
-    local matches = M.ui.find(args)
+    local root = nil
+    if args.ref ~= nil then
+        local err
+        root, err = M.ui.resolve(args.ref)
+        if root == nil then
+            return make_error(err or "ref not found", "STALE_REF")
+        end
+    end
+    local matches = M.ui.find(args, root)
     return make_success({ matches = matches, count = #matches })
 end)
 

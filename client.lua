@@ -5854,8 +5854,11 @@ function ui.find(selector, root)
         return {}
     end
     local matches = {}
-    local limit = tonumber(selector.limit) or 50
-    local maxDepth = tonumber(selector.depth) or 8
+    -- Page-editor property panels sit well below depth 8 (uieditormainui ->
+    -- propertyuiviews -> field), and their inputs are what callers search for by
+    -- text, so default deeper than the old 8/50.
+    local limit = tonumber(selector.limit) or 200
+    local maxDepth = tonumber(selector.depth) or 16
     local namePat = selector.name
     local idPat = selector.id
     local textPat = selector.text
@@ -7051,7 +7054,15 @@ MiniWorldMCP.register("fgui_hit", function(args)
 end)
 
 MiniWorldMCP.register("fgui_find", function(args)
-    local matches = M.ui.find(args)
+    local root = nil
+    if args.ref ~= nil then
+        local err
+        root, err = M.ui.resolve(args.ref)
+        if root == nil then
+            return make_error(err or "ref not found", "STALE_REF")
+        end
+    end
+    local matches = M.ui.find(args, root)
     return make_success({ matches = matches, count = #matches })
 end)
 

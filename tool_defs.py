@@ -1691,8 +1691,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("id", "str", default=_UNSET, description="id substring."),
             Param("text", "str", default=_UNSET, description="Text substring."),
             Param("cls", "str", default=_UNSET, description="Class substring, e.g. GButton."),
-            Param("limit", "int", default=_UNSET, description="Maximum matches."),
-            Param("depth", "int", default=_UNSET, description="Search depth limit."),
+            Param("ref", "dict", default=_UNSET, description="Node selector to search inside instead of the whole root."),
+            Param("limit", "int", default=_UNSET, description="Maximum matches, default 200."),
+            Param("depth", "int", default=_UNSET, description="Search depth limit, default 16."),
         ),
     ),
     ToolDef(
