@@ -47,7 +47,13 @@ guide may be eating the touch.
 
 ## ui_act
 
-`{target: ref, action: "click"|"set"|"focus"|"scroll"|"back", text?, confirm?, x?, y?}`.
+`{target: ref, op: "click"|"set"|"focus"|"scroll"|"back", text?, confirm?, x?, y?}`.
+
+`op` 是节点上的动作；`action` 是 facade 选择器（`action=act`），两者不能共名——
+早期版本把子动作也叫 `action`，被 facade 吃掉后**每次 set 都退化成 click**，
+这也是登录密码框「设置了却没字」的真正原因。`set` 会先 `setFocus(true)` 再 `setText`；
+`notified` 表示能否触发 `onChanged`（当前绑定需要 UIEvent userdata，Lua 侧派发不了，
+所以依赖 TextChange 的界面要在 set 之后自己点一下搜索/提交）。
 `click` uses `GRoot:getInputProcessor():simulateClick(node)`, `set` uses
 `setText` then `setTitle`, `focus` uses `setFocus`, `scroll` uses the node's
 scroll pane. `back` ignores the target and calls `MiniUIManager:OnAccelKey_Escape`. Guarded words (购买/充值/支付/删除/发布/退出/分享/解散/举报/清空 in

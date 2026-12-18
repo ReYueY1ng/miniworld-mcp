@@ -23,20 +23,46 @@ end
 ---@param node any
 ---@param text string
 ---@return string|nil
+--- Inputs only commit when the player types: miniui listens for
+--- UIEventType_TextChange, which FairyGUI dispatches as "onChanged".  Setting the
+--- text without that event leaves handlers (search filters, submit enable, the
+--- login button) reading the old value.
+---@param node any
+---@return boolean
+local function notify_changed(node)
+    local dispatched = pcall(function()
+        node:dispatchEvent("onChanged")
+    end)
+    if dispatched then
+        return true
+    end
+    return pcall(function()
+        node:onChanged()
+    end)
+end
+
+---@param node any
+---@param text string
+---@return string|nil via, boolean notified
 local function apply_text(node, text)
+    pcall(function()
+        if type(node.setFocus) == "function" then
+            node:setFocus(true)
+        end
+    end)
     if type(node.setText) == "function" then
         local ok = pcall(node.setText, node, text)
         if ok then
-            return "setText"
+            return "setText", notify_changed(node)
         end
     end
     if type(node.setTitle) == "function" then
         local ok = pcall(node.setTitle, node, text)
         if ok then
-            return "setTitle"
+            return "setTitle", notify_changed(node)
         end
     end
-    return nil
+    return nil, false
 end
 
 ---@param node any
@@ -62,7 +88,10 @@ end
 ---@return table
 function M.ui_act_run(args)
     args = args or {}
-    local action = args.action or "click"
+    -- ``action`` is the facade selector upstream (action=act), so the op the
+    -- caller wants on the node travels as ``op``; plain fgui_act calls still
+    -- use ``action``.
+    local action = args.op or args.action or "click"
     if action ~= "click" and action ~= "set" and action ~= "focus" and action ~= "scroll" and action ~= "back" then
         return M.make_error("action must be click|set|focus|scroll|back", "INVALID_PARAMS")
     end
@@ -129,11 +158,11 @@ function M.ui_act_run(args)
         if args.text == nil then
             return M.make_error("set requires text", "INVALID_PARAMS")
         end
-        local applied = apply_text(node, tostring(args.text))
+        local applied, notified = apply_text(node, tostring(args.text))
         if applied == nil then
             return M.make_error("target has no setText/setTitle", "NOT_SUPPORTED")
         end
-        return M.make_success({ action = "set", via = applied, target = entry, text = tostring(args.text) })
+        return M.make_success({ action = "set", via = applied, notified = notified, target = entry, text = tostring(args.text) })
     end
 
     if action == "focus" then
