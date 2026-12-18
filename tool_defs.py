@@ -1723,6 +1723,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("op", "str", default=_UNSET, description="click|set|focus|scroll|back; default click. (action is the facade selector.)"),
             Param("text", "str", default=_UNSET, description="Value for action=set."),
             Param("confirm", "bool", default=_UNSET, description="Required for guarded actions."),
+            Param("notify", "bool", default=_UNSET, description="op=set only: also fire the UIEventType_TextChange callbacks (by key) after writing."),
             Param("x", "int", default=_UNSET, description="Screen x for a raw click."),
             Param("y", "int", default=_UNSET, description="Screen y for a raw click."),
         ),

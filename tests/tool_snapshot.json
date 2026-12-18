@@ -696,6 +696,7 @@
       "target",
       "op",
       "confirm",
+      "notify",
       "condition",
       "timeout_ms",
       "scope",
@@ -738,6 +739,7 @@
       false,
       false,
       false,
+      false,
       false
     ],
     "annotations": {
@@ -748,7 +750,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "ff799af180711ff0b23599df7a82fe866e4514b5dc2440b259fcf3c4d10e004d"
+    "schema_sha256": "b039c94e69458a975d71bb8746d503a2ae8b52158a372c27e9365f8c333dd748"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",

@@ -23,46 +23,76 @@ end
 ---@param node any
 ---@param text string
 ---@return string|nil
---- Inputs only commit when the player types: miniui listens for
---- UIEventType_TextChange, which FairyGUI dispatches as "onChanged".  Setting the
---- text without that event leaves handlers (search filters, submit enable, the
---- login button) reading the old value.
+--- Inputs only commit when the player types.  The engine dispatches
+--- UIEventType_TextChange from C++ and Lua cannot build the fairygui.UIEvent that
+--- dispatchEvent/bubbleEvent demand (only 1 arg, a UIEvent userdata; _G.UIEvent is
+--- overwritten by the legacy table in uicommon.lua).  What Lua *can* do is call the
+--- callbacks by key: MiniUIEventDispatcher:response(obj, key, ctx) runs the callback
+--- registered under key, and key2Type (a plain Lua table) lists them by type.
 ---@param node any
----@return boolean
+---@return number fired
 local function notify_changed(node)
-    local dispatched = pcall(function()
-        node:dispatchEvent("onChanged")
-    end)
-    if dispatched then
-        return true
+    local getinst = rawget(_G, "GetInst")
+    if type(getinst) ~= "function" then
+        return 0
     end
-    return pcall(function()
-        node:onChanged()
+    local ok, dispatcher = pcall(getinst, "MiniUIEventDispatcher")
+    if not ok or dispatcher == nil then
+        return 0
+    end
+    -- normal index: the instance keeps key2Type on its class proxy, rawget misses it
+    local okMap, map = pcall(function()
+        return dispatcher.key2Type
     end)
+    if not okMap then
+        map = nil
+    end
+    local text_change = rawget(_G, "UIEventType_TextChange")
+    if type(map) ~= "table" or text_change == nil then
+        return 0
+    end
+    local fired = 0
+    for key, kind in pairs(map) do
+        if kind == text_change then
+            local called = pcall(dispatcher.response, dispatcher, node, key, nil)
+            if called then
+                fired = fired + 1
+            end
+        end
+    end
+    return fired
 end
 
 ---@param node any
 ---@param text string
----@return string|nil via, boolean notified
-local function apply_text(node, text)
+---@param notify boolean|nil
+---@return string|nil via, number notified
+local function apply_text(node, text, notify)
     pcall(function()
         if type(node.setFocus) == "function" then
             node:setFocus(true)
         end
     end)
+    local via = nil
     if type(node.setText) == "function" then
         local ok = pcall(node.setText, node, text)
         if ok then
-            return "setText", notify_changed(node)
+            via = "setText"
         end
     end
-    if type(node.setTitle) == "function" then
+    if via == nil and type(node.setTitle) == "function" then
         local ok = pcall(node.setTitle, node, text)
         if ok then
-            return "setTitle", notify_changed(node)
+            via = "setTitle"
         end
     end
-    return nil, false
+    if via == nil then
+        return nil, 0
+    end
+    if notify == true then
+        return via, notify_changed(node)
+    end
+    return via, 0
 end
 
 ---@param node any
@@ -158,11 +188,11 @@ function M.ui_act_run(args)
         if args.text == nil then
             return M.make_error("set requires text", "INVALID_PARAMS")
         end
-        local applied, notified = apply_text(node, tostring(args.text))
+        local applied, notified = apply_text(node, tostring(args.text), args.notify == true)
         if applied == nil then
             return M.make_error("target has no setText/setTitle", "NOT_SUPPORTED")
         end
-        return M.make_success({ action = "set", via = applied, notified = notified, target = entry, text = tostring(args.text) })
+        return M.make_success({ action = "set", via = applied, notified = notified > 0, fired = notified, target = entry, text = tostring(args.text) })
     end
 
     if action == "focus" then
