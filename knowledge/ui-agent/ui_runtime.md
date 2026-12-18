@@ -121,4 +121,9 @@ op=set → 写两个缓冲 → setFocus(true) → settle_ms(默认200) → setFo
 即 `blur=true`。立即失焦会被引擎丢掉（用户实测，我复现）；只有「真的聚焦过一会儿」才发
 focus-out，且同一个控件触发一次后要等一次真实点击重置状态。
 
+等待不能写在请求处理线程里：`threadpool:wait` 只有线程内合法（用户指出）。所以延时走游戏自己的
+调度器 `MiniuiPrivateDelay(node, delay, fn)`（内部 `GetInst("MiniUIScheduler"):reg`，并随节点 Exit
+自动取消）。失焦因此在 `op=set` 返回之后发生，返回里 `fired.blur` 为 `"scheduled"`（没有调度器时
+退化为 `"immediate"`）。
+
 `notify` 与 `blur` 互相独立：前者跑 dispatcher 回调，后者产生真实 focus 事件。

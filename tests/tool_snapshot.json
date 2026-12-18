@@ -756,7 +756,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "c0107dff7a5fbff902e9edf685ebcbe0d8513bebc6057cef9a8d26522b277c67"
+    "schema_sha256": "13b47d8ca42fb3424dd4ee6b00214da9d356481143d4c1224de80ac3b722ff6f"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",

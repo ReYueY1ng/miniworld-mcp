@@ -112,26 +112,39 @@ local function apply_text(node, text, notify, blur, settle_ms)
         end
     end
     if blur == true then
-        -- The engine only emits the focus-out pair when the widget really held
-        -- focus for a beat (measured on 1.61: an immediate blur is dropped), so
-        -- focus, settle, then blur.
+        -- Focus now and blur from a delayed callback: the engine only emits the
+        -- focus-out pair when the widget held focus for a beat, and
+        -- threadpool.wait is only legal inside a threadpool worker, so the delay
+        -- goes through the game's own scheduler (MiniuiPrivateDelay ties the timer
+        -- to the node and cancels it on Exit).
         pcall(function()
             if type(node.setFocus) == "function" then
                 node:setFocus(true)
             end
         end)
+        local delay_ms = tonumber(settle_ms) or 200
+        local scheduled = false
         pcall(function()
-            local tp = rawget(_G, "threadpool")
-            if type(tp) == "table" and type(tp.wait) == "function" then
-                tp.wait((tonumber(settle_ms) or 200) / 1000)
+            if type(MiniuiPrivateDelay) == "function" then
+                MiniuiPrivateDelay(node, delay_ms / 1000, function()
+                    pcall(function()
+                        if type(node.setFocus) == "function" then
+                            node:setFocus(false)
+                        end
+                    end)
+                end)
+                scheduled = true
             end
         end)
-        pcall(function()
-            if type(node.setFocus) == "function" then
-                node:setFocus(false)
-            end
-        end)
-        counts["blur"] = 1
+        if not scheduled then
+            pcall(function()
+                if type(node.setFocus) == "function" then
+                    node:setFocus(false)
+                end
+            end)
+        end
+        counts["blur"] = scheduled and "scheduled" or "immediate"
+        counts["settle_ms"] = delay_ms
     end
     local okTxt, txt = pcall(function() return node:getText() end)
     if okTxt then

@@ -1726,7 +1726,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("text", "str", default=_UNSET, description="Value for action=set."),
             Param("confirm", "bool", default=_UNSET, description="Required for guarded actions."),
             Param("notify", "bool", default=_UNSET, description="op=set only: also fire the UIEventType_TextChange and LostFocus callbacks registered through MiniUIEventDispatcher."),
-            Param("blur", "bool", default=_UNSET, description="op=set: focus the widget, wait settle_ms, then blur. This is the only path that reaches natively registered focus-out handlers (the UGC page editor uses them)."),
+            Param("blur", "bool", default=_UNSET, description="op=set: focus the widget now, then blur after settle_ms through the game's scheduler. The only path that reaches natively registered focus-out handlers (the UGC page editor uses them). The blur happens after this call returns."),
             Param("settle_ms", "int", default=_UNSET, description="op=set + blur: how long to hold focus before blurring; default 200. The engine drops an immediate blur."),
             Param("method", "str", default=_UNSET, description="op=invoke: method name to call on the target node; op=set sends the value through it as the first argument."),
             Param("x", "int", default=_UNSET, description="Screen x for a raw click."),
