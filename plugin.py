@@ -144,8 +144,15 @@ def _host_path(win_path: str) -> Path | None:
 
 
 async def _attach_inline(outcome: Any) -> Any:
-    """Embed the captured PNG as base64 when it lands within the grace window."""
+    """Return the captured PNG as an MCP image content block.
+
+    A dict with ``base64`` inside is just a wall of text to the client; the block
+    type is what makes a UI render the picture.
+    """
     import base64
+    import json as _json
+
+    from mcp.types import ImageContent, TextContent
 
     if not isinstance(outcome, dict) or outcome.get("success") is not True:
         return outcome
@@ -163,12 +170,19 @@ async def _attach_inline(outcome: Any) -> Any:
     if not target.is_file():
         result["inline_error"] = f"no file at {target}"
         return outcome
-    result["image"] = {
-        "mimeType": "image/png",
-        "base64": base64.b64encode(target.read_bytes()).decode("ascii"),
-        "bytes": target.stat().st_size,
-    }
-    return outcome
+
+    payload = target.read_bytes()
+    summary = dict(result)
+    summary["bytes"] = len(payload)
+    text = _json.dumps({"success": True, "result": summary}, ensure_ascii=False)
+    return [
+        TextContent(type="text", text=text),
+        ImageContent(
+            type="image",
+            data=base64.b64encode(payload).decode("ascii"),
+            mimeType="image/png",
+        ),
+    ]
 
 
 def _with_inline(handler: Any, selector: str | None = None, only: str | None = None) -> Any:

@@ -1751,7 +1751,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         idempotent=False,
         open_world=False,
         event="fgui_shot",
-        description="Capture a PNG. scope=ui is the composited frame (what the player sees), scope=screen drops the UI only when hide_ui=true, scope=node rasterises one node. overlay=true draws numbered boxes on the FGUI layer before capturing. inline=true embeds the file (polled up to 3s) as base64.",
+        description="Capture a PNG. scope=ui is the composited frame (what the player sees), scope=screen drops the UI only when hide_ui=true, scope=node rasterises one node. overlay=true draws numbered boxes on the FGUI layer before capturing. inline=true returns the capture as an MCP image block (polled up to 3s).",
         params=(
             Param("scope", "str", default=_UNSET, description="ui|screen|node; default ui."),
             Param("target", "dict", default=_UNSET, description="Node selector for scope=node."),
