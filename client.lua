@@ -6423,7 +6423,9 @@ local function make_box(node, width, height, label)
     if not drawn then
         return nil
     end
-    local textClass = rawget(_G, "GTextField")
+    -- GTextField has no create/new in this engine; text is made from
+    -- GBasicTextField (every miniui field does it this way) or GLabel.
+    local textClass = rawget(_G, "GBasicTextField") or rawget(_G, "GLabel")
     if textClass ~= nil and label ~= nil then
         local okText, textField = pcall(function()
             return textClass:create()
@@ -6431,7 +6433,11 @@ local function make_box(node, width, height, label)
         if okText and textField ~= nil then
             pcall(function()
                 textField:setText(label)
-                textField:setPosition(node.rect.x + 2, node.rect.y - 14)
+                textField:setFontSize(18)
+                if cc ~= nil and type(cc.c4f) == "function" then
+                    textField:setColor(cc.c4f(1, 1, 1, 1))
+                end
+                textField:setPosition(node.rect.x + 2, node.rect.y - 22)
                 groot:addChild(textField)
             end)
             return { graph = graph, text = textField }
