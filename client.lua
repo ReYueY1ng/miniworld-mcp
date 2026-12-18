@@ -6136,50 +6136,52 @@ end
 ---@param node any
 ---@param text string
 ---@return string|nil
---- Inputs only commit when the player types.  The engine dispatches
---- UIEventType_TextChange from C++ and Lua cannot build the fairygui.UIEvent that
---- dispatchEvent/bubbleEvent demand (only 1 arg, a UIEvent userdata; _G.UIEvent is
---- overwritten by the legacy table in uicommon.lua).  What Lua *can* do is call the
---- callbacks by key: MiniUIEventDispatcher:response(obj, key, ctx) runs the callback
---- registered under key, and key2Type (a plain Lua table) lists them by type.
+--- Text inputs commit at two different moments depending on the screen:
+--- live filters listen to UIEventType_TextChange, while the UGC page editor's
+--- property fields commit on UIEventType_LostFocus (see uieditor .../propertypicturestyle.lua
+--- and projectpropertynode.lua).  Lua cannot build the fairygui.UIEvent that
+--- dispatchEvent/bubbleEvent demand, but MiniUIEventDispatcher:response(obj, key, ctx)
+--- runs the callback registered under a key, and key2Type lists them by type.
 ---@param node any
----@return number fired
+---@return table counts per event name
 local function notify_changed(node)
+    local counts = {}
     local getinst = rawget(_G, "GetInst")
     if type(getinst) ~= "function" then
-        return 0
+        return counts
     end
     local ok, dispatcher = pcall(getinst, "MiniUIEventDispatcher")
     if not ok or dispatcher == nil then
-        return 0
+        return counts
     end
-    -- normal index: the instance keeps key2Type on its class proxy, rawget misses it
     local okMap, map = pcall(function()
-        return dispatcher.key2Type
+        return dispatcher.key2Type -- normal index: the instance proxies its fields
     end)
-    if not okMap then
-        map = nil
+    if not okMap or type(map) ~= "table" then
+        return counts
     end
-    local text_change = rawget(_G, "UIEventType_TextChange")
-    if type(map) ~= "table" or text_change == nil then
-        return 0
-    end
-    local fired = 0
-    for key, kind in pairs(map) do
-        if kind == text_change then
-            local called = pcall(dispatcher.response, dispatcher, node, key, nil)
-            if called then
-                fired = fired + 1
+    -- TextChange first (live filters), then LostFocus (commit-on-blur fields).
+    for _, name in ipairs({ "UIEventType_TextChange", "UIEventType_LostFocus" }) do
+        local want = rawget(_G, name)
+        if want ~= nil then
+            local fired = 0
+            for key, kind in pairs(map) do
+                if kind == want then
+                    if pcall(dispatcher.response, dispatcher, node, key, nil) then
+                        fired = fired + 1
+                    end
+                end
             end
+            counts[name] = fired
         end
     end
-    return fired
+    return counts
 end
 
 ---@param node any
 ---@param text string
 ---@param notify boolean|nil
----@return string|nil via, number notified
+---@return string|nil via, table notified
 local function apply_text(node, text, notify)
     pcall(function()
         if type(node.setFocus) == "function" then
@@ -6200,12 +6202,12 @@ local function apply_text(node, text, notify)
         end
     end
     if via == nil then
-        return nil, 0
+        return nil, {}
     end
     if notify == true then
         return via, notify_changed(node)
     end
-    return via, 0
+    return via, {}
 end
 
 ---@param node any
@@ -6305,7 +6307,18 @@ function M.ui_act_run(args)
         if applied == nil then
             return M.make_error("target has no setText/setTitle", "NOT_SUPPORTED")
         end
-        return M.make_success({ action = "set", via = applied, notified = notified > 0, fired = notified, target = entry, text = tostring(args.text) })
+        local total = 0
+        for _, count in pairs(notified) do
+            total = total + count
+        end
+        return M.make_success({
+            action = "set",
+            via = applied,
+            notified = total > 0,
+            fired = notified,
+            target = entry,
+            text = tostring(args.text),
+        })
     end
 
     if action == "focus" then
