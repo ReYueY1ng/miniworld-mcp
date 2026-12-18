@@ -186,6 +186,20 @@ end
 ---@return string
 function ui.text(obj)
     local value = call(obj, "getText")
+    if type(value) == "string" and value ~= "" then
+        return value
+    end
+    -- Input widgets keep the typed value in an inner text field on some
+    -- screens (the page editor's property inputs did), so fall back to the
+    -- first child that carries text.
+    local count = call(obj, "numChildren") or 0
+    for index = 0, count - 1 do
+        local child = call(obj, "getChildAt", index)
+        local childText = call(child, "getText")
+        if type(childText) == "string" and childText ~= "" then
+            return childText
+        end
+    end
     if type(value) == "string" then
         return value
     end
@@ -442,7 +456,10 @@ function ui.find(selector, root)
 
     local queue = { { node = top, depth = 0 } }
     local head = 1
-    local budget = 4000
+    -- A visited-node budget, not a match limit: the page editor screens carry
+    -- thousands of nodes, and a fixed 4000 stopped the walk before late siblings
+    -- (the property panel) were visited, so their inputs were never matched.
+    local budget = tonumber(selector.max_nodes) or math.max(20000, limit * 100)
     while head <= #queue and #matches < limit and budget > 0 do
         local item = queue[head]
         head = head + 1

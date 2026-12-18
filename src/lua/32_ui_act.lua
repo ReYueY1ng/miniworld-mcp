@@ -69,7 +69,7 @@ end
 ---@param text string
 ---@param notify boolean|nil
 ---@return string|nil via, table notified
-local function apply_text(node, text, notify)
+local function apply_text(node, text, notify, blur)
     pcall(function()
         if type(node.setFocus) == "function" then
             node:setFocus(true)
@@ -92,7 +92,19 @@ local function apply_text(node, text, notify)
         return nil, {}
     end
     if notify == true then
-        return via, notify_changed(node)
+        local counts = notify_changed(node)
+        -- Off by default: the engine keeps its own input buffer, and blurring an
+        -- input we only wrote through setText makes that buffer win (measured: the
+        -- create-world name field emptied itself on blur).
+        if blur == true then
+            pcall(function()
+                if type(node.setFocus) == "function" then
+                    node:setFocus(false)
+                end
+            end)
+            counts["blur"] = 1
+        end
+        return via, counts
     end
     return via, {}
 end
@@ -123,9 +135,13 @@ function M.ui_act_run(args)
     -- ``action`` is the facade selector upstream (action=act), so the op the
     -- caller wants on the node travels as ``op``; plain fgui_act calls still
     -- use ``action``.
+    -- ``action`` is the facade selector upstream (action=act), so the op the
+    -- caller wants on the node travels as ``op``; plain fgui_act calls still
+    -- use ``action``.
     local action = args.op or args.action or "click"
-    if action ~= "click" and action ~= "set" and action ~= "focus" and action ~= "scroll" and action ~= "back" then
-        return M.make_error("action must be click|set|focus|scroll|back", "INVALID_PARAMS")
+    if action ~= "click" and action ~= "set" and action ~= "focus" and action ~= "scroll" and action ~= "back"
+        and action ~= "invoke" then
+        return M.make_error("op must be click|set|focus|scroll|back|invoke", "INVALID_PARAMS")
     end
     if M.ui_session == nil or not M.ui_session.can_write() then
         return M.make_error(
@@ -190,7 +206,7 @@ function M.ui_act_run(args)
         if args.text == nil then
             return M.make_error("set requires text", "INVALID_PARAMS")
         end
-        local applied, notified = apply_text(node, tostring(args.text), args.notify == true)
+        local applied, notified = apply_text(node, tostring(args.text), args.notify == true, args.blur == true)
         if applied == nil then
             return M.make_error("target has no setText/setTitle", "NOT_SUPPORTED")
         end
@@ -206,6 +222,26 @@ function M.ui_act_run(args)
             target = entry,
             text = tostring(args.text),
         })
+    end
+
+    if action == "invoke" then
+        local method = args.method
+        if type(method) ~= "string" or method == "" then
+            return M.make_error("invoke requires method", "INVALID_PARAMS")
+        end
+        if type(node[method]) ~= "function" then
+            return M.make_error("target has no method " .. method, "NOT_SUPPORTED")
+        end
+        local ok, value
+        if args.text == nil then
+            ok, value = pcall(node[method], node)
+        else
+            ok, value = pcall(node[method], node, tostring(args.text))
+        end
+        if not ok then
+            return M.make_error(tostring(value), "EXEC_FAILED")
+        end
+        return M.make_success({ action = "invoke", method = method, value = type(value) == "string" and value or nil, target = entry })
     end
 
     if action == "focus" then

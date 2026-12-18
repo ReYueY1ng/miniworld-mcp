@@ -1694,6 +1694,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("ref", "dict", default=_UNSET, description="Node selector to search inside instead of the whole root."),
             Param("limit", "int", default=_UNSET, description="Maximum matches, default 200."),
             Param("depth", "int", default=_UNSET, description="Search depth limit, default 16."),
+            Param("max_nodes", "int", default=_UNSET, description="Visited-node budget, default max(20000, limit*100)."),
         ),
     ),
     ToolDef(
@@ -1721,10 +1722,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         description="Act on a node: op=click|set|focus|scroll|back (default click). set focuses the node, writes the text and fires the change event. Guarded words (购买/充值/支付/删除/发布/退出/分享/解散/举报/清空) need confirm=true.",
         params=(
             Param("target", "dict", default=_UNSET, description="Node selector: {ref} or {path}."),
-            Param("op", "str", default=_UNSET, description="click|set|focus|scroll|back; default click. (action is the facade selector.)"),
+            Param("op", "str", default=_UNSET, description="click|set|focus|scroll|back|invoke; default click. (action is the facade selector.)"),
             Param("text", "str", default=_UNSET, description="Value for action=set."),
             Param("confirm", "bool", default=_UNSET, description="Required for guarded actions."),
-            Param("notify", "bool", default=_UNSET, description="op=set only: also fire the UIEventType_TextChange callbacks (by key) after writing."),
+            Param("notify", "bool", default=_UNSET, description="op=set only: also fire the UIEventType_TextChange and LostFocus callbacks registered through MiniUIEventDispatcher."),
+            Param("blur", "bool", default=_UNSET, description="op=set + notify: also call setFocus(false). The engine keeps its own input buffer, so blurring can revert the text to empty."),
+            Param("method", "str", default=_UNSET, description="op=invoke: method name to call on the target node; op=set sends the value through it as the first argument."),
             Param("x", "int", default=_UNSET, description="Screen x for a raw click."),
             Param("y", "int", default=_UNSET, description="Screen y for a raw click."),
         ),
