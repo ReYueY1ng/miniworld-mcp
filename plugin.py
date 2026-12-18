@@ -114,6 +114,86 @@ def _load_sibling(name: str) -> Any:
     return module
 
 
+
+# ---------------------------------------------------------------------------
+# fgui_shot inline: the capture is written by the game, so the file is read here
+# ---------------------------------------------------------------------------
+
+SHOT_INLINE_TIMEOUT_S = 3.0
+SHOT_INLINE_STEP_S = 0.1
+
+
+def _wine_prefix() -> Path:
+    """Where the client's ``C:`` lives on this host.
+
+    ``fgui_shot`` returns a Windows path (``C:/users/.../data/http/x.png``) because
+    that is what the engine writes to.  The plugin runs on the host, so the same
+    file is ``$MW_WINE_PREFIX/...``.  Defaults to the usual wine layout.
+    """
+    configured = os.environ.get("MW_WINE_PREFIX")
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".wine" / "drive_c"
+
+
+def _host_path(win_path: str) -> Path | None:
+    text = (win_path or "").replace("\\", "/")
+    if len(text) > 2 and text[1] == ":":
+        return _wine_prefix() / text[3:]
+    return None
+
+
+async def _attach_inline(outcome: Any) -> Any:
+    """Embed the captured PNG as base64 when it lands within the grace window."""
+    import base64
+
+    if not isinstance(outcome, dict) or outcome.get("success") is not True:
+        return outcome
+    result = outcome.get("result")
+    if not isinstance(result, dict):
+        return outcome
+    target = _host_path(result.get("path") or "")
+    if target is None:
+        return outcome
+    deadline = asyncio.get_running_loop().time() + SHOT_INLINE_TIMEOUT_S
+    while asyncio.get_running_loop().time() < deadline:
+        if target.is_file():
+            break
+        await asyncio.sleep(SHOT_INLINE_STEP_S)
+    if not target.is_file():
+        result["inline_error"] = f"no file at {target}"
+        return outcome
+    result["image"] = {
+        "mimeType": "image/png",
+        "base64": base64.b64encode(target.read_bytes()).decode("ascii"),
+        "bytes": target.stat().st_size,
+    }
+    return outcome
+
+
+def _with_inline(handler: Any, selector: str | None = None, only: str | None = None) -> Any:
+    """Post-process ``inline`` for ``fgui_shot``.
+
+    ``fgui_shot`` is only reachable through the ``fgui`` facade (the native def is
+    folded), so the wrapper also has to know the selector that picks it.
+    """
+    import functools
+
+    @functools.wraps(handler)
+    async def wrapped(**kwargs: Any) -> Any:
+        wants = kwargs.get(selector) == only if selector is not None else True
+        inline = kwargs.pop("inline", None) if wants else None
+        outcome = await handler(**kwargs)
+        if inline:
+            outcome = await _attach_inline(outcome)
+        return outcome
+
+    declared = getattr(handler, "__mcp_parameters__", None)
+    if declared is not None:
+        wrapped.__mcp_parameters__ = declared
+    return wrapped
+
+
 def _register_tools(
     mcp: FastMCP,
     tool_defs: Any,
@@ -132,6 +212,8 @@ def _register_tools(
     """
     for td in tool_defs:
         handler = make_handler(td, rm, unset, script_source_type)
+        if td.name == "fgui_shot":
+            handler = _with_inline(handler)
         declared = getattr(handler, "__mcp_parameters__", None)
         if declared is None:
             mcp.tool(
@@ -212,9 +294,12 @@ def _register_merged_tools(
 ) -> None:
     """Register one FastMCP tool per facade, with the derived union schema."""
     for facade in facades:
+        fn = make_handler(facade, rm, finish)
+        if facade.name == "fgui":
+            fn = _with_inline(fn, selector="action", only="shot")
         mcp.add_tool(
             FunctionTool(
-                fn=make_handler(facade, rm, finish),
+                fn=fn,
                 name=facade.name,
                 description=facade.description,
                 parameters=facade.parameters,

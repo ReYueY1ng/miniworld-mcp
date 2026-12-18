@@ -700,6 +700,7 @@
       "scope",
       "overlay",
       "hide_ui",
+      "inline",
       "width",
       "height",
       "pkgpath",
@@ -708,6 +709,7 @@
     ],
     "required": [
       true,
+      false,
       false,
       false,
       false,
@@ -744,7 +746,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "677bf44e85bd19a76df88c8fb2c60ee6a71a3078f7afc650a970dcf8ea950946"
+    "schema_sha256": "8babf75b1b0cd386b45e74d60b48332ed8fc41346cee058f1325f3b27c078acf"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",
