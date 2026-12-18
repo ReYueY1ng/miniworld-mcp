@@ -101,29 +101,27 @@ control mode; `open` needs the `pkgpath` and `classlua` the game's own
 只写前者时，`setFocus(false)` 会把空的原生缓冲写回，字段当场变空（建图页 `m2_nameInputText` 复现）。
 `fgui act op=set` 因此两个都写，返回里 `native_text: 1` 表示原生缓冲也写成功。
 
-监听分两套，决定了「发事件」能不能从 Lua 直接做：
+监听分两套，但两套都能从 Lua 触发——前提是用 `GObject:dispatchEvent` 而不是自己翻注册表：
 
-- `MiniUIEventDispatcher:addEventListener` 登记的（自动生成 UI 基本都是）：`key2Type` 里有键，
-  `dispatcher:response(obj, key, ctx)` 可以直接跑回调——`fgui act op=set notify=true` 走这条，
-  返回 `fired={"UIEventType_TextChange": n, "UIEventType_LostFocus": n}`。实测手写 listener
-  `hits=1`，确认会调用。
+- `MiniUIEventDispatcher:addEventListener` 登记的（自动生成 UI 基本都是）：`key2Type[key]=type`，
+  `dispatcher:response(obj, key, ctx)` 能跑回调。
 - `node:on(type, func, tag)` 原生登记的（**UGC 页面编辑器**走这条：`UIEditorBaseNode:AddEventListener`
-  → `UIEditorFunction:RegUIEventAutoRecycle` → `FuiRegisterEvent`，而 `RegisterUIEventType()` 恒真）：
-  Lua 侧拿不到回调，也构造不出 `fairygui.UIEvent`（绑定只暴露 `miniui.FUIEventContext` 的 getter，
-  `dispatchEvent` 拒绝一切 Lua 值，`tolua.cast` 也不成）。
+  → `UIEditorFunction:RegUIEventAutoRecycle` → `FuiRegisterEvent`，`RegisterUIEventType()` 恒真）：
+  回调在 C++ 里，Lua 拿不到函数本身，但 `node:dispatchEvent(type)` 会让 C++ 去调它。
 
-所以对原生监听唯一的路子是产生真实事件：
+`dispatchEvent` 的重载（兄弟 agent 找到，本机复验）：
 
+```lua
+obj:dispatchEvent(UIEventType_Click)              -- 只带类型
+obj:dispatchEvent(UIEventType_Click, ref)         -- 带 data（cc.Ref 系 userdata）
+obj:dispatchEvent(UIEventType_Click, ref, ctx)    -- 再带一个 FUIEventContext
 ```
-op=set → 写两个缓冲 → setFocus(true) → settle_ms(默认200) → setFocus(false)
-```
 
-即 `blur=true`。立即失焦会被引擎丢掉（用户实测，我复现）；只有「真的聚焦过一会儿」才发
-focus-out，且同一个控件触发一次后要等一次真实点击重置状态。
+返回布尔（`pushboolean`），是 handler 链的返回值，**不是成功标志**（`false` 也可能已经触发）。
 
-等待不能写在请求处理线程里：`threadpool:wait` 只有线程内合法（用户指出）。所以延时走游戏自己的
-调度器 `MiniuiPrivateDelay(node, delay, fn)`（内部 `GetInst("MiniUIScheduler"):reg`，并随节点 Exit
-自动取消）。失焦因此在 `op=set` 返回之后发生，返回里 `fired.blur` 为 `"scheduled"`（没有调度器时
-退化为 `"immediate"`）。
+实测（1.61）：原生 `node:on(UIEventType_LostFocus, cb, tag)` 注册后 `node:dispatchEvent(UIEventType_LostFocus)`
+→ `hits=1`；dispatcher 注册的 Click 监听同样 `hits=1`。事件 id：`Click=13`、`LostFocus=81`、`TextChange=85`。
 
-`notify` 与 `blur` 互相独立：前者跑 dispatcher 回调，后者产生真实 focus 事件。
+因此 `notify=true` 现在直接 dispatch `UIEventType_TextChange` + `UIEventType_LostFocus`（`fired.dispatch_via="dispatchEvent"`，
+只有 dispatchEvent 不可用才退回按 key 遍历注册表，报 `"keys"`）；`fgui act op=emit event=LostFocus|81` 可以单独发任意事件。
+`blur=true` 不再是必需路径，只在需要真实焦点副作用时用。

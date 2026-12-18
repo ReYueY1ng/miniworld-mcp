@@ -100,6 +100,7 @@ def test_only_genuinely_untyped_properties_stay_untyped() -> None:
         ("ai_node_param", "value"),
         ("ai_node_param", "fallback_value"),
         ("ai_blackboard", "default_value"),
+        ("fgui", "data"),
     }
 
 

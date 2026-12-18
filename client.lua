@@ -6164,38 +6164,88 @@ end
 --- runs the callback registered under a key, and key2Type lists them by type.
 ---@param node any
 ---@return table counts per event name
-local function notify_changed(node)
-    local counts = {}
-    local getinst = rawget(_G, "GetInst")
-    if type(getinst) ~= "function" then
-        return counts
+local function resolve_event(value)
+    if type(value) == "number" then
+        return value
     end
-    local ok, dispatcher = pcall(getinst, "MiniUIEventDispatcher")
-    if not ok or dispatcher == nil then
-        return counts
+    if type(value) ~= "string" or value == "" then
+        return nil
     end
-    local okMap, map = pcall(function()
-        return dispatcher.key2Type -- normal index: the instance proxies its fields
+    local direct = rawget(_G, value)
+    if type(direct) == "number" then
+        return direct
+    end
+    local prefixed = rawget(_G, "UIEventType_" .. value)
+    if type(prefixed) == "number" then
+        return prefixed
+    end
+    return tonumber(value)
+end
+
+local function emit_event(node, event, data)
+    -- GObject:dispatchEvent accepts the type alone, type+data, or type+data+ctx
+    -- (found by the sibling agent; verified here: dispatchEvent(UIEventType_Click)
+    -- runs every Click listener, native and MiniUIEventDispatcher alike). It
+    -- returns whatever the handler chain returns, so `false` is not a failure.
+    if type(node.dispatchEvent) ~= "function" then
+        return nil
+    end
+    local ok, ret = pcall(function()
+        if data == nil then
+            return node:dispatchEvent(event)
+        end
+        return node:dispatchEvent(event, data)
     end)
-    if not okMap or type(map) ~= "table" then
-        return counts
+    if not ok then
+        return nil
     end
-    -- TextChange first (live filters), then LostFocus (commit-on-blur fields).
+    return { ok = true, ret = type(ret) == "boolean" and ret or nil }
+end
+
+local function notify_changed(node)
+    local fired = {}
+    local via = "dispatchEvent"
     for _, name in ipairs({ "UIEventType_TextChange", "UIEventType_LostFocus" }) do
-        local want = rawget(_G, name)
-        if want ~= nil then
-            local fired = 0
-            for key, kind in pairs(map) do
-                if kind == want then
-                    if pcall(dispatcher.response, dispatcher, node, key, nil) then
-                        fired = fired + 1
+        local ev = rawget(_G, name)
+        if ev ~= nil then
+            local res = emit_event(node, ev, nil)
+            if res ~= nil then
+                fired[name] = true
+            end
+        end
+    end
+    if next(fired) == nil then
+        -- Fallback for widgets whose dispatchEvent is unusable: walk the
+        -- dispatcher registry by key (this misses natively registered handlers).
+        via = "keys"
+        local getinst = rawget(_G, "GetInst")
+        if type(getinst) == "function" then
+            local ok, dispatcher = pcall(getinst, "MiniUIEventDispatcher")
+            if ok and dispatcher ~= nil then
+                local okMap, map = pcall(function()
+                    return dispatcher.key2Type
+                end)
+                if okMap and type(map) == "table" then
+                    for _, name in ipairs({ "UIEventType_TextChange", "UIEventType_LostFocus" }) do
+                        local want = rawget(_G, name)
+                        if want ~= nil then
+                            local count = 0
+                            for key, kind in pairs(map) do
+                                if kind == want and pcall(dispatcher.response, dispatcher, node, key, nil) then
+                                    count = count + 1
+                                end
+                            end
+                            if count > 0 then
+                                fired[name] = count
+                            end
+                        end
                     end
                 end
             end
-            counts[name] = fired
         end
     end
-    return counts
+    fired["dispatch_via"] = via
+    return fired
 end
 
 ---@param node any
@@ -6317,8 +6367,8 @@ function M.ui_act_run(args)
     -- use ``action``.
     local action = args.op or args.action or "click"
     if action ~= "click" and action ~= "set" and action ~= "focus" and action ~= "scroll" and action ~= "back"
-        and action ~= "invoke" then
-        return M.make_error("op must be click|set|focus|scroll|back|invoke", "INVALID_PARAMS")
+        and action ~= "invoke" and action ~= "emit" then
+        return M.make_error("op must be click|set|focus|scroll|back|invoke|emit", "INVALID_PARAMS")
     end
     if M.ui_session == nil or not M.ui_session.can_write() then
         return M.make_error(
@@ -6402,6 +6452,18 @@ function M.ui_act_run(args)
             target = entry,
             text = tostring(args.text),
         })
+    end
+
+    if action == "emit" then
+        local ev = resolve_event(args.event)
+        if ev == nil then
+            return M.make_error("emit requires event (name or UIEventType_* id)", "INVALID_PARAMS")
+        end
+        local res = emit_event(node, ev, args.data)
+        if res == nil then
+            return M.make_error("dispatchEvent failed for this target", "EXEC_FAILED")
+        end
+        return M.make_success({ action = "emit", event = ev, returned = res.ret, target = entry })
     end
 
     if action == "invoke" then
