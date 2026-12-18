@@ -698,6 +698,7 @@
       "confirm",
       "notify",
       "blur",
+      "settle_ms",
       "method",
       "condition",
       "timeout_ms",
@@ -744,6 +745,7 @@
       false,
       false,
       false,
+      false,
       false
     ],
     "annotations": {
@@ -754,7 +756,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "de4ea4b742d103ee189c162724cfadc74a4d9e62a49a2eb41a1da32d1210052f"
+    "schema_sha256": "c0107dff7a5fbff902e9edf685ebcbe0d8513bebc6057cef9a8d26522b277c67"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",

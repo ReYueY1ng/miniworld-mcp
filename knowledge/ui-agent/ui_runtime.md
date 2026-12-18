@@ -90,3 +90,35 @@ reports `dropped`.
 `list` walks GRoot's children. Mutations go through `MiniUIManager` and require
 control mode; `open` needs the `pkgpath` and `classlua` the game's own
 `MiniUIManager:OpenUI` call uses.
+
+## 输入框：两个缓冲、两种监听（1.61 实测）
+
+`GTextInput` 有两份文本：
+
+- `node:setText/getText` — FGUI 侧显示值；
+- `node:getFuiInput():setText/getText` — 引擎原生输入控件（`miniui.FUIInput`）的缓冲。
+
+只写前者时，`setFocus(false)` 会把空的原生缓冲写回，字段当场变空（建图页 `m2_nameInputText` 复现）。
+`fgui act op=set` 因此两个都写，返回里 `native_text: 1` 表示原生缓冲也写成功。
+
+监听分两套，决定了「发事件」能不能从 Lua 直接做：
+
+- `MiniUIEventDispatcher:addEventListener` 登记的（自动生成 UI 基本都是）：`key2Type` 里有键，
+  `dispatcher:response(obj, key, ctx)` 可以直接跑回调——`fgui act op=set notify=true` 走这条，
+  返回 `fired={"UIEventType_TextChange": n, "UIEventType_LostFocus": n}`。实测手写 listener
+  `hits=1`，确认会调用。
+- `node:on(type, func, tag)` 原生登记的（**UGC 页面编辑器**走这条：`UIEditorBaseNode:AddEventListener`
+  → `UIEditorFunction:RegUIEventAutoRecycle` → `FuiRegisterEvent`，而 `RegisterUIEventType()` 恒真）：
+  Lua 侧拿不到回调，也构造不出 `fairygui.UIEvent`（绑定只暴露 `miniui.FUIEventContext` 的 getter，
+  `dispatchEvent` 拒绝一切 Lua 值，`tolua.cast` 也不成）。
+
+所以对原生监听唯一的路子是产生真实事件：
+
+```
+op=set → 写两个缓冲 → setFocus(true) → settle_ms(默认200) → setFocus(false)
+```
+
+即 `blur=true`。立即失焦会被引擎丢掉（用户实测，我复现）；只有「真的聚焦过一会儿」才发
+focus-out，且同一个控件触发一次后要等一次真实点击重置状态。
+
+`notify` 与 `blur` 互相独立：前者跑 dispatcher 回调，后者产生真实 focus 事件。

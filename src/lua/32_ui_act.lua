@@ -69,12 +69,22 @@ end
 ---@param text string
 ---@param notify boolean|nil
 ---@return string|nil via, table notified
-local function apply_text(node, text, notify, blur)
-    pcall(function()
-        if type(node.setFocus) == "function" then
-            node:setFocus(true)
-        end
-    end)
+local function set_native_text(node, text)
+    -- GTextInput keeps a second, native buffer (miniui.FUIInput) that the engine
+    -- writes back on focus-out. Writing only setText leaves that buffer empty, so
+    -- the blur reverts the field; write both.
+    if type(node.getFuiInput) ~= "function" then
+        return nil
+    end
+    local ok, fui = pcall(node.getFuiInput, node)
+    if not ok or not fui or type(fui.setText) ~= "function" then
+        return nil
+    end
+    local okSet = pcall(fui.setText, fui, text)
+    return okSet and true or nil
+end
+
+local function apply_text(node, text, notify, blur, settle_ms)
     local via = nil
     if type(node.setText) == "function" then
         local ok = pcall(node.setText, node, text)
@@ -91,22 +101,43 @@ local function apply_text(node, text, notify, blur)
     if via == nil then
         return nil, {}
     end
-    if notify == true then
-        local counts = notify_changed(node)
-        -- Off by default: the engine keeps its own input buffer, and blurring an
-        -- input we only wrote through setText makes that buffer win (measured: the
-        -- create-world name field emptied itself on blur).
-        if blur == true then
-            pcall(function()
-                if type(node.setFocus) == "function" then
-                    node:setFocus(false)
-                end
-            end)
-            counts["blur"] = 1
-        end
-        return via, counts
+    local native = set_native_text(node, text)
+    local counts = {}
+    if native then
+        counts["native_text"] = 1
     end
-    return via, {}
+    if notify == true then
+        for k, v in pairs(notify_changed(node)) do
+            counts[k] = v
+        end
+    end
+    if blur == true then
+        -- The engine only emits the focus-out pair when the widget really held
+        -- focus for a beat (measured on 1.61: an immediate blur is dropped), so
+        -- focus, settle, then blur.
+        pcall(function()
+            if type(node.setFocus) == "function" then
+                node:setFocus(true)
+            end
+        end)
+        pcall(function()
+            local tp = rawget(_G, "threadpool")
+            if type(tp) == "table" and type(tp.wait) == "function" then
+                tp.wait((tonumber(settle_ms) or 200) / 1000)
+            end
+        end)
+        pcall(function()
+            if type(node.setFocus) == "function" then
+                node:setFocus(false)
+            end
+        end)
+        counts["blur"] = 1
+    end
+    local okTxt, txt = pcall(function() return node:getText() end)
+    if okTxt then
+        counts["text_after"] = tostring(txt)
+    end
+    return via, counts
 end
 
 ---@param node any
@@ -206,19 +237,22 @@ function M.ui_act_run(args)
         if args.text == nil then
             return M.make_error("set requires text", "INVALID_PARAMS")
         end
-        local applied, notified = apply_text(node, tostring(args.text), args.notify == true, args.blur == true)
+        local applied, notified = apply_text(node, tostring(args.text), args.notify == true, args.blur == true, args.settle_ms)
         if applied == nil then
             return M.make_error("target has no setText/setTitle", "NOT_SUPPORTED")
         end
         local total = 0
         for _, count in pairs(notified) do
-            total = total + count
+            if type(count) == "number" then
+                total = total + count
+            end
         end
         return M.make_success({
             action = "set",
             via = applied,
             notified = total > 0,
             fired = notified,
+            text_after = notified.text_after,
             target = entry,
             text = tostring(args.text),
         })
