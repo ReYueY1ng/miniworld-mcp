@@ -122,6 +122,17 @@ obj:dispatchEvent(UIEventType_Click, ref, ctx)    -- 再带一个 FUIEventContex
 实测（1.61）：原生 `node:on(UIEventType_LostFocus, cb, tag)` 注册后 `node:dispatchEvent(UIEventType_LostFocus)`
 → `hits=1`；dispatcher 注册的 Click 监听同样 `hits=1`。事件 id：`Click=13`、`LostFocus=81`、`TextChange=85`。
 
+页面编辑器实测（2026-12-19，用户在编辑器里跑）：`input_title`
+（`FGUI_STRATA_PERMANENT/UIEditorNode/UIEditorSetNode/PropertyUIMain/node/LabelStyle/base/input_title`，
+path `3/1/5/2/0/7/0/9`，`miniui.GTextInput`）执行 `op=set notify=true text=Aaaa` 后
+
+```json
+{"fired": {"UIEventType_TextChange": true, "UIEventType_LostFocus": true,
+           "dispatch_via": "dispatchEvent", "native_text": 1, "text_after": "Aaaa"}}
+```
+
+属性面板随之刷新——这就是之前 `notify` 打不动的那个输入框。
+
 因此 `notify=true` 现在直接 dispatch `UIEventType_TextChange` + `UIEventType_LostFocus`（`fired.dispatch_via="dispatchEvent"`，
 只有 dispatchEvent 不可用才退回按 key 遍历注册表，报 `"keys"`）；`fgui act op=emit event=LostFocus|81` 可以单独发任意事件。
 `blur=true` 不再是必需路径，只在需要真实焦点副作用时用。
