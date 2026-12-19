@@ -5762,7 +5762,7 @@ end
 ---@param limit number|nil
 ---@return any|nil
 function ui.by_uid(root, uid, limit)
-    local budget = limit or 4000
+    local budget = limit or 20000
     local queue = { root }
     local head = 1
     while head <= #queue and budget > 0 do
@@ -5836,6 +5836,9 @@ function ui.resolve(ref, root)
         end
     end
     if target == nil then
+        if wantUid and not wantPath then
+            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from ui_snapshot/find"
+        end
         return nil, "STALE_REF: node is gone; call ui_snapshot again"
     end
     if not ui.is_valid(target) then
@@ -6370,14 +6373,6 @@ function M.ui_act_run(args)
         and action ~= "invoke" and action ~= "emit" then
         return M.make_error("op must be click|set|focus|scroll|back|invoke|emit", "INVALID_PARAMS")
     end
-    if M.ui_session == nil or not M.ui_session.can_write() then
-        return M.make_error(
-            "ui_session(mode='control') required; current mode is observe",
-            "READ_ONLY",
-            { hint = "call ui_session with mode=control before acting" }
-        )
-    end
-
     if action == "back" then
         local getInst = rawget(_G, "GetInst")
         local manager = type(getInst) == "function" and select(2, pcall(getInst, "MiniUIManager")) or nil
@@ -6980,7 +6975,7 @@ end
 ---@return table
 function events.run(args)
     args = args or {}
-    local action = args.action or "poll"
+    local action = args.op or args.action or "poll"
     if action == "install" or action == "subscribe" then
         local ok = events.install()
         return M.make_success({ subscribed = ok, pending = #events.buffer })
@@ -6989,8 +6984,14 @@ function events.run(args)
         events.remove()
         return M.make_success({ subscribed = false, pending = #events.buffer })
     end
+    if action == "clear" then
+        local cleared = #events.buffer
+        events.buffer = {}
+        events.dropped = 0
+        return M.make_success({ cleared = cleared, subscribed = events.listener ~= nil })
+    end
     if action ~= "poll" then
-        return M.make_error("action must be poll|subscribe|unsubscribe", "INVALID_PARAMS")
+        return M.make_error("op must be poll|clear|subscribe|unsubscribe", "INVALID_PARAMS")
     end
     local drained = events.buffer
     events.buffer = {}
@@ -7012,19 +7013,10 @@ do
 -- Dependencies: 00_util (make_success/make_error), 30_ui_ref for M.ui.
 -- Exports via M: ui_session
 
-local session = {
-    mode = "observe",
-    expires_at = nil,
-    lease_ms = 60000,
-}
+local session = {}
 
 ---@return table
 function session.status()
-    local now = os.time()
-    if session.mode == "control" and session.expires_at ~= nil and now >= session.expires_at then
-        session.mode = "observe"
-        session.expires_at = nil
-    end
     local groot = M.ui and M.ui.groot()
     local caps = {
         fgui = groot ~= nil,
@@ -7034,55 +7026,7 @@ function session.status()
         stdio_root = rawget(_G, "LuaInterface") ~= nil,
         threadpool_wait = rawget(_G, "threadpool") ~= nil and type(rawget(_G, "threadpool").wait) == "function",
     }
-    return {
-        ok = true,
-        mode = session.mode,
-        expires_in_ms = session.expires_at and math.max(0, (session.expires_at - now) * 1000) or nil,
-        caps = caps,
-    }
-end
-
----@param args table
----@return table
-function session.set(args)
-    args = args or {}
-    local mode = args.mode
-    if mode == nil then
-        return session.status()
-    end
-    if mode ~= "observe" and mode ~= "control" then
-        return { ok = false, error = "mode must be observe or control" }
-    end
-    if mode == "observe" then
-        session.mode = "observe"
-        session.expires_at = nil
-        return session.status()
-    end
-    if M.ui == nil or M.ui.groot() == nil then
-        return { ok = false, error = "no GRoot (game UI not ready)" }
-    end
-    local lease = tonumber(args.lease_ms) or 60000
-    if lease < 5000 then
-        lease = 5000
-    end
-    if lease > 3600000 then
-        lease = 3600000
-    end
-    session.lease_ms = lease
-    session.mode = "control"
-    session.expires_at = os.time() + math.floor(lease / 1000)
-    return session.status()
-end
-
----@return string
-function session.current_mode()
-    session.status()
-    return session.mode
-end
-
----@return boolean
-function session.can_write()
-    return session.current_mode() == "control"
+    return { ok = true, caps = caps }
 end
 
 M.ui_session = session
@@ -7113,9 +7057,6 @@ end
 ---@param args table
 ---@return table
 local function mutate(action, args)
-    if M.ui_session == nil or not M.ui_session.can_write() then
-        return M.make_error("ui_session(mode='control') required", "READ_ONLY")
-    end
     local manager = ui_manager()
     if manager == nil then
         return M.make_error("MiniUIManager unavailable", "NOT_SUPPORTED")
@@ -7151,7 +7092,7 @@ end
 ---@return table
 function M.ui_screen_run(args)
     args = args or {}
-    local action = args.action or "list"
+    local action = args.op or args.action or "list"
     if action ~= "list" then
         return mutate(action, args)
     end
@@ -7191,7 +7132,7 @@ local make_success = M.make_success
 local make_error = M.make_error
 
 MiniWorldMCP.register("fgui_session", function(args)
-    return make_success(M.ui_session.set(args))
+    return make_success(M.ui_session.status())
 end)
 
 MiniWorldMCP.register("fgui_snapshot", function(args)

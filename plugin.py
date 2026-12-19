@@ -119,8 +119,10 @@ def _load_sibling(name: str) -> Any:
 # fgui_shot inline: the capture is written by the game, so the file is read here
 # ---------------------------------------------------------------------------
 
-SHOT_INLINE_TIMEOUT_S = 3.0
+SHOT_INLINE_TIMEOUT_S = 5.0
 SHOT_INLINE_STEP_S = 0.1
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+PNG_IEND = b"IEND\xaeB`\x82"
 
 
 def _wine_prefix() -> Path:
@@ -143,6 +145,16 @@ def _host_path(win_path: str) -> Path | None:
     return None
 
 
+def _read_png(path: Path) -> bytes | None:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if not data.startswith(PNG_MAGIC) or not data.endswith(PNG_IEND):
+        return None
+    return data
+
+
 async def _attach_inline(outcome: Any) -> Any:
     """Return the captured PNG as an MCP image content block.
 
@@ -159,21 +171,38 @@ async def _attach_inline(outcome: Any) -> Any:
     result = outcome.get("result")
     if not isinstance(result, dict):
         return outcome
-    target = _host_path(result.get("path") or "")
-    if target is None:
+    raw_paths = (result.get("path") or "", result.get("fallback_path") or "")
+    targets = [path for path in (_host_path(str(raw)) for raw in raw_paths) if path is not None]
+    if not targets:
+        result["inline_error"] = f"capture path is not on the client C: drive: {raw_paths[0]!r}"
         return outcome
-    deadline = asyncio.get_running_loop().time() + SHOT_INLINE_TIMEOUT_S
-    while asyncio.get_running_loop().time() < deadline:
-        if target.is_file():
+    prefix = _wine_prefix()
+    if not prefix.is_dir():
+        result["inline_error"] = f"wine prefix not found at {prefix}; set MW_WINE_PREFIX"
+        return outcome
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + SHOT_INLINE_TIMEOUT_S
+    payload = None
+    while True:
+        for target in targets:
+            payload = _read_png(target)
+            if payload is not None:
+                break
+        if payload is not None or loop.time() >= deadline:
             break
         await asyncio.sleep(SHOT_INLINE_STEP_S)
-    if not target.is_file():
-        result["inline_error"] = f"no file at {target}"
+    if payload is None:
+        existing = next((path for path in targets if path.is_file()), None)
+        if existing is None:
+            missing = ", ".join(str(path) for path in targets)
+            result["inline_error"] = f"capture not found: {missing}"
+        else:
+            result["inline_error"] = f"capture at {existing} is not a complete PNG"
         return outcome
 
-    payload = target.read_bytes()
     summary = dict(result)
     summary["bytes"] = len(payload)
+    summary["pending"] = False
     text = _json.dumps({"success": True, "result": summary}, ensure_ascii=False)
     return [
         TextContent(type="text", text=text),
@@ -198,7 +227,7 @@ def _with_inline(handler: Any, selector: str | None = None, only: str | None = N
         wants = kwargs.get(selector) == only if selector is not None else True
         inline = kwargs.pop("inline", None) if wants else None
         outcome = await handler(**kwargs)
-        if inline:
+        if wants and (inline is None or inline):
             outcome = await _attach_inline(outcome)
         return outcome
 

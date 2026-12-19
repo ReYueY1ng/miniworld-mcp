@@ -86,7 +86,7 @@ end
 ---@return table
 function events.run(args)
     args = args or {}
-    local action = args.action or "poll"
+    local action = args.op or args.action or "poll"
     if action == "install" or action == "subscribe" then
         local ok = events.install()
         return M.make_success({ subscribed = ok, pending = #events.buffer })
@@ -95,8 +95,14 @@ function events.run(args)
         events.remove()
         return M.make_success({ subscribed = false, pending = #events.buffer })
     end
+    if action == "clear" then
+        local cleared = #events.buffer
+        events.buffer = {}
+        events.dropped = 0
+        return M.make_success({ cleared = cleared, subscribed = events.listener ~= nil })
+    end
     if action ~= "poll" then
-        return M.make_error("action must be poll|subscribe|unsubscribe", "INVALID_PARAMS")
+        return M.make_error("op must be poll|clear|subscribe|unsubscribe", "INVALID_PARAMS")
     end
     local drained = events.buffer
     events.buffer = {}

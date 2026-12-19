@@ -237,14 +237,6 @@ function M.ui_act_run(args)
         and action ~= "invoke" and action ~= "emit" then
         return M.make_error("op must be click|set|focus|scroll|back|invoke|emit", "INVALID_PARAMS")
     end
-    if M.ui_session == nil or not M.ui_session.can_write() then
-        return M.make_error(
-            "ui_session(mode='control') required; current mode is observe",
-            "READ_ONLY",
-            { hint = "call ui_session with mode=control before acting" }
-        )
-    end
-
     if action == "back" then
         local getInst = rawget(_G, "GetInst")
         local manager = type(getInst) == "function" and select(2, pcall(getInst, "MiniUIManager")) or nil

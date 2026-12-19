@@ -21,9 +21,6 @@ end
 ---@param args table
 ---@return table
 local function mutate(action, args)
-    if M.ui_session == nil or not M.ui_session.can_write() then
-        return M.make_error("ui_session(mode='control') required", "READ_ONLY")
-    end
     local manager = ui_manager()
     if manager == nil then
         return M.make_error("MiniUIManager unavailable", "NOT_SUPPORTED")
@@ -59,7 +56,7 @@ end
 ---@return table
 function M.ui_screen_run(args)
     args = args or {}
-    local action = args.action or "list"
+    local action = args.op or args.action or "list"
     if action ~= "list" then
         return mutate(action, args)
     end

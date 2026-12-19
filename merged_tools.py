@@ -435,8 +435,12 @@ FACADES: tuple[Facade, ...] = (
         name="fgui",
         description=(
             "Live FairyGUI control. action=session|snapshot|find|hit|act|wait|shot|events|"
-            "screen|probe selects the runtime tool; refs come from action=snapshot/find and are "
-            "validated on every action, and acting requires action=session mode=control."
+            "screen|probe|key selects the runtime tool; refs come from action=snapshot/find "
+            "and are validated on every action. shot returns an image block by default "
+            "(inline=false keeps the path envelope). action=key sends real keyboard input to "
+            "the game window via xdotool (key/keys/text, delay_ms); Escape there triggers the "
+            "game's own shortcut (right-side/pause menu), unlike act op=back which only pops "
+            "FGUI history."
         ),
         selector="action",
         targets=(
@@ -450,6 +454,39 @@ FACADES: tuple[Facade, ...] = (
             ("events", Target("fgui_events")),
             ("screen", Target("fgui_screen")),
             ("probe", Target("fgui_probe")),
+            ("key", Target("fgui_act", inject=(("op", "key"),))),
+        ),
+        extra=(
+            (
+                "key",
+                {
+                    "type": "string",
+                    "description": (
+                        "action=key: one key or chord (Escape, BackSpace, Return, Tab, Delete, "
+                        "Left, 0-9, a-z, period, minus, ctrl+z)."
+                    ),
+                },
+            ),
+            (
+                "keys",
+                {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "action=key: ordered keys/chords to tap, "
+                        "e.g. ['BackSpace','1','8','0']."
+                    ),
+                },
+            ),
+            (
+                "delay_ms",
+                {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "description": "action=key: gap between taps in ms (default 60).",
+                },
+            ),
         ),
         timeout=60,
         read_only=False,
@@ -723,6 +760,19 @@ def _refuse(finish: Any, rm: Any, facade: Facade, payload: dict, message: str) -
     return _fail(finish, rm, facade, payload, "INVALID_PARAMS", message)
 
 
+def _key_input() -> Any:
+    """Load the host-side keyboard input module next to this file."""
+    import importlib.util
+
+    path = Path(__file__).with_name("key_input.py")
+    spec = importlib.util.spec_from_file_location("miniworld_mcp_key_input", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
     """Build an async handler with an inspectable signature for FastMCP."""
     import time
@@ -750,6 +800,16 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                 "TOOL_UNAVAILABLE",
                 str(unavailable),
             )
+
+        if facade.name == "fgui" and selector == "key":
+            payload = {key: value for key, value in kwargs.items() if value is not None}
+            started = time.perf_counter()
+            result = _key_input().press(payload)
+            if isinstance(result, dict) and result.get("success") is True:
+                result = dict(result)
+                result["action"] = selector
+                result["target_tool"] = entry["target"]
+            return finish(rm, facade, {facade.selector: selector, **payload}, result, started)
 
         payload: dict[str, Any] = {}
         for key, value in kwargs.items():

@@ -2,7 +2,7 @@
 
 All tools return `{success: true, result: ...}` or
 `{success: false, result: "<message>", error: {code, message}}`.
-Codes used: `READ_ONLY`, `STALE_REF`, `CONFIRM_REQUIRED`, `INVALID_PARAMS`,
+Codes used: `STALE_REF`, `CONFIRM_REQUIRED`, `INVALID_PARAMS`,
 `NOT_SUPPORTED`, `XPCALL_FAILED`, `TIMEOUT`, `CLIENT_DISCONNECTED`, `SHOT_TIMEOUT`,
 `SHOT_INVALID`.
 
@@ -19,9 +19,10 @@ screen that is gone fails with `STALE_REF` instead of clicking the wrong node.
 
 ## ui_session
 
-`{mode?: "observe"|"control", lease_ms?: int}`. Returns `mode`, `expires_in_ms`,
-and `caps` (`fgui`, `capture_node`, `snapshot_mgr`, `grich`, `stdio_root`,
-`threadpool_wait`). Control needs a live GRoot; the lease is clamped to 5s..1h.
+`{}` — read-only capability probe. Returns `caps` (`fgui`, `capture_node`,
+`snapshot_mgr`, `grich`, `stdio_root`, `threadpool_wait`). There is no
+observe/control lease: `ui_act` and the mutating `ui_screen` actions write
+directly.
 
 ## ui_snapshot
 
@@ -57,11 +58,14 @@ guide may be eating the touch.
 `click` uses `GRoot:getInputProcessor():simulateClick(node)`, `set` uses
 `setText` then `setTitle`, `focus` uses `setFocus`, `scroll` uses the node's
 scroll pane. `back` ignores the target and calls `MiniUIManager:OnAccelKey_Escape`. Guarded words (购买/充值/支付/删除/发布/退出/分享/解散/举报/清空 in
-text or name) require `confirm=true`.
+text or name) require `confirm=true`. There is no observe/control gate: writing
+(`click`, `set`, `focus`, `scroll`, `back`, `invoke`, `emit`) works directly.
 
 ## ui_wait
 
 `{target, condition: "exists"|"visible"|"gone"|"text", text?, timeout_ms?=2000}`.
+`target` 传 `snapshot`/`find` 返回的整条 `{ref, path}` 对象；只带 `ref` 时按 uid 全树搜
+（预算 20000），过期 ref 回 `STALE_REF`，重新 `find` 再传。
 The game attempts a frame-yielding wait; when `threadpool.wait` does not yield
 (reply carries `supported: false`) the host polls `ui_probe` every 100 ms until
 the deadline and marks `timed_out`.
@@ -75,21 +79,42 @@ the deadline and marks `timed_out`.
 The PNG lands at
 `<LuaInterface:getStdioRoot()>data/http/uiagent_<ts>_<n>.png`. With `overlay`
 the game draws numbered `GGraph` boxes on the root, waits two frames, captures,
-then removes them. The host waits for the file, verifies the PNG magic, mirrors
-it to `artifacts/shots/`, and returns `path`, `bytes`, `sha256`.
+then removes them. `inline` defaults to true: the host waits up to 5s for the
+file (`path`, then `fallback_path`), checks that it is a complete PNG, and
+returns `path`, `bytes`, `sha256` plus an MCP image block (the text envelope
+reports `pending=false`). `inline=false` skips the wait and returns the path
+envelope only (`pending=true`). When the poll misses, the envelope carries
+`inline_error` instead of an image.
 
 ## ui_events
 
-`{action: "poll"|"subscribe"|"unsubscribe"}`. One `TouchBegin` listener on GRoot
-records `{at, type, target}` into a 64-entry ring buffer; `poll` drains it and
-reports `dropped`.
+`{op: "poll"|"clear"|"subscribe"|"unsubscribe"}` (`op` is the sub-action; `action`
+is the facade selector). One `TouchBegin` listener on GRoot records
+`{at, type, target}` into a 64-entry ring buffer; `poll` drains it and reports
+`dropped`, `clear` empties it and reports `cleared`, and `subscribe`/`unsubscribe`
+install or remove the listener.
 
 ## ui_screen
 
-`{action: "list"|"open"|"close"|"show"|"hide", name?, pkgpath?, classlua?}`.
-`list` walks GRoot's children. Mutations go through `MiniUIManager` and require
-control mode; `open` needs the `pkgpath` and `classlua` the game's own
-`MiniUIManager:OpenUI` call uses.
+`{op: "list"|"open"|"close"|"show"|"hide", name?, pkgpath?, classlua?, param?}`.
+`list` walks GRoot's children. Mutations go through `MiniUIManager`; `open`
+needs the `pkgpath` and `classlua` the game's own `MiniUIManager:OpenUI` call
+uses.
+
+## key 输入（action=key，2026-12-19 真机实测）
+
+`{key? | keys? | text?, delay_ms?=60}` — 宿主侧用 `xdotool` 向游戏窗口发真实 X11 键盘事件
+（`key_input.py`；窗口按 `MW_GAME_CLASS` 默认 `noace.exe` 或 `MW_GAME_WINDOW`，显示按
+`MW_DISPLAY`/`DISPLAY`，否则 `/tmp/.X11-unix/X1` → `:1`）。每个键是 keydown → hold（30–200ms）
+→ keyup；`text` 走 `xdotool type --file -`。真机实测：
+
+- 数字输入面板：`BackSpace` 删旧值、再 `1` `8` `0`（或 `text="180"`），`numText` 从 `55` 变成 `180`；
+- 世界内 `key="Escape"` 呼出右侧菜单（退出游戏/系统设置/试玩/模组管理/好友联机）；
+- UI 编辑器里 `key="Escape"` 隐藏右侧属性面板（`UIEditorNode:escKeyboardTouch`）。
+
+`action=act op=back` 只调 `MiniUIManager:OnAccelKey_Escape()` 弹 FGUI 历史帧，**不等于按 ESC 键**：
+它不会触发引擎的全局快捷键（场景编辑器 `SceneEditor_AccelKeyEsc`、世界内 `AccelKey_Escape`）。
+要呼出 ESC 菜单/触发全局快捷键请用 `action=key key="Escape"`。
 
 ## 输入框：两个缓冲、两种监听（1.61 实测）
 
@@ -137,3 +162,35 @@ path `3/1/5/2/0/7/0/9`，`miniui.GTextInput`）执行 `op=set notify=true text=A
 只有 dispatchEvent 不可用才退回按 key 遍历注册表，报 `"keys"`）；`fgui act op=emit event=LostFocus|81` 可以单独发任意事件。
 `blur=true` 不是必需路径：`notify` 已经把两类监听都发到了。只有当控件的行为依赖**真实焦点**
 （引擎输入缓冲、软键盘、输入法候选）时才需要它，且失焦在调用返回之后发生（`fired.blur="scheduled"`）。
+
+## 场景编辑器（UGC）的实测约束（1.61，2026-12-19）
+
+- **数字属性输入框（宽/高/x/y 等）不吃 `op=set notify`，但可以用键盘输入**：`*_input_txt`（如
+  `width_input_txt`）只是显示节点，`op=set` 写下 text 只改显示值，节点实际尺寸/坐标不变
+  （属性面板刷新时也会把显示值改回 attrs）。真正提交路径：
+  1. 点 `*_input_mask`（如 `width_input_mask`）→ `PropertyLabelArrange:ShowNumberInputPanel`
+     打开九宫格 `SettingNumberInput`：`btnList` 是数字/`.`/`-`，`backBtn` 删位，`numText` 显示当前串
+     （初值是当前值，如 `55`）。`RegisterEvent` 用 `UGCCommon:AutoRegKeyboardEvents` 监听
+     数字/小数点/负号/BackSpace：先发 `fgui action=key keys=["BackSpace","BackSpace"]`
+     清掉旧数字，再 `keys=["1","8","0"]` 或 `text="180"`（不要在旧值后面直接追加）；
+  2. 点 `numberInputMask` 提交 → `PropertyUIMain:OnMaskPanelClick` 派发
+     `set_ui_input_number_result`，按节点的 `customData`（`width`/`height`/`x`/`y`/`rotate`/
+     `widthToParent`…）落到 `set_ui_attr_size_ctl` 等消息；
+  3. 或直接点步进按钮 `width_add_btn`/`width_sub_btn`（`height`/`x`/`y` 各有 `_add_btn`/`_sub_btn`），
+     每点一次立即生效 ±1。
+  同一套弹出键盘也被 `PropertyPictureStyle` / `PropertyLabelStyle` 的数值项复用
+  （`quick_btn_show_inputNumber` → `TOGGLE_NUMBER_INPUT`，ownerKey=`NUMBER_INPUT_OWNER`）。
+- **新元件默认落在画布中心，并嵌套进当前选中的元件**：`UIEditorModel:addNewNode` 以
+  `getCurrentNodeData()` 作为父节点（`param.baddchild` 控制）；每个元件的根外面套一层
+  `GComponent`，名字是 `<id>_outC`（`UIEditorComponentNode:createRootNode`），所以连续在选中
+  节点下添加会串出多层 `*_outC`。要加到最顶层：先点画布空白处清空选中（`UIEditorModel:setCurrentNode()`
+  无参）再添加；模板窗口的 `checkbutton` 默认勾选「添加到选中节点」（`isAddChild=true`），
+  取消勾选后 `QuickAddNode:OnAddTemplate` 传 `isAddToRoot=true`，模板挂到根上。位置默认画布中点。
+- **资源改名输入框的回显可能被截断**：`MINIUIMessageBox:ShowRenameBox` 把完整名 `setText` 到
+  `edit`（GTextInput），代码里没有截断；窄控件上中文是宽字形，回显可能只剩前 7 个字符
+  （如「FGUI试作界」），但 `getText()` 与保存值是完整的「FGUI试作界面」。不要按回显判断写丢：
+  看 `op=set` 返回的 `text_after`、snapshot 的 `text`，或保存后看列表里的名字。
+- **旧 ref 会过期**：`fgui_wait`/`act`/`shot` 的 `target` 用最新 `find`/`snapshot` 返回的整条
+  `{ref, path}`；只给旧 `ref` 回 `STALE_REF`（`resolve` 会先按 path，再按 uid 全树搜）。
+  截图要等图回来时，`fgui_shot` 默认 inline 已经把 PNG 作为图像块随同一次返回，文本信封里
+  `pending=false`；只有 `inline=false` 才是两阶段（先 `pending=true`，再由调用方轮询 `path`/`fallback_path`）。

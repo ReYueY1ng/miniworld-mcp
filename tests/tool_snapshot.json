@@ -674,16 +674,19 @@
       "shot": "fgui_shot",
       "events": "fgui_events",
       "screen": "fgui_screen",
-      "probe": "fgui_probe"
+      "probe": "fgui_probe",
+      "key": "fgui_act"
     },
     "params": [
       "action",
-      "mode",
-      "lease_ms",
+      "key",
+      "keys",
+      "delay_ms",
       "ref",
       "max_depth",
       "max_nodes",
       "filter",
+      "mode",
       "root",
       "name",
       "id",
@@ -750,6 +753,8 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ],
     "annotations": {
@@ -760,7 +765,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "792160a11db01ca088a860dbe5a14c7e4ffc07d1fbba37ff44318f5db76961fe"
+    "schema_sha256": "47c88fbfff226d034f5f16a1cc1962a66e4eb0d1d8a3ed86b1d95414b43fa2b4"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",

@@ -12,7 +12,7 @@ local make_success = M.make_success
 local make_error = M.make_error
 
 MiniWorldMCP.register("fgui_session", function(args)
-    return make_success(M.ui_session.set(args))
+    return make_success(M.ui_session.status())
 end)
 
 MiniWorldMCP.register("fgui_snapshot", function(args)

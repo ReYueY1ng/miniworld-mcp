@@ -142,15 +142,20 @@ before the plugin is loaded.
 
 | action | what it does |
 |---|---|
-| `session` | `mode=control` takes a short lease; acting requires it |
+| `session` | capability probe: which FGUI capture/wait paths exist; no control/observe gate |
 | `snapshot` / `find` / `hit` | tree, by-name lookup, and the topmost node at a screen point |
-| `act` | click / set text / focus / scroll / back (guarded words need `confirm=true`) |
+| `act` | click / set text / focus / scroll / back (guarded words need `confirm=true`; set writes the widget text, numeric scene-editor fields commit via keypad or +/- steps; `op=back` only pops FGUI history, not the ESC key) |
 | `wait` | wait for exists / visible / gone / text |
-| `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first |
-| `events` / `screen` | click ring buffer, and the strata/root listing |
+| `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first. `inline` defaults to true and returns an image block; `inline=false` keeps the path envelope |
+| `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer, and `op=list|open|close|show|hide` on the strata/root listing |
+| `key` | real keyboard input via host `xdotool`: `key`/`keys`/`text` + `delay_ms`; `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
 
-The capture is two-phase: `shot` returns `pending=true` with `path` and
-`fallback_path`; the game writes the frame a moment later, so poll those files.
+The capture is two-phase in Lua: `shot` returns `pending=true` with `path` and
+`fallback_path`, and the game writes the frame a moment later. With `inline` on
+by default the host polls those files (up to 5s), returns the PNG as an image
+block and flips `pending` to false in the text envelope; when no complete PNG
+arrives it records `inline_error` instead. `inline=false` returns the envelope
+and you poll those files yourself.
 Details: `knowledge/ui-agent/`.
 
 ## Tool surface

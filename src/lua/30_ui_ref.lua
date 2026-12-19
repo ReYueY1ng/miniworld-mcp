@@ -315,7 +315,7 @@ end
 ---@param limit number|nil
 ---@return any|nil
 function ui.by_uid(root, uid, limit)
-    local budget = limit or 4000
+    local budget = limit or 20000
     local queue = { root }
     local head = 1
     while head <= #queue and budget > 0 do
@@ -389,6 +389,9 @@ function ui.resolve(ref, root)
         end
     end
     if target == nil then
+        if wantUid and not wantPath then
+            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from ui_snapshot/find"
+        end
         return nil, "STALE_REF: node is gone; call ui_snapshot again"
     end
     if not ui.is_valid(target) then
