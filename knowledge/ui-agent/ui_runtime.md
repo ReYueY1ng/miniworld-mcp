@@ -135,4 +135,5 @@ path `3/1/5/2/0/7/0/9`，`miniui.GTextInput`）执行 `op=set notify=true text=A
 
 因此 `notify=true` 现在直接 dispatch `UIEventType_TextChange` + `UIEventType_LostFocus`（`fired.dispatch_via="dispatchEvent"`，
 只有 dispatchEvent 不可用才退回按 key 遍历注册表，报 `"keys"`）；`fgui act op=emit event=LostFocus|81` 可以单独发任意事件。
-`blur=true` 不再是必需路径，只在需要真实焦点副作用时用。
+`blur=true` 不是必需路径：`notify` 已经把两类监听都发到了。只有当控件的行为依赖**真实焦点**
+（引擎输入缓冲、软键盘、输入法候选）时才需要它，且失焦在调用返回之后发生（`fired.blur="scheduled"`）。
