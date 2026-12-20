@@ -233,6 +233,12 @@ function M.ui_act_run(args)
     -- caller wants on the node travels as ``op``; plain fgui_act calls still
     -- use ``action``.
     local action = args.op or args.action or "click"
+    if action == "key" then
+        if M.ui_key_run == nil then
+            return M.make_error("ui_key_run unavailable", "NOT_SUPPORTED")
+        end
+        return M.ui_key_run(args)
+    end
     if action ~= "click" and action ~= "set" and action ~= "focus" and action ~= "scroll" and action ~= "back"
         and action ~= "invoke" and action ~= "emit" then
         return M.make_error("op must be click|set|focus|scroll|back|invoke|emit", "INVALID_PARAMS")

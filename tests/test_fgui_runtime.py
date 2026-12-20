@@ -77,8 +77,9 @@ def test_fgui_events_and_screen_take_op(client: SimpleNamespace) -> None:
 
 
 class _RM:
-    def __init__(self) -> None:
+    def __init__(self, replies: list[dict[str, Any]] | None = None) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.replies = list(replies or [])
 
     async def send_event(
         self,
@@ -88,6 +89,8 @@ class _RM:
         **_: Any,
     ) -> dict[str, Any]:
         self.calls.append((event, dict(data or {})))
+        if self.replies:
+            return self.replies.pop(0)
         return {"success": True, "result": {"ok": True}}
 
 
@@ -117,80 +120,94 @@ def test_fgui_facade_forwards_sub_ops_that_do_not_collide() -> None:
 
 
 def test_key_plan_normalises_aliases() -> None:
-    plan = key_input._build_plan(
-        {"keys": ["BackSpace", "escape", "ctrl+z", "1", "period"], "delay_ms": 40}
+    plan = key_input.build_plan(
+        {"keys": ["BackSpace", "escape", "ctrl+z", "1", "period"], "text": "1.8"}
     )
 
     assert plan["keys"] == ["BackSpace", "Escape", "ctrl+z", "1", "period"]
-    assert plan["delay_ms"] == 40
+    assert plan["text"] == "1.8"
 
 
 def test_key_input_validation_errors() -> None:
-    assert key_input.press({})["error"]["code"] == "INVALID_PARAMS"
-    assert key_input.press({"key": "Escape", "bogus": 1})["error"]["code"] == "INVALID_PARAMS"
-    assert key_input.press({"key": "ctrl+nope+z"})["error"]["code"] == "INVALID_PARAMS"
-    assert key_input.press({"keys": "180"})["error"]["code"] == "INVALID_PARAMS"
+    for args in (
+        {},
+        {"key": "Escape", "bogus": 1},
+        {"key": "ctrl+nope+z"},
+        {"keys": "180"},
+        {"key": "Escape", "delay_ms": 40},
+    ):
+        with pytest.raises(ValueError):
+            key_input.build_plan(args)
 
 
-def test_key_press_dispatches_taps_and_text(monkeypatch: Any) -> None:
-    taps: list[tuple[str, int]] = []
-    typed: list[tuple[str, int]] = []
-    monkeypatch.setattr(key_input.shutil, "which", lambda name: "/usr/bin/xdotool")
-    monkeypatch.setattr(key_input, "_display", lambda: ":1")
-    monkeypatch.setattr(key_input, "_find_window", lambda binary, display: 42)
-    monkeypatch.setattr(key_input, "_ensure_focus", lambda binary, display, window: None)
-    monkeypatch.setattr(
-        key_input, "_tap", lambda binary, display, key, delay: taps.append((key, delay))
-    )
-    monkeypatch.setattr(
-        key_input,
-        "_type_text",
-        lambda binary, display, text, delay: typed.append((text, delay)),
-    )
-
-    outcome = key_input.press({"keys": ["BackSpace", "1"], "text": "80", "delay_ms": 30})
-
-    assert outcome["success"] is True
-    assert outcome["result"]["window"] == 42
-    assert taps == [("BackSpace", 30), ("1", 30)]
-    assert typed == [("80", 30)]
-
-
-def test_key_press_without_xdotool_is_unavailable(monkeypatch: Any) -> None:
-    monkeypatch.setattr(key_input.shutil, "which", lambda name: None)
-
-    outcome = key_input.press({"key": "Escape"})
-
-    assert outcome["success"] is False
-    assert outcome["error"]["code"] == "TOOL_UNAVAILABLE"
-
-
-class _StubKeyInput:
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def press(self, args: dict[str, Any]) -> dict[str, Any]:
-        self.calls.append(dict(args))
-        return {"success": True, "result": {"via": "xdotool"}}
-
-
-def test_fgui_facade_key_action_stays_host_side(monkeypatch: Any) -> None:
+def test_fgui_facade_key_action_routes_each_via_to_the_bridge() -> None:
     facade = _fgui_facade()
-    assert "key" in facade.parameters["properties"]["action"]["enum"]
-    assert {"key", "keys", "delay_ms"} <= set(facade.parameters["properties"])
-    stub = _StubKeyInput()
-    monkeypatch.setattr(merged_tools, "_key_input", lambda: stub)
-    rm = _RM()
-    handler = merged_tools.make_handler(facade, rm, _finish)
+    props = facade.parameters["properties"]
+    assert "key" in props["action"]["enum"]
+    assert {"key", "keys", "text", "via"} <= set(props)
+    assert "delay_ms" not in props
+    assert props["via"]["enum"] == ["engine", "win_post_message", "lua"]
+    assert props["via"]["default"] == "engine"
+    for via in ("engine", "win_post_message", "lua"):
+        rm = _RM([{"success": True, "result": {"via": via}}])
+        handler = merged_tools.make_handler(facade, rm, _finish)
 
-    result = asyncio.run(handler(action="key", keys=["BackSpace", "1"], delay_ms=30))
+        result = asyncio.run(
+            handler(action="key", keys=["BackSpace", "1"], text="80", via=via)
+        )
 
-    assert stub.calls == [{"keys": ["BackSpace", "1"], "delay_ms": 30}]
-    assert rm.calls == []
+        assert rm.calls == [
+            (
+                "fgui_act",
+                {
+                    "op": "key",
+                    "via": via,
+                    "keys": ["BackSpace", "1"],
+                    "text": "80",
+                },
+            )
+        ]
+        envelope = getattr(result, "structured_content", result)
+        assert envelope["success"] is True
+        assert envelope["action"] == "key"
+        assert envelope["target_tool"] == "fgui_act"
+        assert envelope["result"]["via"] == via
+
+
+def test_fgui_facade_key_action_defaults_to_engine() -> None:
+    rm = _RM([{"success": True, "result": {"via": "engine"}}])
+    handler = merged_tools.make_handler(_fgui_facade(), rm, _finish)
+
+    result = asyncio.run(handler(action="key", key="Escape"))
+
+    assert rm.calls == [("fgui_act", {"op": "key", "via": "engine", "keys": ["Escape"]})]
     envelope = getattr(result, "structured_content", result)
     assert envelope["success"] is True
-    assert envelope["action"] == "key"
-    assert envelope["target_tool"] == "fgui_act"
+
+
+def test_fgui_facade_key_action_rejects_unknown_via() -> None:
+    rm = _RM()
+    handler = merged_tools.make_handler(_fgui_facade(), rm, _finish)
+
+    result = asyncio.run(handler(action="key", key="Escape", via="os"))
+
+    assert rm.calls == []
+    envelope = getattr(result, "structured_content", result)
+    assert envelope["success"] is False
+    assert envelope["error"]["code"] == "INVALID_PARAMS"
+    assert "engine|win_post_message|lua" in envelope["error"]["message"]
+
+
+def test_fgui_facade_key_action_passes_bridge_failure_through() -> None:
+    rm = _RM([{"success": False, "result": "TOOL_UNAVAILABLE: user32.dll unavailable"}])
+    handler = merged_tools.make_handler(_fgui_facade(), rm, _finish)
+
+    result = asyncio.run(handler(action="key", key="Escape", via="win_post_message"))
+
+    envelope = getattr(result, "structured_content", result)
+    assert envelope["success"] is False
+    assert envelope["error"]["code"] == "TOOL_UNAVAILABLE"
+    assert envelope["result"] == "TOOL_UNAVAILABLE: user32.dll unavailable"
 
 
 def _with_inline() -> Any:

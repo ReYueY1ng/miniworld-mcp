@@ -148,7 +148,7 @@ before the plugin is loaded.
 | `wait` | wait for exists / visible / gone / text |
 | `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first. `inline` defaults to true and returns an image block; `inline=false` keeps the path envelope |
 | `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer, and `op=list|open|close|show|hide` on the strata/root listing |
-| `key` | real keyboard input via host `xdotool`: `key`/`keys`/`text` + `delay_ms`; `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
+| `key` | in-game keyboard input: `key`/`keys`/`text`, `via=engine|win_post_message|lua` (default `engine`: synthetic `Rainbow::InputEvent` -> `ClientCurGame:OnInputEvent`; `win_post_message`: `PostMessageA` WM_KEYDOWN/UP on Windows/Wine; `lua`: manually fire the Lua UI key listeners); `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
 
 The capture is two-phase in Lua: `shot` returns `pending=true` with `path` and
 `fallback_path`, and the game writes the frame a moment later. With `inline` on

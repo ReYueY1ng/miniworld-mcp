@@ -103,14 +103,37 @@ uses.
 
 ## key 输入（action=key，2026-12-19 真机实测）
 
-`{key? | keys? | text?, delay_ms?=60}` — 宿主侧用 `xdotool` 向游戏窗口发真实 X11 键盘事件
-（`key_input.py`；窗口按 `MW_GAME_CLASS` 默认 `noace.exe` 或 `MW_GAME_WINDOW`，显示按
-`MW_DISPLAY`/`DISPLAY`，否则 `/tmp/.X11-unix/X1` → `:1`）。每个键是 keydown → hold（30–200ms）
-→ keyup；`text` 走 `xdotool type --file -`。真机实测：
+`{key? | keys? | text?, via?="engine"}` — 三条游戏内路径（实现在 `38_ui_key.lua`），同步派发，
+不依赖宿主 `xdotool` 或窗口焦点（桌面场景优先 computer use）：
 
-- 数字输入面板：`BackSpace` 删旧值、再 `1` `8` `0`（或 `text="180"`），`numText` 从 `55` 变成 `180`；
-- 世界内 `key="Escape"` 呼出右侧菜单（退出游戏/系统设置/试玩/模组管理/好友联机）；
-- UI 编辑器里 `key="Escape"` 隐藏右侧属性面板（`UIEditorNode:escKeyboardTouch`）。
+- `via="engine"`（默认）：给 `ClientCurGame:OnInputEvent` 喂合成的 `Rainbow::InputEvent`（FFI 填
+  0x40 字节结构，`tolua.cast(newproxy(), "Rainbow::InputEvent")` 后改写 userdata payload 指针；
+  `type=4/5`、`+0x2A` 使用 SDL `InputKeyCode`、`+0x38` 是 up 标志）。`text` 逐字符映射成 SDL 键码
+  tap。真机实测（2026-12-19，大厅）：`Escape` 打开/关闭 `SettingV2AutoGen`；GRoot KeyDown 探针
+  收到 `keys=["1","8","0"]` → 49/56/48，`text="1.8"` → 49/46/56。合成事件 `char=0`，无
+  `WM_CHAR`/IME，且大厅 ESC 开关面板的原生监听不走 Lua 监听；世界内玩法轮询
+  （`pcCtrl:GetKeyDown(27)` → `AccelKey_Escape`）是否经 `OnInputEvent` 更新未单独验证。
+- `via="win_post_message"`：Windows / Wine 专用。在游戏进程内用 FFI 加载 `user32.dll` /
+  `kernel32.dll`，找当前进程可见窗口（`EnumWindows` + pid/可见，回退前台/活动窗口与
+  `FindWindowA("noace.exe")`），发 `PostMessageA(hwnd, WM_KEYDOWN=0x100 / WM_KEYUP=0x101, vk,
+  lParam)`；键名映射 Windows VK，lParam 含 `MapVirtualKeyA` 扫描码、扩展键 bit24、up 的
+  bit30/31。非 Windows/Wine 返回 `TOOL_UNAVAILABLE`。真机实测（Wine，窗口 `0x10066`）：
+  `Escape` 打开并关闭 `SettingV2AutoGen`；`keys`/`text` 探针命中与 engine 相同（49/56/48 与
+  49/46/56）。`text` 只有 US 布局 ASCII 键码（无 IME）；按 `keyboard_input_chain.md` §7.6，
+  `PostMessageA` 不更新 `GetAsyncKeyState/GetKeyState/RawInput`。
+- `via="lua"`：不走原生事件，手动触发链路上的 Lua 事件：按 key id 升序对
+  `MiniUIEventDispatcher.key2Type` 中 `UIEventType_KeyDown/KeyUp` 的监听构造伪 context
+  （`getType`/`getDataValue`/`preventDefault`/`stopPropagation`/`captureTouch` 等）并调
+  `MiniUIEventDispatcher:response(GRoot, key, ctx)`，遇 `stopPropagation` 提前结束；若
+  `UGCCommon` 的 GRoot 监听未安装则回退直接调 `UGCCommon:KeyCodeEvent(code, isDown)`。
+  真机实测（2026-12-19）：`keys=["1","8","0"]`、`text="1.8"` 命中 GRoot 探针，并触发临时
+  `UGCCommon:RegKeyboardEvents` 回调 12 次 down/up（49/56/48 与 49/46/56）——就是
+  `SettingNumberInput` 数字面板用的键码链。它不触发原生 `GObject:on` 监听和玩法轮询，因此大厅
+  ESC 开关 `SettingV2` 这类原生快捷键要用 engine 或 win_post_message；返回 `events`/`listeners`
+  计数。
+
+三条路径都无 `delay_ms` 参数：命令同步派发，多键按数组顺序执行；真 `GTextInput` 打字用
+`act op=set`（`text` 是键码 tap，不是 IME 字符输入）。
 
 `action=act op=back` 只调 `MiniUIManager:OnAccelKey_Escape()` 弹 FGUI 历史帧，**不等于按 ESC 键**：
 它不会触发引擎的全局快捷键（场景编辑器 `SceneEditor_AccelKeyEsc`、世界内 `AccelKey_Escape`）。
@@ -172,7 +195,8 @@ path `3/1/5/2/0/7/0/9`，`miniui.GTextInput`）执行 `op=set notify=true text=A
      打开九宫格 `SettingNumberInput`：`btnList` 是数字/`.`/`-`，`backBtn` 删位，`numText` 显示当前串
      （初值是当前值，如 `55`）。`RegisterEvent` 用 `UGCCommon:AutoRegKeyboardEvents` 监听
      数字/小数点/负号/BackSpace：先发 `fgui action=key keys=["BackSpace","BackSpace"]`
-     清掉旧数字，再 `keys=["1","8","0"]` 或 `text="180"`（不要在旧值后面直接追加）；
+     清掉旧数字，再 `keys=["1","8","0"]` 或 `text="180"`（不要在旧值后面直接追加；
+     默认 `via="engine"` 或 `via="lua"` 都能送 SDL 数字键码）；
   2. 点 `numberInputMask` 提交 → `PropertyUIMain:OnMaskPanelClick` 派发
      `set_ui_input_number_result`，按节点的 `customData`（`width`/`height`/`x`/`y`/`rotate`/
      `widthToParent`…）落到 `set_ui_attr_size_ctl` 等消息；

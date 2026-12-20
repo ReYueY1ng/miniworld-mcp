@@ -1720,7 +1720,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         params=(
             Param("target", "dict", default=_UNSET, description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves."),
             Param("op", "str", default=_UNSET, description="click|set|focus|scroll|back|invoke|emit; default click. (action is the facade selector.)"),
-            Param("text", "str", default=_UNSET, description="Value for op=set, or literal ASCII text for action=key."),
+            Param("text", "str", default=_UNSET, description="Value for op=set, or ASCII characters to tap as keys for action=key."),
             Param("confirm", "bool", default=_UNSET, description="Required for guarded actions."),
             Param("notify", "bool", default=_UNSET, description="op=set only: also fire the UIEventType_TextChange and LostFocus callbacks registered through MiniUIEventDispatcher."),
             Param("blur", "bool", default=_UNSET, description="op=set: also focus the widget, then blur it settle_ms later (through the game's scheduler, after this call returns). Rarely needed: notify already dispatches TextChange and LostFocus. Use it only when the widget's behaviour depends on real focus (engine input buffer, soft keyboard, IME)."),

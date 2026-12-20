@@ -60,6 +60,7 @@ MODULE_ORDER = [
     "35_ui_events.lua",
     "36_ui_session.lua",
     "37_ui_screen.lua",
+    "38_ui_key.lua",
     "19_tools_fgui.lua",
     "21_tool_contract.lua",
     "21_bridge_dispatch.lua",

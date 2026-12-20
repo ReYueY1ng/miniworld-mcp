@@ -437,10 +437,13 @@ FACADES: tuple[Facade, ...] = (
             "Live FairyGUI control. action=session|snapshot|find|hit|act|wait|shot|events|"
             "screen|probe|key selects the runtime tool; refs come from action=snapshot/find "
             "and are validated on every action. shot returns an image block by default "
-            "(inline=false keeps the path envelope). action=key sends real keyboard input to "
-            "the game window via xdotool (key/keys/text, delay_ms); Escape there triggers the "
-            "game's own shortcut (right-side/pause menu), unlike act op=back which only pops "
-            "FGUI history."
+            "(inline=false keeps the path envelope). action=key sends in-game keyboard "
+            "input (key/keys/text, via=engine|win_post_message|lua): engine feeds a "
+            "synthetic Rainbow::InputEvent to ClientCurGame:OnInputEvent; "
+            "win_post_message posts WM_KEYDOWN/UP to the game window (Windows/Wine only); "
+            "lua fires the Lua UI key listeners manually. Escape triggers the game's own "
+            "shortcut (right-side/pause menu), unlike act op=back which only pops FGUI "
+            "history."
         ),
         selector="action",
         targets=(
@@ -479,12 +482,17 @@ FACADES: tuple[Facade, ...] = (
                 },
             ),
             (
-                "delay_ms",
+                "via",
                 {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 1000,
-                    "description": "action=key: gap between taps in ms (default 60).",
+                    "type": "string",
+                    "enum": ["engine", "win_post_message", "lua"],
+                    "default": "engine",
+                    "description": (
+                        "action=key transport: engine (synthetic Rainbow::InputEvent through "
+                        "ClientCurGame:OnInputEvent), win_post_message (PostMessageA "
+                        "WM_KEYDOWN/UP to the game window; Windows/Wine only), lua (manually "
+                        "fire the Lua UI key listeners). Default engine."
+                    ),
                 },
             ),
         ),
@@ -803,13 +811,54 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
 
         if facade.name == "fgui" and selector == "key":
             payload = {key: value for key, value in kwargs.items() if value is not None}
+            via = str(payload.pop("via", "engine") or "engine").strip().lower()
             started = time.perf_counter()
-            result = _key_input().press(payload)
+            module = _key_input()
+            if via not in module.VIA_VALUES:
+                return _refuse(
+                    finish,
+                    rm,
+                    facade,
+                    {facade.selector: selector, **payload},
+                    "via must be " + "|".join(module.VIA_VALUES),
+                )
+            try:
+                plan = module.build_plan(payload)
+            except ValueError as exc:
+                return _refuse(
+                    finish,
+                    rm,
+                    facade,
+                    {facade.selector: selector, **payload},
+                    str(exc),
+                )
+            lua_payload: dict[str, Any] = {
+                "op": "key",
+                "via": via,
+                "keys": plan["keys"],
+            }
+            if plan["text"] is not None:
+                lua_payload["text"] = plan["text"]
+            try:
+                result = await rm.send_event(
+                    entry["target"],
+                    lua_payload,
+                    timeout=float(entry["timeout"]),
+                    mutating=True,
+                )
+            except Exception as exc:
+                result = {"success": False, "result": f"EXEC_FAILED: {exc}"}
             if isinstance(result, dict) and result.get("success") is True:
                 result = dict(result)
                 result["action"] = selector
                 result["target_tool"] = entry["target"]
-            return finish(rm, facade, {facade.selector: selector, **payload}, result, started)
+            return finish(
+                rm,
+                facade,
+                {facade.selector: selector, **payload},
+                result,
+                started,
+            )
 
         payload: dict[str, Any] = {}
         for key, value in kwargs.items():

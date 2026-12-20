@@ -1,10 +1,11 @@
-"""Host-side keyboard input for the ``fgui`` facade (``action=key``).
+"""Key/chord planning for the ``fgui`` facade (``action=key``).
 
-The game runs under Wine on the same host as this plugin, so real X11 key
-events via ``xdotool`` reach the game the way a keyboard does: the FGUI
-``UGCCommon`` key listeners (the numeric keypad popup), engine global shortcuts
-(Escape opens the right-side/pause menu), and native input widgets.  The Lua
-bridge cannot synthesize those events.
+All three transports dispatch inside the game client (``38_ui_key.lua``):
+``engine`` feeds a synthetic Rainbow::InputEvent to ClientCurGame:OnInputEvent,
+``win_post_message`` posts WM_KEYDOWN/WM_KEYUP to the game window (Windows or
+Wine only), and ``lua`` fires the Lua UI key listeners manually.  This module
+only normalises key names/chords and validates arguments before the bridge
+call.
 
 ``fgui_act op=back`` is different: it only calls
 ``MiniUIManager:OnAccelKey_Escape()`` and pops an FGUI frame from history.
@@ -12,19 +13,13 @@ bridge cannot synthesize those events.
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
-import time
-from pathlib import Path
 from typing import Any
 
-DEFAULT_DELAY_MS = 60
+VIA_VALUES = ("engine", "win_post_message", "lua")
 MAX_KEYS = 64
 MAX_TEXT = 128
-RUN_TIMEOUT_S = 3.0
 
-ALLOWED_ARGS = frozenset({"key", "keys", "text", "delay_ms"})
+ALLOWED_ARGS = frozenset({"key", "keys", "text"})
 
 _ALIASES = {
     "esc": "Escape",
@@ -74,66 +69,8 @@ _MODIFIERS = {
 }
 
 
-class XdotoolError(RuntimeError):
-    pass
-
-
-def _error(code: str, message: str) -> dict[str, Any]:
-    return {
-        "success": False,
-        "result": f"{code}: {message}",
-        "error": {
-            "code": code,
-            "message": message,
-            "outcome": "failed",
-            "retryable": False,
-        },
-    }
-
-
-def _display() -> str:
-    for name in ("MW_DISPLAY", "DISPLAY"):
-        value = os.environ.get(name)
-        if value and value.strip():
-            return value.strip()
-    if Path("/tmp/.X11-unix/X1").exists():
-        return ":1"
-    return ":0"
-
-
-def _run(
-    argv: list[str],
-    display: str,
-    *,
-    timeout: float = RUN_TIMEOUT_S,
-    stdin: bytes | None = None,
-) -> subprocess.CompletedProcess[bytes]:
-    env = dict(os.environ)
-    env["DISPLAY"] = display
-    try:
-        return subprocess.run(
-            argv,
-            input=stdin,
-            capture_output=True,
-            timeout=timeout,
-            check=False,
-            env=env,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise XdotoolError(f"{argv[0]} {argv[1] if len(argv) > 1 else ''} timed out") from exc
-
-
-def _stderr_text(proc: subprocess.CompletedProcess[bytes]) -> str:
-    return proc.stderr.decode("utf-8", "replace").strip() or f"exit {proc.returncode}"
-
-
 def _normalise_keysym(token: str) -> str:
-    low = token.lower()
-    if low in _ALIASES:
-        return _ALIASES[low]
-    if len(token) == 1:
-        return token
-    return token
+    return _ALIASES.get(token.lower(), token)
 
 
 def _normalise_key(spec: str) -> str:
@@ -156,10 +93,10 @@ def _normalise_key(spec: str) -> str:
     return _normalise_keysym(text)
 
 
-def _build_plan(args: dict[str, Any]) -> dict[str, Any]:
+def build_plan(args: dict[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(args) - ALLOWED_ARGS)
     if unknown:
-        raise ValueError(f"key action accepts key/keys/text/delay_ms, got: {', '.join(unknown)}")
+        raise ValueError(f"key action accepts key/keys/text, got: {', '.join(unknown)}")
     raw_keys: list[str] = []
     key = args.get("key")
     if key is not None:
@@ -184,106 +121,6 @@ def _build_plan(args: dict[str, Any]) -> dict[str, Any]:
         if text == "":
             text = None
 
-    delay = args.get("delay_ms", DEFAULT_DELAY_MS)
-    if isinstance(delay, bool) or not isinstance(delay, int):
-        raise ValueError("delay_ms must be an integer")
-    if delay < 0 or delay > 1000:
-        raise ValueError("delay_ms must be between 0 and 1000")
-
     if not normalised and text is None:
         raise ValueError("pass key, keys or text")
-    return {"keys": normalised, "text": text, "delay_ms": delay}
-
-
-def _find_window(xdotool_bin: str, display: str) -> int | None:
-    override = os.environ.get("MW_GAME_WINDOW", "").strip()
-    if override:
-        if override.isdigit():
-            return int(override)
-        proc = _run([xdotool_bin, "search", "--onlyvisible", "--name", override], display)
-    else:
-        game_class = os.environ.get("MW_GAME_CLASS", "noace.exe")
-        proc = _run([xdotool_bin, "search", "--onlyvisible", "--class", game_class], display)
-    ids = [int(item) for item in proc.stdout.decode("ascii", "replace").split() if item.isdigit()]
-    return ids[0] if ids else None
-
-
-def _ensure_focus(xdotool_bin: str, display: str, window: int) -> str | None:
-    proc = _run([xdotool_bin, "getactivewindow"], display)
-    active = proc.stdout.decode("ascii", "replace").strip()
-    if proc.returncode == 0 and active == str(window):
-        return None
-    activate = _run([xdotool_bin, "windowactivate", "--sync", str(window)], display, timeout=4.0)
-    if activate.returncode != 0:
-        return f"could not focus game window {window}: {_stderr_text(activate)}"
-    proc = _run([xdotool_bin, "getactivewindow"], display)
-    active = proc.stdout.decode("ascii", "replace").strip()
-    if proc.returncode != 0 or active != str(window):
-        return f"game window {window} is not active (active={active or 'none'})"
-    return None
-
-
-def _tap(xdotool_bin: str, display: str, key: str, delay_ms: int) -> None:
-    hold_ms = max(30, min(delay_ms, 200))
-    down = _run([xdotool_bin, "keydown", "--clearmodifiers", key], display)
-    if down.returncode != 0:
-        raise XdotoolError(f"keydown {key}: {_stderr_text(down)}")
-    try:
-        time.sleep(hold_ms / 1000.0)
-    finally:
-        up = _run([xdotool_bin, "keyup", "--clearmodifiers", key], display)
-    if up.returncode != 0:
-        raise XdotoolError(f"keyup {key}: {_stderr_text(up)}")
-    time.sleep(delay_ms / 1000.0)
-
-
-def _type_text(xdotool_bin: str, display: str, text: str, delay_ms: int) -> None:
-    proc = _run(
-        [xdotool_bin, "type", "--clearmodifiers", "--delay", str(delay_ms), "--file", "-"],
-        display,
-        stdin=text.encode("utf-8"),
-    )
-    if proc.returncode != 0:
-        raise XdotoolError(f"type {text!r}: {_stderr_text(proc)}")
-
-
-def press(args: dict[str, Any]) -> dict[str, Any]:
-    try:
-        plan = _build_plan(args)
-    except ValueError as exc:
-        return _error("INVALID_PARAMS", str(exc))
-
-    xdotool_bin = shutil.which("xdotool")
-    if xdotool_bin is None:
-        return _error("TOOL_UNAVAILABLE", "xdotool is not installed on this host")
-    display = _display()
-    try:
-        window = _find_window(xdotool_bin, display)
-    except XdotoolError as exc:
-        return _error("EXEC_FAILED", str(exc))
-    if window is None:
-        return _error(
-            "NOT_FOUND",
-            f"no visible game window on display {display} (set MW_GAME_WINDOW or MW_GAME_CLASS)",
-        )
-    try:
-        focus_error = _ensure_focus(xdotool_bin, display, window)
-        if focus_error is not None:
-            return _error("EXEC_FAILED", focus_error)
-        for key in plan["keys"]:
-            _tap(xdotool_bin, display, key, plan["delay_ms"])
-        if plan["text"] is not None:
-            _type_text(xdotool_bin, display, plan["text"], plan["delay_ms"])
-    except XdotoolError as exc:
-        return _error("EXEC_FAILED", str(exc))
-
-    result: dict[str, Any] = {
-        "via": "xdotool",
-        "display": display,
-        "window": window,
-        "keys": plan["keys"],
-        "delay_ms": plan["delay_ms"],
-    }
-    if plan["text"] is not None:
-        result["text"] = plan["text"]
-    return {"success": True, "result": result}
+    return {"keys": normalised, "text": text}
