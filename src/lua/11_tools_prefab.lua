@@ -26,6 +26,53 @@ local function GetProjectMgr()
     return mgr
 end
 
+local function ReloadPrefabLib(mgr, libdir, owid)
+    if not mgr or not libdir then return 0 end
+    mgr.LibDB = mgr.LibDB or {}
+    local bucket = mgr.LibDB[libdir]
+    if type(bucket) == "table" and next(bucket) ~= nil then
+        local count = 0
+        for _ in pairs(bucket) do count = count + 1 end
+        return count
+    end
+
+    local fileMgr = safe_instance("SceneTreeFileMgr", "SceneTreeFileMgr not available")
+    if not fileMgr or type(fileMgr.GetResListByType) ~= "function" then return 0 end
+    local assetType = UgcAssetType and UgcAssetType.PREFAB or 1
+    local ok, resList = pcall(function() return fileMgr:GetResListByType(assetType) end)
+    if not ok or type(resList) ~= "table" then return 0 end
+
+    bucket = {}
+    mgr.LibDB[libdir] = bucket
+    local loaded = 0
+    for i = 1, #resList do
+        local entry = resList[i]
+        local id = type(entry) == "table"
+            and (entry.id or entry.resourceID or entry.uuid or entry.resId) or entry
+        if id ~= nil and id ~= "" and type(mgr.LoadPrefab) == "function" then
+            local okLoad, prefab = pcall(function() return mgr:LoadPrefab(id) end)
+            if okLoad and prefab then
+                local added = false
+                if type(mgr.AddPrefab) == "function" then
+                    local okAdd, result = pcall(function() return mgr:AddPrefab(libdir, prefab) end)
+                    added = okAdd and result ~= false
+                elseif prefab.uuid then
+                    bucket[prefab.uuid] = prefab
+                    added = true
+                end
+                if added then loaded = loaded + 1 end
+                if type(mgr.OnPrefabLoaded) == "function" then
+                    pcall(function() mgr:OnPrefabLoaded(prefab) end)
+                end
+            end
+        end
+    end
+    local _ = owid
+    return loaded
+end
+
+M.ReloadPrefabLib = ReloadPrefabLib
+
 local function ResolveClassType(input)
     if input == nil then
         return ObjType and ObjType.Entity
@@ -676,3 +723,4 @@ MiniWorldMCP.register('find_prefab_refers', with_session(function(args)
 end))
 M.FindResourceById = FindResourceById
 M.FindAllResourceRows = FindAllResourceRows
+M.ReloadPrefabLib = ReloadPrefabLib

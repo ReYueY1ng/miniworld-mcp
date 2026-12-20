@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -798,3 +799,144 @@ def test_empty_lua_arrays_are_marked_and_normalized(client: SimpleNamespace) -> 
     assert normalized["components"] == []
     assert normalized["node"]["components"] == []
     assert normalized["schema"]["components"] == {}
+
+
+def test_restart_reloads_prefabs_from_scene_tree_file_mgr(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        local spm = FAKE_ENGINE.instances.ScenePrefabMgr
+        spm.LibDB = {}
+        spm.LoadPrefab = function(self, id)
+            if tostring(id) == "r0_reload" then
+                return { uuid = "r0_reload", name = "Reloaded", uin = self.uin or 10001,
+                    classType = 1, root = { uuid = "root", children = {} } }
+            end
+        end
+        spm.AddPrefab = function(self, libdir, prefab)
+            self.LibDB[libdir] = self.LibDB[libdir] or {}
+            self.LibDB[libdir][prefab.uuid] = prefab
+            return true
+        end
+        spm.OnPrefabLoaded = function(self, prefab)
+            RELOAD_CALLS = (RELOAD_CALLS or 0) + 1
+        end
+        FAKE_ENGINE.instances["SceneTreeFileMgr"] = {
+            GetResListByType = function(self, assetType)
+                if assetType == 1 then return { { id = "r0_reload" } } end
+                return {}
+            end,
+        }
+        """
+    )
+
+    listed = _dispatch(client, "list_prefabs", {"owid": 1001})
+
+    assert listed.success is True, listed.result
+    assert listed.result.total == 1
+    prefab = listed.result["prefabs"][1]
+    assert prefab.uuid == "r0_reload"
+    assert prefab.name == "Reloaded"
+    assert client.lua.globals().RELOAD_CALLS == 1
+
+
+def _install_blueprint_world(client: SimpleNamespace, live_names=None) -> None:
+    live_names = live_names or {}
+    name1 = json.dumps(live_names.get("k1", "Mini舞台"), ensure_ascii=False)
+    name2 = json.dumps(live_names.get("k2", "中式石灯"), ensure_ascii=False)
+    script = """
+        CustomBluePrint = 0; OfficialBluePrint = 1; ResBluePrint = 2; VarLibBluePrint = 3
+        PLACE_CALLS = {} BPS = {}
+        local function mkbp(key, name)
+          local b = { key = key, name = name, modPath = '', dim = { x = 1, y = 1, z = 1 } }
+          function b:GetKey() return self.key end
+          function b:GetName() return self.name end
+          function b:GetModPath() return self.modPath end
+          function b:GetDim() return self.dim end
+          return b
+        end
+        BPS[1] = mkbp('k1', __NAME1__)
+        BPS[2] = mkbp('k2', __NAME2__)
+        UGCBluePrintMgrIns = {
+          GetBluePrintNums = function(self, t) if t == 0 then return #BPS end return 0 end,
+          GetBluePrint = function(self, t, i) if t == 0 then return BPS[i + 1] end end,
+          GetBluePrintByKey = function(self, t, key, modPath)
+            for _, b in ipairs(BPS) do if b.key == key then return b end end
+          end,
+          BuildBluePrintByKeyForTrigger = function(self, x, y, z, key, typ, angle, mirror, replace, modPath)
+            PLACE_CALLS[#PLACE_CALLS + 1] = key
+            for _, b in ipairs(BPS) do
+              if b.key == key then
+                if key == 'k1' then b.name = '_1678675721_0_'; b.dim = { x = 20, y = 11, z = 20 } end
+                if key == 'k2' then b.name = '4'; b.dim = { x = 6, y = 6, z = 6 } end
+              end
+            end
+            return true
+          end,
+        }
+        """
+    client.lua.execute(script.replace("__NAME1__", name1).replace("__NAME2__", name2))
+
+
+def test_blueprint_placement_keeps_names_and_real_dims(client: SimpleNamespace) -> None:
+    _install_blueprint_world(client)
+
+    first = _dispatch(client, "list_blueprints", {})
+    assert first.success is True, first.result
+    rows = [first.result["blueprints"][i] for i in range(1, len(first.result["blueprints"]) + 1)]
+    by_name = {row.name: row for row in rows}
+    assert set(by_name) == {"Mini舞台", "中式石灯"}
+    assert by_name["Mini舞台"].dim_placeholder is True
+    assert by_name["Mini舞台"].dim_loaded is False
+
+    placed = _dispatch(
+        client,
+        "place_blueprint",
+        {"name": "Mini舞台", "position": {"x": 200, "y": 60, "z": 200}, "rotate": 90},
+    )
+    assert placed.success is True, placed.result
+    assert placed.result.placed is True
+    assert placed.result.name == "Mini舞台"
+    assert placed.result.blueprint.dim.x == 20
+    assert placed.result.blueprint.dim_loaded is True
+
+    after = _dispatch(client, "list_blueprints", {})
+    rows = [after.result["blueprints"][i] for i in range(1, len(after.result["blueprints"]) + 1)]
+    by_name = {row.name: row for row in rows}
+    assert set(by_name) == {"Mini舞台", "中式石灯"}
+    assert by_name["Mini舞台"].dim.x == 20
+    assert by_name["Mini舞台"].dim.y == 11
+    assert by_name["Mini舞台"].dim_loaded is True
+
+    placed_again = _dispatch(
+        client, "place_blueprint", {"name": "Mini舞台", "position": {"x": 200, "y": 60, "z": 200}}
+    )
+    assert placed_again.success is True, placed_again.result
+    placed_lamp = _dispatch(
+        client,
+        "place_blueprint",
+        {"name_contains": "石灯", "position": {"x": 210, "y": 60, "z": 210}},
+    )
+    assert placed_lamp.success is True, placed_lamp.result
+    assert placed_lamp.result.name == "中式石灯"
+    assert placed_lamp.result.blueprint.dim.x == 6
+
+    final = _dispatch(client, "list_blueprints", {})
+    rows = [final.result["blueprints"][i] for i in range(1, len(final.result["blueprints"]) + 1)]
+    assert {row.name for row in rows} == {"Mini舞台", "中式石灯"}
+    assert any(row.dim.x == 6 for row in rows)
+
+
+def test_blueprint_desc_db_recovers_generated_live_name(client: SimpleNamespace) -> None:
+    _install_blueprint_world(client, live_names={"k1": "_1678675721_0_", "k2": "4"})
+    client.lua.execute(
+        "UgcBluePrintListDesc = { GetBluePrintDescDB = function(self, t) "
+        "  return { { key = 'k1', name = 'Mini舞台' }, { key = 'k2', name = '中式石灯' } } "
+        "end } "
+        "FAKE_ENGINE.instances['UgcBluePrintListDesc'] = UgcBluePrintListDesc"
+    )
+
+    listed = _dispatch(client, "list_blueprints", {})
+    rows = [listed.result["blueprints"][i] for i in range(1, len(listed.result["blueprints"]) + 1)]
+    assert {row.name for row in rows} == {"Mini舞台", "中式石灯"}

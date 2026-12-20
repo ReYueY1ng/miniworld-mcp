@@ -105,6 +105,12 @@ local function ensure_session()
 
     if owid ~= 0 then
         mgr:PlugMapDefaultLib(owid)
+        if type(M.ReloadPrefabLib) == "function" and mgr.GenMapDefaultLibDir then
+            local okDir, libdir = pcall(function() return mgr:GenMapDefaultLibDir(owid) end)
+            if okDir and libdir then
+                pcall(M.ReloadPrefabLib, mgr, libdir, owid)
+            end
+        end
 
         -- Once per world: called after the map library so the skill backend
         -- sees the same owid.  A later world change retries the bootstrap.
