@@ -316,15 +316,15 @@ def _install_shot_runtime(lua: Any, tmp_path: Path, png: bytes | None) -> None:
         """
         local root = TEST_ROOT .. "/"
         LuaInterface = { getStdioRoot = function() return root end }
-        LAST_BINARY_PATH = nil
+        GFUNC_READ_USED = false
         DELETED = {}
         gFunc_readBinaryFile = function(relative, length)
-            LAST_BINARY_PATH = relative
-            local f = io.open(root .. relative, "rb")
-            if f == nil then return nil end
-            local data = f:read("*a")
-            f:close()
-            return data
+            GFUNC_READ_USED = true
+            return "12345678"
+        end
+        gFunc_readTxtFile = function(relative)
+            GFUNC_READ_USED = true
+            return "1234"
         end
         gFunc_isStdioFileExist = function(relative)
             local f = io.open(root .. relative, "rb")
@@ -422,11 +422,79 @@ def test_lua_fgui_shot_returns_png_base64_in_deferred_reply(
     assert result["image_mime"] == "image/png"
     assert result["cleaned"] is True
     assert not Path(result["path"]).exists()
-    assert client.lua.eval("LAST_BINARY_PATH") == result["relative"]
+    assert client.lua.eval("GFUNC_READ_USED") is False
     assert result["relative"].startswith("data/http/") and not result["relative"].startswith("/")
     deleted = client.lua.eval('table.concat(DELETED, "|")').split("|")
     assert f"relative:{result['relative']}" in deleted
     assert base64.b64decode(result["image_base64"]) == png
+
+
+def test_lua_fgui_shot_uses_native_crypto_codec_base64(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) + b"IEND\xaeB`\x82"
+    _install_shot_runtime(client.lua, tmp_path, png)
+
+    def encode(data: Any) -> str:
+        raw = data.encode("latin1") if isinstance(data, str) else bytes(data)
+        return base64.b64encode(raw).decode("ascii")
+
+    client.lua.globals().TEST_B64 = encode
+    client.lua.execute(
+        """
+        NATIVE_B64_CALLS = 0
+        NATIVE_B64_CHARS = nil
+        Rainbow = {
+            Crypto = {
+                CryptoCodec = {
+                    EncodeBase64 = function(self, data, chars)
+                        NATIVE_B64_CALLS = NATIVE_B64_CALLS + 1
+                        NATIVE_B64_CHARS = chars
+                        return true, TEST_B64(data)
+                    end,
+                },
+            },
+        }
+        """
+    )
+
+    marker = _dispatch(client, "fgui_shot", {"scope": "ui"})
+    reply = _run_deferred(client, marker)
+
+    result = reply["result"]
+    assert client.lua.eval("NATIVE_B64_CALLS") == 1
+    assert (
+        client.lua.eval("NATIVE_B64_CHARS")
+        == "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    )
+    assert base64.b64decode(result["image_base64"]) == png
+
+
+def test_lua_fgui_shot_falls_back_when_native_codec_fails(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    _install_shot_runtime(client.lua, tmp_path, PNG)
+    client.lua.execute(
+        """
+        NATIVE_B64_CALLS = 0
+        Rainbow = {
+            Crypto = {
+                CryptoCodec = {
+                    EncodeBase64 = function(self, data, chars)
+                        NATIVE_B64_CALLS = NATIVE_B64_CALLS + 1
+                        return false, "codec failed"
+                    end,
+                },
+            },
+        }
+        """
+    )
+
+    marker = _dispatch(client, "fgui_shot", {"scope": "ui"})
+    reply = _run_deferred(client, marker)
+
+    assert client.lua.eval("NATIVE_B64_CALLS") == 1
+    assert base64.b64decode(reply["result"]["image_base64"]) == PNG
 
 
 def test_lua_fgui_shot_inline_false_keeps_path_envelope(

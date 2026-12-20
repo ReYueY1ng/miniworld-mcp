@@ -82,7 +82,9 @@ the game draws numbered `GGraph` boxes on the root, waits two frames, captures,
 then removes them. `inline` defaults to true: the Lua client schedules the
 capture, waits for the complete PNG (up to 5s, `path` then `fallback_path`) and
 returns the PNG bytes as base64 in the same response (`image_base64`,
-`image_mime`, `bytes`, `pending=false`). The host validates the PNG, strips the
+`image_mime`, `bytes`, `pending=false`); encoding prefers
+`Rainbow.Crypto.CryptoCodec.EncodeBase64` (falling back to pure Lua when
+unavailable or returning false). The host validates the PNG, strips the
 base64 from the text summary and returns an MCP image block with `bytes` and
 `sha256`; it never reads capture files from disk. Large images are sent as
 `miniworld_mcp_image_chunk` events before the final response and reassembled by

@@ -183,8 +183,9 @@ Environment variables (override the file):
 | `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer, and `op=list|open|close|show|hide` on the strata/root listing |
 | `key` | in-game keyboard input: `key`/`keys`/`text`, `via=engine|win_post_message|lua` (default `engine`: synthetic `Rainbow::InputEvent` -> `ClientCurGame:OnInputEvent`; `win_post_message`: `PostMessageA` WM_KEYDOWN/UP on Windows/Wine; `lua`: manually fire the Lua UI key listeners); `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
 
-With `inline` on by default the Lua client waits for the async writer and returns
-the PNG bytes in the same response. The host validates the PNG, wraps it as an
+With `inline` on by default the Lua client waits for the async writer, base64-encodes
+the PNG (preferring `Rainbow.Crypto.CryptoCodec.EncodeBase64` with a pure-Lua
+fallback), and returns the bytes in the same response. The host validates the PNG, wraps it as an
 MCP image block and strips the base64 from the text summary (which reports
 `pending=false`, `bytes` and `sha256`); the host never reads capture files from
 disk. Images larger than one chunk are sent as chunk events and reassembled by

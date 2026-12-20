@@ -6640,7 +6640,45 @@ for index = 1, #B64_CHARS do
     B64_ENC[index - 1] = B64_CHARS:sub(index, index)
 end
 
+local function crypto_codec()
+    local rainbow = rawget(_G, "Rainbow")
+    if rainbow == nil then
+        return nil
+    end
+    local okCrypto, crypto = pcall(function()
+        return rainbow.Crypto
+    end)
+    if not okCrypto or crypto == nil then
+        return nil
+    end
+    local okCodec, codec = pcall(function()
+        return crypto.CryptoCodec
+    end)
+    if not okCodec or codec == nil then
+        return nil
+    end
+    return codec
+end
+
+local function native_base64_encode(data)
+    local codec = crypto_codec()
+    if codec == nil then
+        return nil
+    end
+    local okCall, encodedOk, encoded = pcall(function()
+        return codec:EncodeBase64(data, B64_CHARS)
+    end)
+    if okCall and encodedOk == true and type(encoded) == "string" then
+        return encoded
+    end
+    return nil
+end
+
 local function base64_encode(data)
+    local native = native_base64_encode(data)
+    if native ~= nil then
+        return native
+    end
     local parts = {}
     local chunk = {}
     local count = 0
@@ -6798,46 +6836,32 @@ local function file_exists(full, relative)
 end
 
 ---@param full string
----@param relative string
 ---@return string|nil
-local function read_file(full, relative)
-    local binary = rawget(_G, "gFunc_readBinaryFile")
-    if type(binary) == "function" then
-        local okBinary, data = pcall(binary, relative, 0)
-        if okBinary and type(data) == "string" and #data > 0 then
-            return data
-        end
-    end
+local function read_file(full)
     local io_lib = rawget(_G, "io")
-    if type(io_lib) == "table" and type(io_lib.open) == "function" then
-        local okOpen, handle = pcall(io_lib.open, full, "rb")
-        if okOpen and handle ~= nil then
-            local okRead, data = pcall(function()
-                return handle:read("*a")
-            end)
-            pcall(function()
-                handle:close()
-            end)
-            if okRead and type(data) == "string" then
-                return data
-            end
-        end
+    if type(io_lib) ~= "table" or type(io_lib.open) ~= "function" then
+        return nil
     end
-    local text = rawget(_G, "gFunc_readTxtFile")
-    if type(text) == "function" then
-        local okText, data = pcall(text, relative)
-        if okText and type(data) == "string" then
-            return data
-        end
+    local okOpen, handle = pcall(io_lib.open, full, "rb")
+    if not okOpen or handle == nil then
+        return nil
+    end
+    local okRead, data = pcall(function()
+        return handle:read("*a")
+    end)
+    pcall(function()
+        handle:close()
+    end)
+    if okRead and type(data) == "string" then
+        return data
     end
     return nil
 end
 
 ---@param full string
----@param relative string
 ---@return string|nil
-local function read_png(full, relative)
-    local data = read_file(full, relative)
+local function read_png(full)
+    local data = read_file(full)
     if type(data) ~= "string" or #data < #PNG_MAGIC + #PNG_IEND then
         return nil
     end
@@ -6878,22 +6902,20 @@ end
 
 ---@param pool table
 ---@param primary string
----@param primary_relative string
 ---@param fallback string
----@param fallback_relative string
 ---@param seconds number
 ---@return string|nil
 ---@return string|nil
-local function wait_png(pool, primary, primary_relative, fallback, fallback_relative, seconds)
+local function wait_png(pool, primary, fallback, seconds)
     local start = os.time()
     local polls = 0
     local max_polls = math.max(1, math.floor(seconds * 10))
     while true do
-        local data = read_png(primary, primary_relative)
+        local data = read_png(primary)
         if data ~= nil then
             return data, primary
         end
-        data = read_png(fallback, fallback_relative)
+        data = read_png(fallback)
         if data ~= nil then
             return data, fallback
         end
@@ -6903,11 +6925,11 @@ local function wait_png(pool, primary, primary_relative, fallback, fallback_rela
         polls = polls + 1
         pump(pool, 2)
     end
-    data = read_png(primary, primary_relative)
+    data = read_png(primary)
     if data ~= nil then
         return data, primary
     end
-    data = read_png(fallback, fallback_relative)
+    data = read_png(fallback)
     if data ~= nil then
         return data, fallback
     end
@@ -7139,9 +7161,7 @@ function M.ui_shot_run(args)
                         local data, used_path = wait_png(
                             pool,
                             full,
-                            relative,
                             fallback_full,
-                            fallback_relative,
                             SHOT_WAIT_SECONDS
                         )
                         capture_state.done = true
@@ -7190,11 +7210,11 @@ function M.ui_shot_run(args)
         ) then
             capture()
         end
-        local data = read_png(full, relative)
+        local data = read_png(full)
         local used_path = full
         local used_relative = relative
         if data == nil then
-            data = read_png(fallback_full, fallback_relative)
+            data = read_png(fallback_full)
             used_path = fallback_full
             used_relative = fallback_relative
         end
