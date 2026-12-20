@@ -1,0 +1,41 @@
+== ruff --version
+ruff 0.17.3
+== ruff check .
+All checks passed!
+== pytest tests/ -q
+........................................................................ [ 16%]
+.....s................s................................................. [ 32%]
+........................................................................ [ 49%]
+........................................................................ [ 65%]
+.............................s.......................................... [ 81%]
+........................................................................ [ 98%]
+........                                                                 [100%]
+437 passed, 3 skipped in 9.52s
+ootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+== python tools/build_client.py --check
+Syntax check passed (luac5.1 ok).
+client.lua is up to date (no changes)
+== python tools/gen_official_contract.py --check
+OK: 21_tool_contract.lua re-derives byte-identically from official_catalog.json
+SKIP: MINIWORLD_MCP_DUMPS is unset; the catalog was not re-extracted from the game dump (offline check passed)
+== python tools/check_docs.py
+checked 11 documents, 180 path citations, 40 tool-count claims; dump: unset (MINIWORLD_MCP_DUMPS); dump citations skipped
+OK: documentation citations and counts match the registry
+== tools/check.sh: PASS
