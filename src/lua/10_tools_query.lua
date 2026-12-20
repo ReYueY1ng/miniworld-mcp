@@ -53,7 +53,8 @@ MiniWorldMCP.register('get_component_info', function(args)
     if info then
         return make_success(info)
     else
-        return make_error("failed to read component info")
+        return make_error("failed to read component info: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -65,7 +66,8 @@ MiniWorldMCP.register('get_component_code', function(args)
     if info then
         return make_success(code)
     else
-        return make_error("failed to read component code")
+        return make_error("failed to read component code: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -83,7 +85,7 @@ MiniWorldMCP.register('save_component_code', function(args)
     local info = ComponentsMgr.scriptInfo[args.component_id]
 
     if not info then
-        return make_error("Component is not created. Please create new component first.")
+        return make_error("Component is not created. Please create new component first.", "NOT_FOUND")
     elseif info.sourceType ~= ComponentSourceType.ScriptDev then
         for k, v in pairs(ComponentSourceType) do
             if v == info.sourceType then

@@ -864,7 +864,8 @@ MiniWorldMCP.register('get_component_info', function(args)
     if info then
         return make_success(info)
     else
-        return make_error("failed to read component info")
+        return make_error("failed to read component info: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -876,7 +877,8 @@ MiniWorldMCP.register('get_component_code', function(args)
     if info then
         return make_success(code)
     else
-        return make_error("failed to read component code")
+        return make_error("failed to read component code: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -894,7 +896,7 @@ MiniWorldMCP.register('save_component_code', function(args)
     local info = ComponentsMgr.scriptInfo[args.component_id]
 
     if not info then
-        return make_error("Component is not created. Please create new component first.")
+        return make_error("Component is not created. Please create new component first.", "NOT_FOUND")
     elseif info.sourceType ~= ComponentSourceType.ScriptDev then
         for k, v in pairs(ComponentSourceType) do
             if v == info.sourceType then
@@ -2131,7 +2133,7 @@ local function ItemValueForJson(item)
     return Resolver.SanitizeForJson(item)
 end
 
-local function ArrayMeta(property)
+local function ArrayMeta(property, includeCustomDef)
     local items = ArrayItems(property)
     local out = {}
     for i = 1, #items do
@@ -2150,23 +2152,29 @@ local function ArrayMeta(property)
     end
     itemType = itemType or property.itemtype or property.itemType
 
-    return {
+    local meta = {
         name = property.name,
         type = property.__type__,
         itemType = itemType,
-        customDef = Resolver.SanitizeForJson(property.customDef),
         items = out,
         total = #out,
     }
+    if includeCustomDef == true then
+        meta.customDef = Resolver.SanitizeForJson(property.customDef)
+    end
+    return meta
 end
 
-local function ValidateArrayIndex(index, required)
+local function ValidateArrayIndex(index, required, maxIndex)
     if index == nil then
         if required then return nil, "index required" end
         return nil
     end
     if type(index) ~= "number" or index < 1 or index ~= math.floor(index) then
         return nil, "index must be a 1-based positive integer"
+    end
+    if maxIndex ~= nil and index > maxIndex then
+        return nil, string.format("index %d out of range (array length %d)", index, maxIndex)
     end
     return index
 end
@@ -2211,11 +2219,96 @@ local PASS_THROUGH_TYPES = {
     Blueprint = true, CustomUI = true, Emitter = true, EntityModel = true,
 }
 
-local function ValidatePropertyValue(property, value)
+local function GetEnumDefForProperty(comp, componentName, propertyName, property)
+    local def = property and property.enumDef or nil
+    if type(def) == "table" and next(def) ~= nil then return def end
+
+    if comp and type(comp.enumDef) == "table" and next(comp.enumDef) ~= nil then
+        return comp.enumDef
+    end
+
+    local SchemaExporter = UGCGetInst("SchemaExporter")
+    if SchemaExporter and SchemaExporter.BuildComponentCatalog then
+        local ok, catalog = pcall(function() return SchemaExporter:BuildComponentCatalog() end)
+        local registry = ok and type(catalog) == "table" and catalog[componentName] or nil
+        local regProp = registry and registry.properties and registry.properties[propertyName] or nil
+        if type(regProp) == "table" and type(regProp.enumDef) == "table"
+            and next(regProp.enumDef) ~= nil then
+            return regProp.enumDef
+        end
+    end
+    return nil
+end
+
+local function ValidateEnumValue(enumDef, value, label)
+    local names = {}
+    local values = {}
+    local labels = {}
+
+    local function addPair(name, numeric)
+        if type(numeric) ~= "number" or numeric ~= numeric then return end
+        local key = tostring(numeric)
+        if values[key] == nil then values[key] = numeric end
+        if type(name) == "string" and name ~= "" then
+            names[string.lower(name)] = numeric
+            labels[#labels + 1] = string.format("%s(%s)", name, key)
+        elseif labels[#labels + 1] == nil then
+            labels[#labels + 1] = key
+        end
+    end
+
+    if type(enumDef) == "table" then
+        for key, entry in pairs(enumDef) do
+            if type(entry) == "number" then
+                addPair(type(key) == "string" and key or nil, entry)
+            elseif type(entry) == "string" and type(key) == "number" then
+                addPair(entry, key)
+            elseif type(entry) == "table" then
+                local numeric = entry.value or entry.Value or entry.id or entry.ID
+                local name = entry.name or entry.displayName or entry.Name
+                    or (type(key) == "string" and key or nil)
+                addPair(name, tonumber(numeric))
+            end
+        end
+    end
+
+    if next(values) == nil then
+        if not IsFiniteNumber(value) then
+            return nil, string.format("value for %s must be a number", label)
+        end
+        return value
+    end
+
+    if type(value) == "string" then
+        local mapped = names[string.lower(value)]
+        if mapped == nil then
+            local num = tonumber(value)
+            if num ~= nil then mapped = values[tostring(num)] end
+        end
+        if mapped ~= nil then return mapped end
+        return nil, string.format("value for %s is not a valid enum value; expected one of: %s",
+            label, table.concat(labels, ", "))
+    end
+
+    if not IsFiniteNumber(value) then
+        return nil, string.format("value for %s must be a number or enum name; expected one of: %s",
+            label, table.concat(labels, ", "))
+    end
+    if values[tostring(value)] == nil then
+        return nil, string.format("value %s for %s is outside the enum; expected one of: %s",
+            tostring(value), label, table.concat(labels, ", "))
+    end
+    return value
+end
+
+local function ValidatePropertyValue(property, value, enumDef)
     local typeName = property and property.__type__ or nil
     local label = string.format("'%s'", tostring(property and property.name or "?"))
 
-    if typeName == "Number" or typeName == "Enum" then
+    if typeName == "Enum" then
+        return ValidateEnumValue(enumDef, value, label)
+    end
+    if typeName == "Number" then
         if not IsFiniteNumber(value) then
             return nil, string.format("value for %s must be a number", label)
         end
@@ -2282,7 +2375,11 @@ MiniWorldMCP.register('set_property', with_session(function(args)
     end
 
     local previous = Resolver.PropertyValueForJson(property)
-    local value, valueErr = ValidatePropertyValue(property, args.value)
+    local enumDef = nil
+    if property.__type__ == "Enum" then
+        enumDef = GetEnumDefForProperty(comp, args.component_name, args.property_name, property)
+    end
+    local value, valueErr = ValidatePropertyValue(property, args.value, enumDef)
     if valueErr then
         return make_error(valueErr, "INVALID_PARAMS")
     end
@@ -2345,18 +2442,21 @@ MiniWorldMCP.register('array_op', with_session(function(args)
     local prefab, node, comp, property, err = ResolveArrayProperty(args or {})
     if err then return make_error(err) end
 
+    local includeCustomDef = args.include_custom_def == true
     local action = args.action
     if not action or action == "" then
-        return make_error("action required: add/set_member/remove/clear/list")
+        return make_error("action required: add/set_member/remove/clear/list", "INVALID_PARAMS")
     end
 
     if action == "list" then
-        return make_success({ array = ArrayMeta(property) })
+        return make_success({ array = ArrayMeta(property, includeCustomDef) })
     end
 
     if action == "add" then
-        local index, indexErr = ValidateArrayIndex(args.index, false)
-        if indexErr then return make_error(indexErr) end
+        local beforeItems = ArrayItems(property)
+        local beforeCount = #beforeItems
+        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1)
+        if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         local ok, itemOrErr = pcall(function()
             if index then
@@ -2367,8 +2467,14 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         if not ok then return make_error(tostring(itemOrErr)) end
         if not itemOrErr then return make_error("CreateItem returned nil") end
 
-        local items = ArrayItems(property)
-        local newIndex = index or #items
+        local afterItems = ArrayItems(property)
+        local afterCount = #afterItems
+        local newIndex = index or afterCount
+        if afterCount ~= beforeCount + 1 or afterItems[newIndex] == nil then
+            return make_error(string.format(
+                "CreateItem did not insert a contiguous item (before=%d, after=%d, index=%s)",
+                beforeCount, afterCount, tostring(newIndex)), "EXEC_FAILED")
+        end
 
         local valueApplied = false
         if args.value ~= nil then
@@ -2394,16 +2500,17 @@ MiniWorldMCP.register('array_op', with_session(function(args)
                 type = type(itemOrErr) == "table" and itemOrErr.__type__ or type(itemOrErr),
                 value = ItemValueForJson(itemOrErr),
             },
-            array = ArrayMeta(property),
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
     if action == "set_member" then
-        local index, indexErr = ValidateArrayIndex(args.index, true)
-        if indexErr then return make_error(indexErr) end
+        local beforeCount = #ArrayItems(property)
+        local index, indexErr = ValidateArrayIndex(args.index, true, beforeCount)
+        if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         if not args.member_name or args.member_name == "" then
-            return make_error("member_name required")
+            return make_error("member_name required", "INVALID_PARAMS")
         end
 
         local ok, result = pcall(function()
@@ -2417,13 +2524,14 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             index = index,
             member_name = args.member_name,
             value = Resolver.SanitizeForJson(args.value),
-            array = ArrayMeta(property),
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
     if action == "remove" then
-        local index, indexErr = ValidateArrayIndex(args.index, true)
-        if indexErr then return make_error(indexErr) end
+        local beforeCount = #ArrayItems(property)
+        local index, indexErr = ValidateArrayIndex(args.index, true, beforeCount)
+        if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         local ok, result = pcall(function()
             if property.RemoveItem then return property:RemoveItem(index) end
@@ -2431,22 +2539,31 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             return false
         end)
         if not ok then return make_error(tostring(result)) end
-        if result == false then return make_error("RemoveItem returned false") end
+        local afterCount = #ArrayItems(property)
+        if result == false and afterCount >= beforeCount then
+            return make_error("RemoveItem returned false", "EXEC_FAILED")
+        end
 
         return make_success({
             removed = true,
             index = index,
-            array = ArrayMeta(property),
+            runtime_synced = result ~= false,
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
     if action == "clear" then
         local before = #ArrayItems(property)
+        local runtimeSynced = true
         local ok, clearErr = pcall(function()
             if property.RemoveItem then
-                for i = before, 1, -1 do property:RemoveItem(i) end
+                for i = before, 1, -1 do
+                    local result = property:RemoveItem(i)
+                    if result == false then runtimeSynced = false end
+                end
             elseif property.ClearAllItem then
                 property:ClearAllItem()
+                runtimeSynced = false
             else
                 error("array property has no RemoveItem/ClearAllItem method")
             end
@@ -2456,11 +2573,12 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         return make_success({
             cleared = true,
             removed_count = before,
-            array = ArrayMeta(property),
+            runtime_synced = runtimeSynced,
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
-    return make_error("unknown action: " .. tostring(action) .. "; expected: add/set_member/remove/clear/list")
+    return make_error("unknown action: " .. tostring(action) .. "; expected: add/set_member/remove/clear/list", "INVALID_PARAMS")
 end))
 
 end
@@ -2684,7 +2802,11 @@ end
 
 local function BuildEmitterData(args, version)
     local ok, EmitterEdit = pcall(require, "luascript.ugc.framework.mod.emmiter.EmitterEdit")
-    if not ok or not EmitterEdit or not EmitterEdit.GetDefaultData then
+    -- pcall returns true on success; when the module itself is a boolean or
+    -- another non-table value, checking only `not EmitterEdit` crashes on the
+    -- field access below.
+    if not ok or type(EmitterEdit) ~= "table"
+        or type(EmitterEdit.GetDefaultData) ~= "function" then
         return nil, "EmitterEdit.GetDefaultData not available", "TOOL_UNAVAILABLE"
     end
     local data = EmitterEdit:GetDefaultData(version)
@@ -4045,7 +4167,7 @@ MiniWorldMCP.register('get_preset', with_session(function(args)
 
     local preset = PresetDef.Find(args.preset_id)
     if not preset then
-        return make_error("unknown preset_id: " .. tostring(args.preset_id))
+        return make_error("preset not found: " .. tostring(args.preset_id), "NOT_FOUND")
     end
 
     if args.include_defaults == false then
@@ -4067,7 +4189,7 @@ local function CreateFromPresetInternal(args)
 
     local preset = PresetDef.Find(args.preset_id)
     if not preset then
-        return nil, "unknown preset_id: " .. tostring(args.preset_id)
+        return nil, "preset not found: " .. tostring(args.preset_id)
     end
 
     if not IsPrefabPreset(preset) then
@@ -4268,7 +4390,18 @@ local function CreateFromPresetInternal(args)
 
     local waitResult = nil
     if args.wait_saved == true then
-        local waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+        -- wait_prefab_saved checks ScenePrefabMgr plus resource data for a
+        -- prefab UUID; fall back to the resource wait_saved for builds without
+        -- the bridged PrefabTools module/stubs.
+        local waited, waitErr
+        if MiniWorldMCP.tools.wait_prefab_saved ~= nil then
+            waited, waitErr = CallRegisteredTool("wait_prefab_saved", {
+                owid = args.owid, libdir = args.libdir, uuid = prefabUuid,
+            })
+        end
+        if not waited then
+            waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+        end
         if waited and waited.result then
             waitResult = waited.result
         else
@@ -4302,7 +4435,12 @@ MiniWorldMCP.register('create_from_preset', with_session(function(args)
 
     local result, err = CreateFromPresetInternal(args)
     if not result then
-        return make_error(err)
+        local code = "NOT_FOUND"
+        if err and not string.find(err, "preset not found", 1, true)
+            and not string.find(err, "unknown preset", 1, true) then
+            code = "EXEC_FAILED"
+        end
+        return make_error(err, code)
     end
     return make_success(result)
 end))
@@ -16345,6 +16483,25 @@ local function official_tool(module_name, symbol, args)
     return make_success(result)
 end
 
+local function validate_ui_parent(args)
+    if type(args.parent_id) ~= "string" or args.parent_id == "" then
+        return true
+    end
+    local ok, resolver = pcall(require, "luascript.ugc.mcp.tools.UIEditorResolver")
+    if not ok or type(resolver) ~= "table" or type(resolver.FindNode) ~= "function" then
+        return true
+    end
+    local called, model = pcall(resolver.ResolveModel, args.uiid)
+    if not called or type(model) ~= "table" then
+        return true
+    end
+    local foundOk, found = pcall(resolver.FindNode, model, args.parent_id)
+    if foundOk and found == nil then
+        return false, "parent_id not found: " .. tostring(args.parent_id)
+    end
+    return true
+end
+
 local function make_handler(name, entry)
     return function(args)
         args = DeepNullToNil(args) or {}
@@ -16375,6 +16532,13 @@ local function make_handler(name, entry)
         local def, load_error = load_tool(entry, name)
         if not def then
             return tool_unavailable(load_error)
+        end
+
+        if name == "add_ui_node" then
+            local parentOk, parentErr = validate_ui_parent(args)
+            if not parentOk then
+                return make_error(parentErr, "NOT_FOUND")
+            end
         end
 
         local ok, result = pcall(def.run, args)

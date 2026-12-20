@@ -768,7 +768,8 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             "clear and list. The action parameter selects the operation. "
             "For add/set_member/remove, index is required (1-based). "
             "For add, value initializes the new item; for set_member it is "
-            "the member value. extraData is passed through to SetItemMemberValue."
+            "the member value. extraData is passed through to SetItemMemberValue. "
+            "customDef metadata is omitted unless include_custom_def=true."
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
@@ -804,6 +805,15 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "bool",
                 default=False,
                 description="Replace last item when index equals array size.",
+            ),
+            Param(
+                "include_custom_def",
+                "bool",
+                default=False,
+                description=(
+                    "Include the property customDef metadata in the returned array "
+                    "snapshot. Off by default because it can be several kilobytes."
+                ),
             ),
         ),
     ),
@@ -1934,6 +1944,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves.",
             ),
             Param("condition", "str", default=_UNSET, description="exists|visible|gone|text."),
+            Param("text", "str", default=_UNSET, description="Expected text for condition=text."),
         ),
     ),
 )

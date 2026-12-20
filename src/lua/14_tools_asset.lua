@@ -216,7 +216,11 @@ end
 
 local function BuildEmitterData(args, version)
     local ok, EmitterEdit = pcall(require, "luascript.ugc.framework.mod.emmiter.EmitterEdit")
-    if not ok or not EmitterEdit or not EmitterEdit.GetDefaultData then
+    -- pcall returns true on success; when the module itself is a boolean or
+    -- another non-table value, checking only `not EmitterEdit` crashes on the
+    -- field access below.
+    if not ok or type(EmitterEdit) ~= "table"
+        or type(EmitterEdit.GetDefaultData) ~= "function" then
         return nil, "EmitterEdit.GetDefaultData not available", "TOOL_UNAVAILABLE"
     end
     local data = EmitterEdit:GetDefaultData(version)

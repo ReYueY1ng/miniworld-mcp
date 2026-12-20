@@ -268,6 +268,25 @@ local function official_tool(module_name, symbol, args)
     return make_success(result)
 end
 
+local function validate_ui_parent(args)
+    if type(args.parent_id) ~= "string" or args.parent_id == "" then
+        return true
+    end
+    local ok, resolver = pcall(require, "luascript.ugc.mcp.tools.UIEditorResolver")
+    if not ok or type(resolver) ~= "table" or type(resolver.FindNode) ~= "function" then
+        return true
+    end
+    local called, model = pcall(resolver.ResolveModel, args.uiid)
+    if not called or type(model) ~= "table" then
+        return true
+    end
+    local foundOk, found = pcall(resolver.FindNode, model, args.parent_id)
+    if foundOk and found == nil then
+        return false, "parent_id not found: " .. tostring(args.parent_id)
+    end
+    return true
+end
+
 local function make_handler(name, entry)
     return function(args)
         args = DeepNullToNil(args) or {}
@@ -298,6 +317,13 @@ local function make_handler(name, entry)
         local def, load_error = load_tool(entry, name)
         if not def then
             return tool_unavailable(load_error)
+        end
+
+        if name == "add_ui_node" then
+            local parentOk, parentErr = validate_ui_parent(args)
+            if not parentOk then
+                return make_error(parentErr, "NOT_FOUND")
+            end
         end
 
         local ok, result = pcall(def.run, args)

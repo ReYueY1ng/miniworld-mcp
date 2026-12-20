@@ -88,7 +88,7 @@ MiniWorldMCP.register('get_preset', with_session(function(args)
 
     local preset = PresetDef.Find(args.preset_id)
     if not preset then
-        return make_error("unknown preset_id: " .. tostring(args.preset_id))
+        return make_error("preset not found: " .. tostring(args.preset_id), "NOT_FOUND")
     end
 
     if args.include_defaults == false then
@@ -110,7 +110,7 @@ local function CreateFromPresetInternal(args)
 
     local preset = PresetDef.Find(args.preset_id)
     if not preset then
-        return nil, "unknown preset_id: " .. tostring(args.preset_id)
+        return nil, "preset not found: " .. tostring(args.preset_id)
     end
 
     if not IsPrefabPreset(preset) then
@@ -311,7 +311,18 @@ local function CreateFromPresetInternal(args)
 
     local waitResult = nil
     if args.wait_saved == true then
-        local waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+        -- wait_prefab_saved checks ScenePrefabMgr plus resource data for a
+        -- prefab UUID; fall back to the resource wait_saved for builds without
+        -- the bridged PrefabTools module/stubs.
+        local waited, waitErr
+        if MiniWorldMCP.tools.wait_prefab_saved ~= nil then
+            waited, waitErr = CallRegisteredTool("wait_prefab_saved", {
+                owid = args.owid, libdir = args.libdir, uuid = prefabUuid,
+            })
+        end
+        if not waited then
+            waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+        end
         if waited and waited.result then
             waitResult = waited.result
         else
@@ -345,7 +356,12 @@ MiniWorldMCP.register('create_from_preset', with_session(function(args)
 
     local result, err = CreateFromPresetInternal(args)
     if not result then
-        return make_error(err)
+        local code = "NOT_FOUND"
+        if err and not string.find(err, "preset not found", 1, true)
+            and not string.find(err, "unknown preset", 1, true) then
+            code = "EXEC_FAILED"
+        end
+        return make_error(err, code)
     end
     return make_success(result)
 end))

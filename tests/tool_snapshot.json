@@ -278,7 +278,8 @@
       "member_name",
       "value",
       "extraData",
-      "replace_when_index_equal_size"
+      "replace_when_index_equal_size",
+      "include_custom_def"
     ],
     "required": [
       true,
@@ -286,6 +287,7 @@
       true,
       true,
       true,
+      false,
       false,
       false,
       false,
@@ -306,6 +308,7 @@
       null,
       null,
       null,
+      false,
       false
     ],
     "types": [
@@ -320,6 +323,7 @@
       "str",
       "any",
       "any",
+      "bool",
       "bool"
     ],
     "handler": null,
@@ -331,7 +335,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "b4be127fed94854aa7932e4e209b4b38bb513fd6b4544d79413c57b785278ba8"
+    "schema_sha256": "4e9f1d4287b2b2dc550f862d977c85e9c7ab6bcfd32c1f7233d8c6471460e3c8"
   },
   "component_code": {
     "name": "component_code",
@@ -765,7 +769,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "72cd1b6ea4e21cf36785aad65e9d98f16c0772619cd8e83b6332b29ca1786df9"
+    "schema_sha256": "397a2095a7d56131352d773524a43aa345613a95e5a597fa4c61c747efc7f666"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",
