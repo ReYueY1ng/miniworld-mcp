@@ -76,5 +76,5 @@ function M.ui_screen_run(args)
             end
         end
     end
-    return M.make_success({ screens = screens, count = #screens })
+    return M.make_success({ screens = M.JsonArray(screens), count = #screens })
 end

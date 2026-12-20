@@ -7,6 +7,7 @@
 local make_error = M.make_error
 local SanitizeForJson = M.SanitizeForJson
 local count_nodes = M.count_nodes
+local JsonArray = M.JsonArray
 
 local session_initialized = false
 
@@ -282,8 +283,8 @@ function Resolver.NodeMeta(node)
         name = node.name,
         active = node.active,
         parent_uuid = parent_uuid,
-        children = children,
-        components = components,
+        children = JsonArray(children),
+        components = JsonArray(components),
     }
 end
 
@@ -340,7 +341,7 @@ function Resolver.ComponentMeta(comp)
     return {
         name = comp.__name__ or comp.name,
         displayName = comp.displayName or comp.__name__ or comp.name,
-        properties = properties,
+        properties = JsonArray(properties),
     }
 end
 

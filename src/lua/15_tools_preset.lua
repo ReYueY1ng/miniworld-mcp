@@ -11,6 +11,7 @@ local make_success = M.make_success
 local make_error = M.make_error
 local DeepCopy = M.DeepCopy
 local with_session = M.with_session
+local JsonArray = M.JsonArray
 
 local _presetDefModule = nil
 local _presetDefLoaded = false
@@ -278,7 +279,7 @@ local function CreateFromPresetInternal(args)
                     prefab = { uuid = prefabUuid, root_uuid = rootUuid },
                     validation = vr,
                     applied = report,
-                    warnings = report.warnings,
+                    warnings = JsonArray(report.warnings),
                     saved = false,
                     save_skipped_reason = "validation failed"
                 }
@@ -341,7 +342,7 @@ local function CreateFromPresetInternal(args)
         saved = saved,
         acceptance = acceptance,
         wait_saved = waitResult,
-        warnings = report.warnings,
+        warnings = JsonArray(report.warnings),
     }
 end
 
@@ -435,6 +436,8 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         end
     end
 
+    out.items = JsonArray(out.items)
+    out.warnings = JsonArray(out.warnings)
     return make_success(out)
 end))
 M.LoadPresetDef = LoadPresetDef

@@ -9,6 +9,7 @@
 local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
 local make_error = M.make_error
+local JsonArray = M.JsonArray
 local with_session = M.with_session
 local Resolver = M.Resolver
 
@@ -225,7 +226,7 @@ local function ArrayMeta(property, includeCustomDef)
         name = property.name,
         type = property.__type__,
         itemType = itemType,
-        items = out,
+        items = JsonArray(out),
         total = #out,
     }
     if includeCustomDef == true then

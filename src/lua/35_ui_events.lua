@@ -110,7 +110,7 @@ function events.run(args)
     events.dropped = 0
     return M.make_success({
         subscribed = events.listener ~= nil,
-        events = drained,
+        events = M.JsonArray(drained),
         dropped = dropped,
     })
 end

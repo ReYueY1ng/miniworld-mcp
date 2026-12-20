@@ -245,9 +245,30 @@ end
 
 -- Resource metadata helpers
 
+local function LogicUuidFromData(data)
+    if not data then return nil end
+    local value = data.uuid
+    if type(value) == "table" then value = value.uuid end
+    if type(value) == "string" and value ~= "" then return value end
+    return nil
+end
+
+local function CfgIdFromData(data)
+    if not data then return nil end
+    local raw = data.resourceID or data.id or data.resId
+    if type(raw) == "number" then return raw end
+    if type(raw) == "string" and raw:match("^%d+$") then return tonumber(raw) end
+    return data.cfgId
+end
+
 local function ResourceIdFromData(data)
     if not data then return nil end
-    return data.resourceID or data.id or data.resId or data.uuid
+    local logic = LogicUuidFromData(data)
+    local raw = data.resourceID or data.id or data.resId or data.uuid
+    if logic and raw ~= nil and tostring(logic) ~= tostring(raw) then
+        return logic
+    end
+    return logic or raw
 end
 
 local function ResourceNameFromData(data)
@@ -275,22 +296,68 @@ end
 local function ToResourceMeta(data, source)
     if not data then return nil end
     local assetType = data.assetType or data.Type
+    local primary = ResourceIdFromData(data)
+    local aliases = {}
+    local function addAlias(value)
+        if value == nil or value == "" then return end
+        local text = tostring(value)
+        for i = 1, #aliases do
+            if tostring(aliases[i]) == text then return end
+        end
+        aliases[#aliases + 1] = value
+    end
+    addAlias(primary)
+    addAlias(LogicUuidFromData(data))
+    addAlias(data.resourceID)
+    addAlias(data.id)
+    addAlias(data.resId)
+    if type(data.uuid) == "table" then addAlias(data.uuid.uuid) else addAlias(data.uuid) end
+
     return {
-        uuid = ResourceIdFromData(data),
-        id = ResourceIdFromData(data),
+        uuid = primary,
+        id = primary,
+        resourceID = data.resourceID or data.id or data.resId,
+        cfgId = CfgIdFromData(data),
+        aliasIds = aliases,
         name = ResourceNameFromData(data),
         assetType = AssetTypeNameFor(assetType),
         assetTypeId = assetType,
+        resType = data.resType,
         firstClassify = data.firstClassify,
         firstClassifyString = data.firstClassifyString,
         secondClassify = data.secondClassify or data.folderIdx,
         secondClassifyString = data.secondClassifyString,
         folderIdx = data.secondClassify or data.folderIdx,
         fileType = data.fileType,
+        fileName = data.fileName,
+        firstClassId = data.firstClassId,
+        prefabType = data.prefabType or data.pType,
+        materialType = data.materialType,
+        editTypeStr = data.editTypeStr,
+        isOwner = data.isOwner,
+        resourceStatus = data.resourceStatus or data.Status,
         sourceId = data.sourceId,
         uniqueID = data.uniqueID,
         source = source,
     }
+end
+
+local function IsUiResource(data)
+    if type(data) ~= "table" then return false end
+    local firstClassify = data.firstClassify
+    local assetType = data.assetType or data.Type
+    local prefabType = data.prefabType or data.pType
+    if SceneEditorResourceDef and SceneEditorResourceDef.firstClassType
+        and firstClassify == SceneEditorResourceDef.firstClassType.UI then
+        return true
+    end
+    if firstClassify == 5 then return true end
+    if Mod_UI ~= nil and prefabType == Mod_UI then return true end
+    if UgcAssetType then
+        if UgcAssetType.UITEPLATE and assetType == UgcAssetType.UITEPLATE then return true end
+        if UgcAssetType.UITEMPLATE and assetType == UgcAssetType.UITEMPLATE then return true end
+    end
+    return false
 end
 
 -- Alias: FindResourceByIdLocal → FindResourceById (unified in 11_tools_prefab)
@@ -637,6 +704,9 @@ M.GetUGCCommon = GetUGCCommon
 M.GetCurMapLocal = GetCurMapLocal
 M.AssetTypeNameFor = AssetTypeNameFor
 M.ToResourceMeta = ToResourceMeta
+M.IsUiResource = IsUiResource
+M.LogicUuidFromData = LogicUuidFromData
+M.CfgIdFromData = CfgIdFromData
 M.FindResourceByIdLocal = FindResourceByIdLocal
 M.ReloadResource = ReloadResource
 M.NormalizeSelectType = NormalizeSelectType

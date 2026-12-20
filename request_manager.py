@@ -103,6 +103,48 @@ def _error(
     }
 
 
+EMPTY_ARRAY_MARKER = "__mcp_empty_array"
+EMPTY_ARRAY_KEYS = frozenset(
+    {
+        "children",
+        "warnings",
+        "events",
+        "resources",
+        "prefabs",
+        "refers",
+        "checks",
+        "errors",
+        "items",
+        "libs",
+        "screens",
+        "trees",
+        "variables",
+        "references",
+        "node_types",
+        "aliasIds",
+        "sources",
+        "deleted_paths",
+    }
+)
+
+
+def _normalize_lua_arrays(value: Any) -> Any:
+    """Turn Lua's empty-array markers and known list fields into JSON lists."""
+    if isinstance(value, dict):
+        if len(value) == 1 and value.get(EMPTY_ARRAY_MARKER) is True:
+            return []
+        normalized = {key: _normalize_lua_arrays(child) for key, child in value.items()}
+        node_shape = any(key in normalized for key in ("children", "uuid", "node_uuid"))
+        for key, child in list(normalized.items()):
+            if isinstance(child, dict) and not child:
+                if key in EMPTY_ARRAY_KEYS or (key == "components" and node_shape):
+                    normalized[key] = []
+        return normalized
+    if isinstance(value, list):
+        return [_normalize_lua_arrays(item) for item in value]
+    return value
+
+
 def strip_none(value: Any) -> Any:
     """Return a copy of ``value`` with every ``None`` removed.
 
@@ -407,6 +449,7 @@ class RequestManager:
         result = data.get("result")
         if isinstance(result, dict):
             result = self._assemble_chunks(result, chunks)
+        result = _normalize_lua_arrays(result)
         payload = {"success": success, "result": result}
         error = data.get("error")
         if isinstance(error, dict):

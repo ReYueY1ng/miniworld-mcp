@@ -36,6 +36,7 @@ def _load_client(lua: Any, engine: Any) -> SimpleNamespace:
         "return FAKE_ENGINE.prefabs[uuid] end"
     )
     mw = lua.execute(CLIENT_LUA.read_text(encoding="utf-8"), name="client.lua")
+    lua.globals().MiniWorldMCP = mw
     return SimpleNamespace(lua=lua, mw=mw, engine=engine)
 
 
@@ -428,3 +429,372 @@ def test_get_preset_unknown_is_not_found(client: SimpleNamespace) -> None:
     result = _dispatch(client, "get_preset", {"preset_id": "missing"})
     assert result.success is False
     assert result.error.code == "NOT_FOUND"
+
+
+def test_preset_wait_prefers_wait_prefab_saved(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "PRESETS = { mk = { id = 'mk', kind = 'prefab', root = {}, "
+        "  create = { tool = 'fake_create', args = {} } } } "
+        "package.preload['luascript.ugc.mcp.tools.PrefabPresetDef'] = function() "
+        "  return { Find = function(id) return PRESETS[id] end } "
+        "end "
+        "MiniWorldMCP.tools.fake_create = function(args) "
+        "  return { success = true, result = { prefab = { uuid = 'p-1' } } } "
+        "end "
+        "MiniWorldMCP.tools.list_nodes = function(args) "
+        "  return { success = true, result = { root_uuid = 'root', total = 1 } } "
+        "end "
+        "PRESET_CALLS = { wait_prefab = 0, wait_saved = 0 } "
+        "MiniWorldMCP.tools.wait_prefab_saved = function(args) "
+        "  PRESET_CALLS.wait_prefab = PRESET_CALLS.wait_prefab + 1 "
+        "  PRESET_CALLS.prefab_uuid = args.uuid "
+        "  return { success = true, result = { ready = true, memory_ready = true, resource_data_ready = true } } "
+        "end "
+        "MiniWorldMCP.tools.wait_saved = function(args) "
+        "  PRESET_CALLS.wait_saved = PRESET_CALLS.wait_saved + 1 "
+        "  return { success = true, result = { ready = false } } "
+        "end"
+    )
+
+    result = _dispatch(
+        client,
+        "create_from_preset",
+        {
+            "preset_id": "mk",
+            "validate": False,
+            "save": False,
+            "wait_saved": True,
+        },
+    )
+
+    assert result.success is True, result.result
+    assert result.result.wait_saved.ready is True
+    assert client.lua.globals().PRESET_CALLS.wait_prefab == 1
+    assert client.lua.globals().PRESET_CALLS.wait_saved == 0
+    assert client.lua.globals().PRESET_CALLS.prefab_uuid == "p-1"
+
+
+def _install_resource_world(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        RES_CALLS = { map_deleted = {}, dirs_deleted = {}, ui_models = {}, ui_objects = {}, ai_deleted = {}, file_deleted = {} }
+
+        local rows = {
+            prefab1 = { uniqueID = "prefab1", resourceID = 400001, uuid = "r0_111",
+                resourceName = "audit_prefab", assetType = 1, firstClassify = 2,
+                secondClassify = 19, libraryId = 1, fileData = { tag = "one" } },
+            prefab1ghost = { uniqueID = "prefab1ghost", resourceID = 400001, uuid = "r0_111",
+                resourceName = "audit_prefab", assetType = nil, libraryId = 1 },
+            prefab2 = { uniqueID = "prefab2", resourceID = 400002, uuid = "r0_222",
+                resourceName = "audit_prefab2", assetType = 1, firstClassify = 2,
+                secondClassify = 19, libraryId = 1 },
+            prefab3 = { uniqueID = "prefab3", resourceID = 400003, uuid = "r0_333",
+                resourceName = "audit_prefab3", assetType = 1, firstClassify = 2,
+                secondClassify = 19, libraryId = 1 },
+            ui1 = { uniqueID = "ui1", resourceID = "ui-uuid", uuid = "ui-uuid",
+                resourceName = "audit_ui", assetType = 1, firstClassify = 5,
+                secondClassify = 19, libraryId = 1 },
+            ai1 = { uniqueID = "ai1", resourceID = "ai-uuid", uuid = "ai-uuid",
+                resourceName = "audit_ai", assetType = 100, firstClassify = 7,
+                secondClassify = 19, libraryId = 1 },
+        }
+
+        local dataMgr = {
+            datas = rows,
+            curLibrary = 1,
+            GetResDataByuuid = function(self, uuid)
+                local target = tostring(uuid)
+                for _, row in pairs(self.datas) do
+                    if tostring(row.uuid or "") == target
+                        or tostring(row.resourceID or "") == target
+                        or tostring(row.id or "") == target then
+                        return row
+                    end
+                end
+            end,
+            DeleteResourceData = function(self, list)
+                for _, row in ipairs(list) do
+                    for key, value in pairs(self.datas) do
+                        if value == row then self.datas[key] = nil end
+                    end
+                    RES_CALLS.data_deleted = (RES_CALLS.data_deleted or 0) + 1
+                end
+            end,
+            DeleteResDataByuniqueID = function(self, uniqueID)
+                self.datas[uniqueID] = nil
+                RES_CALLS.by_unique = (RES_CALLS.by_unique or 0) + 1
+            end,
+        }
+        FAKE_ENGINE.instances["ResourceDataMgr"] = dataMgr
+
+        local mapRows = {
+            { id = "r0_111", resourceID = "r0_111", resourceName = "audit_prefab",
+              assetType = 1, firstClassify = 2, folderIdx = 119, pType = 1 },
+            { id = "r0_222", resourceID = "r0_222", resourceName = "audit_prefab2",
+              assetType = 1, firstClassify = 2, folderIdx = 119, pType = 1 },
+            { id = "r0_333", resourceID = "r0_333", resourceName = "audit_prefab3",
+              assetType = 1, firstClassify = 2, folderIdx = 119, pType = 1 },
+            { id = "ui-uuid", resourceID = "ui-uuid", resourceName = "audit_ui",
+              assetType = 1, firstClassify = 5, folderIdx = 119, pType = 1 },
+            { id = "ai-uuid", resourceID = "ai-uuid", resourceName = "audit_ai",
+              assetType = 100, firstClassify = 7, folderIdx = 119 },
+        }
+        local resPoint = {
+            GetResCount = function(self, assetType)
+                local n = 0
+                for _, row in ipairs(mapRows) do
+                    if row.assetType == assetType then n = n + 1 end
+                end
+                return n
+            end,
+            GetResBase = function(self, assetType, index)
+                local found = {}
+                for _, row in ipairs(mapRows) do
+                    if row.assetType == assetType then found[#found + 1] = row end
+                end
+                local row = found[index + 1]
+                if row then return { info = row } end
+            end,
+        }
+        local curMap = {
+            GetMapResPoint = function() return resPoint end,
+            ResToAssetType = function(self, rb) return rb end,
+            ConverResBaseToInfo = function(self, rb) return rb.info end,
+            GetResourceBaseInfo = function(self, uuid)
+                for _, row in ipairs(mapRows) do
+                    if tostring(row.id) == tostring(uuid) or tostring(row.resourceID) == tostring(uuid) then
+                        return row
+                    end
+                end
+            end,
+        }
+        local mapMgr = {
+            GetCurMap = function() return curMap end,
+            DeleteAsset = function(self, resId, assetType)
+                table.insert(RES_CALLS.map_deleted, { resId = resId, assetType = assetType })
+                return true
+            end,
+        }
+        FAKE_ENGINE.instances["UGCMapResourceMgr"] = mapMgr
+
+        local spm = FAKE_ENGINE.instances["ScenePrefabMgr"]
+        spm.logoned = true
+        spm.LibDB = { lib1 = {
+            ["r0_111"] = { uuid = "r0_111", name = "audit_prefab", uin = 10001, libdir = "lib1" },
+        } }
+        spm.curPrefab = nil
+        spm.DeletePrefab = function(self, libdir, uuid)
+            RES_CALLS.prefab_delete = { libdir = libdir, uuid = uuid }
+            if self.LibDB[libdir] then self.LibDB[libdir][uuid] = nil end
+            return true
+        end
+
+        FAKE_ENGINE.instances["SceneTreeFileMgr"] = {
+            DeleteFile = function(self, uuid, assetType)
+                table.insert(RES_CALLS.file_deleted, { uuid = uuid, assetType = assetType })
+                return true
+            end,
+        }
+        FAKE_ENGINE.instances["UgcFileSystem"] = {
+            DeleteDir = function(self, path)
+                table.insert(RES_CALLS.dirs_deleted, path)
+                return true
+            end,
+        }
+        FAKE_ENGINE.instances["UIEditorModelManager"] = {
+            delModOrMapModel = function(self, uiid)
+                table.insert(RES_CALLS.ui_models, { op = "delModOrMapModel", uiid = uiid })
+            end,
+            delTotalModel = function(self, uiid)
+                table.insert(RES_CALLS.ui_models, { op = "delTotalModel", uiid = uiid })
+            end,
+        }
+        FAKE_ENGINE.instances["UIObjectMgr"] = {
+            DeleteUIProject = function(self, uiid)
+                table.insert(RES_CALLS.ui_objects, uiid)
+            end,
+        }
+        FAKE_ENGINE.instances["AIProjectManager"] = {
+            LibDB = { ["data/w1001/CustomAI"] = { { uuid = "ai-uuid" } } },
+            DeleteProject = function(self, libdir, uuid)
+                table.insert(RES_CALLS.ai_deleted, { libdir = libdir, uuid = uuid })
+                self.LibDB[libdir] = nil
+                return true
+            end,
+        }
+        """
+    )
+
+
+def test_list_resources_merges_cfg_uuid_and_drops_ghosts(client: SimpleNamespace) -> None:
+    _install_resource_world(client)
+
+    listed = _dispatch(client, "list_resources", {"name_prefix": "audit_prefab"})
+
+    assert listed.success is True, listed.result
+    assert listed.result.total == 3
+    resources = listed.result["resources"]
+    rows = [resources[i] for i in range(1, len(resources) + 1)]
+    assert len(rows) == 3
+    by_uuid = {str(row.uuid): row for row in rows}
+    assert set(by_uuid) == {"r0_111", "r0_222", "r0_333"}
+    first = by_uuid["r0_111"]
+    assert first.cfgId == 400001
+    alias_table = first["aliasIds"]
+    aliases = {str(alias_table[i]) for i in range(1, len(alias_table) + 1)}
+    assert "400001" in aliases
+    assert "r0_111" in aliases
+
+    by_cfg = _dispatch(client, "list_resources", {"uuid": "400001"})
+    assert by_cfg.success is True
+    assert by_cfg.result.found is True
+    assert by_cfg.result.resource.uuid == "r0_111"
+
+    by_real = _dispatch(client, "list_resources", {"uuid": "r0_111"})
+    assert by_real.success is True
+    assert by_real.result.found is True
+
+
+def test_accept_resources_uses_prefab_uuid_not_cfg_id(client: SimpleNamespace) -> None:
+    _install_resource_world(client)
+    client.lua.execute(
+        "ACCEPT_UUIDS = {} "
+        "MiniWorldMCP.tools.validate_prefab = function(args) "
+        "  ACCEPT_UUIDS[#ACCEPT_UUIDS + 1] = tostring(args.prefab_uuid) "
+        "  return { success = true, result = { ok = true, counts = { errors = 0, warnings = 0 } } } "
+        "end "
+        "MiniWorldMCP.tools.wait_saved = function(args) "
+        "  return { success = true, result = { ready = true, found = true } } "
+        "end "
+        "MiniWorldMCP.tools.find_prefab_refers = function(args) "
+        "  return { success = true, result = { refers = {}, total = 0 } } "
+        "end "
+        "MiniWorldMCP.tools.list_nodes = function(args) "
+        "  return { success = true, result = { root_uuid = 'root', total = 1 } } "
+        "end "
+        "MiniWorldMCP.tools.list_node_components = function(args) "
+        "  return { success = true, result = { components = {}, total = 0 } } "
+        "end"
+    )
+
+    result = _dispatch(
+        client, "accept_resources_by_prefix", {"name_prefix": "audit_prefab", "strict": True}
+    )
+
+    assert result.success is True, result.result
+    assert result.result.summary.passed == 3
+    assert result.result.summary.failed == 0
+    assert result.result.summary.manual_required == 0
+    called = [client.lua.globals().ACCEPT_UUIDS[i] for i in range(1, 4)]
+    assert set(called) == {"r0_111", "r0_222", "r0_333"}
+
+
+def test_delete_resource_prefab_allows_cleanup_and_removes_ghosts(
+    client: SimpleNamespace,
+) -> None:
+    _install_resource_world(client)
+
+    denied = _dispatch(client, "delete_resource", {"uuid": "r0_111", "confirm": True})
+    assert denied.success is False
+    assert denied.error.code == "INVALID_PARAMS"
+
+    deleted = _dispatch(
+        client, "delete_resource", {"uuid": "r0_111", "confirm": True, "allow_prefab": True}
+    )
+
+    assert deleted.success is True, deleted.result
+    assert deleted.result.prefab_deleted is True
+    assert deleted.result.map_cleaned is True
+    assert deleted.result.resource_cleaned is True
+    assert deleted.result.resource_rows_deleted >= 2
+    assert client.lua.globals().RES_CALLS.prefab_delete.uuid == "r0_111"
+    remaining = client.lua.eval(
+        "(function() local n=0 for _,row in pairs(FAKE_ENGINE.instances.ResourceDataMgr.datas) do "
+        'if tostring(row.uuid)=="r0_111" or tostring(row.resourceID)=="400001" then n=n+1 end '
+        "end return n end)()"
+    )
+    assert remaining == 0
+    deleted_map_ids = {
+        str(client.lua.globals().RES_CALLS.map_deleted[i].resId)
+        for i in range(1, len(client.lua.globals().RES_CALLS.map_deleted) + 1)
+    }
+    assert "r0_111" in deleted_map_ids
+
+
+def test_delete_resource_cleans_ui_and_ai_disk_projects(client: SimpleNamespace) -> None:
+    _install_resource_world(client)
+
+    ui = _dispatch(
+        client, "delete_resource", {"uuid": "ui-uuid", "confirm": True, "allow_prefab": True}
+    )
+    assert ui.success is True, ui.result
+    assert ui.result.ui_project_cleaned is True
+    assert len(client.lua.globals().RES_CALLS.ui_objects) == 1
+    ui_model_ops = client.lua.globals().RES_CALLS.ui_models
+    assert any(ui_model_ops[i].op == "delModOrMapModel" for i in range(1, len(ui_model_ops) + 1))
+    dirs = [
+        str(client.lua.globals().RES_CALLS.dirs_deleted[i])
+        for i in range(1, len(client.lua.globals().RES_CALLS.dirs_deleted) + 1)
+    ]
+    assert any("customui/userdefault/ui-uuid" in path for path in dirs)
+
+    ai = _dispatch(client, "delete_resource", {"uuid": "ai-uuid", "confirm": True})
+    assert ai.success is True, ai.result
+    assert ai.result.ai_project_cleaned is True
+    assert client.lua.globals().RES_CALLS.ai_deleted[1].uuid == "ai-uuid"
+    dirs = [
+        str(client.lua.globals().RES_CALLS.dirs_deleted[i])
+        for i in range(1, len(client.lua.globals().RES_CALLS.dirs_deleted) + 1)
+    ]
+    assert any("CustomAI/ai-uuid" in path for path in dirs)
+
+
+def test_delete_prefab_deletes_disk_only_resource_after_restart(
+    client: SimpleNamespace,
+) -> None:
+    _install_resource_world(client)
+    client.lua.execute(
+        "FAKE_ENGINE.instances.ResourceDataMgr.datas.prefab_disk_only = {"
+        "uniqueID='prefab_disk_only', resourceID=400009, uuid='r0_999', "
+        "resourceName='disk_only', assetType=1, firstClassify=2, libraryId=1}"
+    )
+
+    result = _dispatch(client, "delete_prefab", {"uuid": "r0_999", "confirm": True})
+
+    assert result.success is True, result.result
+    assert result.result.deleted is True
+    assert result.result.prefab_deleted is True
+    assert client.lua.globals().RES_CALLS.file_deleted[1].uuid == "r0_999"
+
+    missing = _dispatch(client, "delete_prefab", {"uuid": "r0_missing", "confirm": True})
+    assert missing.success is False
+    assert missing.error.code == "NOT_FOUND"
+
+
+def test_empty_lua_arrays_are_marked_and_normalized(client: SimpleNamespace) -> None:
+    _install_resource_world(client)
+    empty = _dispatch(client, "list_resources", {"name_prefix": "no-such-prefix"})
+    assert empty.success is True
+    marker = empty.result["resources"]["__mcp_empty_array"]
+    assert marker is True
+
+    from request_manager import _normalize_lua_arrays
+
+    normalized = _normalize_lua_arrays(
+        {
+            "resources": {"__mcp_empty_array": True},
+            "warnings": {},
+            "events": {},
+            "children": {},
+            "components": {},
+            "node": {"uuid": "n1", "components": {}},
+            "schema": {"components": {}},
+        }
+    )
+    assert normalized["resources"] == []
+    assert normalized["warnings"] == []
+    assert normalized["events"] == []
+    assert normalized["children"] == []
+    assert normalized["components"] == []
+    assert normalized["node"]["components"] == []
+    assert normalized["schema"]["components"] == {}

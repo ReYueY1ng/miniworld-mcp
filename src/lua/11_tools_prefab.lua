@@ -16,6 +16,7 @@ local safe_require = M.safe_require
 local tool_unavailable = M.tool_unavailable
 local with_session = M.with_session
 local Resolver = M.Resolver
+local JsonArray = M.JsonArray
 
 local function GetProjectMgr()
     local mgr = GetInst("SceneProjectMgr")
@@ -90,24 +91,70 @@ end
 ---@param uuid string
 ---@return table|nil data
 ---@return string|nil source
-local function FindResourceById(uuid)
+local function DataMatchesResourceId(data, uuid)
+    if type(data) ~= "table" or uuid == nil then return false end
+    local target = tostring(uuid)
+    if target == "" then return false end
+    local candidates = {
+        data.resourceID, data.id, data.resId, data.uniqueID,
+    }
+    if type(data.uuid) == "table" then
+        candidates[#candidates + 1] = data.uuid.uuid
+    else
+        candidates[#candidates + 1] = data.uuid
+    end
+    for _, candidate in pairs(candidates) do
+        if candidate ~= nil and tostring(candidate) == target then
+            return true
+        end
+    end
+    return false
+end
+
+local function FindAllResourceRows(uuid)
+    local rows = {}
+    local seen = {}
     local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
     if not dataMgr and GetInst then
         dataMgr = GetInst("ResourceDataMgr")
     end
-    if dataMgr and dataMgr.GetResDataByuuid then
-        local data = dataMgr:GetResDataByuuid(uuid)
-        if data then return data, "ResourceDataMgr" end
+    if not dataMgr then return rows end
+
+    local function add(data)
+        if type(data) == "table" and not seen[data] then
+            seen[data] = true
+            rows[#rows + 1] = data
+        end
     end
+
+    if dataMgr.GetResDataByuuid then
+        local ok, direct = pcall(function() return dataMgr:GetResDataByuuid(uuid) end)
+        if ok and direct then add(direct) end
+    end
+    for _, data in pairs(dataMgr.datas or {}) do
+        if DataMatchesResourceId(data, uuid) then add(data) end
+    end
+    return rows
+end
+
+local function FindResourceById(uuid)
+    local rows = FindAllResourceRows(uuid)
+    local data
+    for _, row in ipairs(rows) do
+        if not data or ((data.assetType or data.Type) == nil and (row.assetType or row.Type) ~= nil) then
+            data = row
+        end
+    end
+    if data then return data, "ResourceDataMgr" end
 
     local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
     local curMap = mapMgr and mapMgr.GetCurMap and mapMgr:GetCurMap()
     if curMap and curMap.GetResourceBaseInfo then
-        local data = curMap:GetResourceBaseInfo(uuid)
-        if data then
-            data.resourceID = data.resourceID or data.id
-            data.resourceName = data.resourceName or data.name
-            return data, "UGCMapResource"
+        local found = curMap:GetResourceBaseInfo(uuid)
+        if found then
+            found.resourceID = found.resourceID or found.id
+            found.resourceName = found.resourceName or found.name
+            return found, "UGCMapResource"
         end
     end
 
@@ -213,7 +260,7 @@ MiniWorldMCP.register('list_prefabs', with_session(function(args)
     if not bucket then
         return make_success({
             libdir = libdir,
-            prefabs = {},
+            prefabs = JsonArray({}),
             total = 0,
             truncated = false
         })
@@ -240,7 +287,7 @@ MiniWorldMCP.register('list_prefabs', with_session(function(args)
 
     return make_success({
         libdir = libdir,
-        prefabs = page,
+        prefabs = JsonArray(page),
         total = total,
         truncated = total > #page
     })
@@ -364,53 +411,75 @@ MiniWorldMCP.register('delete_prefab', with_session(function(args)
         return make_error("delete_prefab requires confirm=true", "CONFIRM_REQUIRED")
     end
 
-    local mgr, err = Resolver.GetPrefabMgr()
-    if not mgr then return make_error(err, error_code_for(err)) end
-
-    local prefab, perr, libdir = Resolver.ResolvePrefab(args)
-    if not prefab then return make_error(perr, error_code_for(perr)) end
-
     local uuid = args.uuid or args.prefab_uuid
     if not uuid or uuid == "" then
         return make_error("Missing uuid", "INVALID_PARAMS")
     end
 
-    if prefab.uin and mgr.uin and prefab.uin ~= mgr.uin then
+    local mgr, err = Resolver.GetPrefabMgr()
+    if not mgr then return make_error(err, error_code_for(err)) end
+
+    local prefab, perr, libdir = Resolver.ResolvePrefab(args)
+    local data, dataSource = FindResourceById(uuid)
+    local prefabAssetType = UgcAssetType and UgcAssetType.PREFAB
+    local dataAssetType = data and (data.assetType or data.Type) or nil
+    local isPrefabResource = data ~= nil
+        and (dataAssetType == prefabAssetType or dataAssetType == nil)
+
+    if not prefab and not isPrefabResource then
+        local message = perr or ("prefab not found: " .. tostring(uuid))
+        return make_error(message, error_code_for(message))
+    end
+
+    if prefab and prefab.uin and mgr.uin and prefab.uin ~= mgr.uin then
         return make_error(string.format("ownership mismatch: prefab.uin=%s mgr.uin=%s",
             tostring(prefab.uin), tostring(mgr.uin)), "VALIDATION_FAILED")
     end
 
-    local data = FindResourceById(uuid)
-
-    mgr:DeletePrefab(libdir, uuid)
-
-    if mgr.curPrefab and tostring(mgr.curPrefab.uuid) == tostring(uuid) then
-        mgr.curPrefab = nil
+    local cascade
+    if type(M.DeleteResourceCascade) == "function" then
+        cascade = M.DeleteResourceCascade(args, data, {
+            uuid = uuid,
+            id = uuid,
+            name = prefab and prefab.name
+                or (data and (data.resourceName or data.name or data.Name)) or uuid,
+            assetType = "PREFAB",
+            assetTypeId = prefabAssetType or dataAssetType,
+            firstClassify = data and data.firstClassify or nil,
+            prefabType = data and (data.prefabType or data.pType) or nil,
+            source = dataSource,
+        }, { prefab = prefab, libdir = libdir })
+    else
+        mgr:DeletePrefab(libdir, uuid)
+        if mgr.curPrefab and tostring(mgr.curPrefab.uuid) == tostring(uuid) then
+            mgr.curPrefab = nil
+        end
+        cascade = { prefab_deleted = true, resource_cleaned = data ~= nil }
+        if data then
+            local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
+            if mapMgr and mapMgr.DeleteAsset and dataAssetType ~= nil then
+                pcall(function() mapMgr:DeleteAsset(uuid, dataAssetType) end)
+            end
+            local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
+            if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
+                pcall(function() dataMgr:DeleteResourceData({ data }, data.libraryId) end)
+            end
+        end
     end
 
-    local resourceCleaned = false
-    if data then
-        local assetType = data.assetType or data.Type
-        local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
-        if mapMgr and mapMgr.DeleteAsset and assetType ~= nil then
-            local okAsset = pcall(function()
-                mapMgr:DeleteAsset(uuid, assetType)
-            end)
-            resourceCleaned = okAsset
-        end
-        local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
-        if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
-            pcall(function()
-                dataMgr:DeleteResourceData({ data }, data.libraryId)
-            end)
-        end
-    end
-
+    local resourceCleaned = cascade.resource_cleaned == true or cascade.map_cleaned == true
+        or cascade.prefab_deleted == true
     return make_success({
         deleted = true,
         uuid = uuid,
-        libdir = libdir,
+        libdir = libdir or cascade.libdir,
         resource_cleaned = resourceCleaned,
+        prefab_deleted = cascade.prefab_deleted == true,
+        prefab_memory_deleted = cascade.prefab_memory_deleted == true,
+        map_cleaned = cascade.map_cleaned == true,
+        resource_rows_deleted = cascade.resource_rows_deleted or 0,
+        ui_project_cleaned = cascade.ui_project_cleaned == true,
+        ai_project_cleaned = cascade.ai_project_cleaned == true,
     })
 end))
 
@@ -459,7 +528,7 @@ MiniWorldMCP.register('get_prefab_dependencies', with_session(function(args)
 
     return make_success({
         uuid = prefab.uuid,
-        dependIds = list,
+        dependIds = JsonArray(list),
         total = #list,
     })
 end))
@@ -601,8 +670,9 @@ MiniWorldMCP.register('find_prefab_refers', with_session(function(args)
     walk(prefab.root)
 
     return make_success({
-        refers = out,
+        refers = JsonArray(out),
         total = #out,
     })
 end))
 M.FindResourceById = FindResourceById
+M.FindAllResourceRows = FindAllResourceRows

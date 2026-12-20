@@ -17,6 +17,7 @@ local with_session = M.with_session
 local get_current_uin = M.get_current_uin
 local get_current_owid = M.get_current_owid
 local is_session_initialized = M.is_session_initialized
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register('get_state', function(args)
     local name = ""
@@ -327,6 +328,7 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
         for i = 1, returned do
             components[i] = names[i]
         end
+        components = JsonArray(components)
     end
 
     return make_success({
@@ -351,5 +353,5 @@ MiniWorldMCP.register('list_scene_data_types', with_session(function(args)
         return make_error("BuildSceneDataTypeList returned nil")
     end
 
-    return make_success({ types = types })
+    return make_success({ types = JsonArray(types) })
 end))
