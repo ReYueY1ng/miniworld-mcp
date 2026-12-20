@@ -422,6 +422,20 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         pcall(function() mgr:OnPrefabCreated(prefab) end)
     end
 
+    local saved = false
+    local saveError = nil
+    if type(_forceSavePrefab) == "function" then
+        local saveCalled, saveOk, saveInfoOrErr = pcall(_forceSavePrefab, mgr, prefab)
+        saved = saveCalled and saveOk == true
+        if not saved then
+            saveError = tostring(saveCalled and saveInfoOrErr or saveOk)
+        end
+    end
+    local savedResource = nil
+    if saved then
+        savedResource, _ = FindResourceById(prefab.uuid)
+    end
+
     return make_success({
         prefab = Resolver.PrefabMeta(prefab),
         created_from_template = createdFromTemplate,
@@ -430,6 +444,9 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         official_mod_type = args.official_mod_type,
         official_cfgid = args.official_cfgid,
         official_fallback_template_id = args.official_fallback_template_id,
+        saved = saved,
+        save_error = saveError,
+        resource_created = savedResource ~= nil,
     })
 end))
 

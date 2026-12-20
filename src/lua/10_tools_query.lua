@@ -267,6 +267,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         if ok then session_owid = value end
     end
 
+    local skill_root_cause = nil
+    if type(skill_status.skill_session_error) == "string" then
+        skill_root_cause = skill_status.skill_session_error:match("^[^\n]*")
+    end
+
     return make_success({
         uin = uin,
         owid = owid,
@@ -275,10 +280,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         prefab_mgr_ready = prefab_mgr_ready,
         prefab_mgr_error = prefab_mgr_error,
         current_prefab = current_prefab,
-        libs = libs,
+        libs = JsonArray(libs),
         session_owid = session_owid,
         skill_session = skill_status.skill_session,
         skill_session_error = skill_status.skill_session_error,
+        skill_session_root_cause = skill_root_cause,
         skill_session_owid = skill_status.skill_session_owid,
     })
 end)

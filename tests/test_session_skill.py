@@ -134,6 +134,6 @@ def test_missing_bridge_keeps_skill_tools_gated(lua_runtime: Any, fake_engine: A
     assert status.result.skill_session is False
     assert "SkillConfigBridge" in str(status.result.skill_session_error)
 
-    skill = client.dispatch("list_skill_capabilities", lua_runtime.table())
+    skill = client.dispatch("list_skill_assets", lua_runtime.table())
     assert skill.success is False
     assert skill.error.code == "SESSION_UNAVAILABLE"

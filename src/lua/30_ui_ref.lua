@@ -390,15 +390,15 @@ function ui.resolve(ref, root)
     end
     if target == nil then
         if wantUid and not wantPath then
-            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from ui_snapshot/find"
+            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from fgui action=snapshot/find"
         end
-        return nil, "STALE_REF: node is gone; call ui_snapshot again"
+        return nil, "STALE_REF: node is gone; call fgui action=snapshot again"
     end
     if not ui.is_valid(target) then
-        return nil, "STALE_REF: node was destroyed; call ui_snapshot again"
+        return nil, "STALE_REF: node was destroyed; call fgui action=snapshot again"
     end
     if wantUid and ui.uid(target) ~= wantUid then
-        return nil, "STALE_REF: uid mismatch; call ui_snapshot again"
+        return nil, "STALE_REF: uid mismatch; call fgui action=snapshot again"
     end
     return target
 end

@@ -12,33 +12,48 @@ local function pool()
     return nil
 end
 
+local function clean_stale_message(err)
+    local message = tostring(err or "STALE_REF")
+    return (message:gsub("^STALE_REF:%s*", ""))
+end
+
 ---@param args table
 ---@return table
 local function probe(args)
     args = args or {}
     local node, err = ui.resolve(args.target)
+    local condition = args.condition or "exists"
     if node == nil then
-        if (args.condition or "exists") == "gone" then
-            return { ok = true, condition = "gone" }
+        if condition == "gone" then
+            return { ok = true, condition = "gone", value = true, exists = false }
+        end
+        if err and (string.find(err, "STALE_REF", 1, true) or node == nil) then
+            return {
+                ok = false,
+                error = clean_stale_message(err),
+                raw_error = err,
+                code = "STALE_REF",
+                missing = true,
+                condition = condition,
+            }
         end
         return { ok = false, error = err or "STALE_REF", missing = true }
     end
-    local condition = args.condition or "exists"
     if condition == "exists" then
-        return { ok = true, condition = condition }
+        return { ok = true, condition = condition, exists = true }
     end
     if condition == "visible" then
         local visible = ui.call(node, "isVisible") ~= false
-        return { ok = visible, condition = condition, value = visible }
+        return { ok = visible, condition = condition, value = visible, exists = true }
     end
     if condition == "gone" then
-        return { ok = false, condition = condition, value = true }
+        return { ok = false, condition = condition, value = false, exists = true }
     end
     if condition == "text" then
         local text = ui.text(node)
         local want = args.text
         local matched = want == nil or string.find(text, want, 1, true) ~= nil
-        return { ok = matched, condition = condition, value = text }
+        return { ok = matched, condition = condition, value = text, exists = true }
     end
     return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
 end
@@ -73,6 +88,9 @@ function M.ui_wait_run(args)
     for index = 1, iterations do
         last = probe(args)
         if last.ok or (last.error and last.code) then
+            if last.error and last.code then
+                return M.make_error(last.error, last.code)
+            end
             return M.make_success(last)
         end
         if scheduler ~= nil then
@@ -83,7 +101,7 @@ function M.ui_wait_run(args)
                 supported = false,
                 ok = false,
                 condition = args.condition,
-                hint = "threadpool.wait does not yield here; poll ui_probe from the host",
+                hint = "threadpool.wait does not yield here; poll fgui action=probe from the host",
             })
         end
     end

@@ -1,10 +1,10 @@
 """Declarative tool definitions for the Mini World MCP server.
 
-``TOOL_DEFS`` holds the 62 native tools; each maps 1:1 to an entry in
+``TOOL_DEFS`` holds the 63 native tools; each maps 1:1 to an entry in
 ``tests/tool_snapshot.json``.  The 68 bridged tools are read verbatim from
 ``contract/official_catalog.json`` by ``load_bridged_tool_defs`` so their
 official ``inputSchema`` is the only source for their parameters.  Together
-they are 130 registered handlers behind the 41 advertised tools.  The 14
+they are 131 registered handlers behind the 41 advertised tools.  The 14
 folded official names are adapter rows in ``knowledge/compat-map.md`` and are
 never advertised.
 
@@ -136,7 +136,7 @@ CATALOG_PATH = Path(__file__).with_name("contract") / "official_catalog.json"
 
 
 # ---------------------------------------------------------------------------
-# TOOL_DEFS — 62 native tools, one entry per snapshot key
+# TOOL_DEFS — 63 native tools, one entry per snapshot key
 # ---------------------------------------------------------------------------
 
 TOOL_DEFS: tuple[ToolDef, ...] = (
@@ -1167,7 +1167,27 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 38. create_ai_tree ──────────────────────────────────────────────────
+    # ── 38. open_ui_project ─────────────────────────────────────────────────
+    ToolDef(
+        name="open_ui_project",
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="open_ui_project",
+        description=(
+            "Open an existing map UI project into the resident editor model so "
+            "add_ui_node / set_ui_* can edit it after ui_project close. Pass "
+            "open_editor=true to show the UI editor window."
+        ),
+        params=(
+            Param("uiid", "str", required=True, description="UI project id."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("open_editor", "bool", default=False, description="Show the UI editor window."),
+            Param("name", "str", default=_UNSET, description="Optional display name."),
+        ),
+    ),
+    # ── 39. create_ai_tree ──────────────────────────────────────────────────
     ToolDef(
         name="create_ai_tree",
         timeout=60,
@@ -1191,7 +1211,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("fromId", "int", default=1, description="From id for AI editor."),
         ),
     ),
-    # ── 39. list_resources ──────────────────────────────────────────────────
+    # ── 40. list_resources ──────────────────────────────────────────────────
     ToolDef(
         name="list_resources",
         read_only=True,
@@ -1244,7 +1264,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 40. wait_saved ──────────────────────────────────────────────────────
+    # ── 41. wait_saved ──────────────────────────────────────────────────────
     ToolDef(
         name="wait_saved",
         timeout=60,
@@ -1268,7 +1288,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("dedupe", "bool", default=True, description="Remove duplicate UUIDs."),
         ),
     ),
-    # ── 41. delete_resource ─────────────────────────────────────────────────
+    # ── 42. delete_resource ─────────────────────────────────────────────────
     ToolDef(
         name="delete_resource",
         read_only=False,
@@ -1299,7 +1319,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 42. list_presets ────────────────────────────────────────────────────
+    # ── 43. list_presets ────────────────────────────────────────────────────
     ToolDef(
         name="list_presets",
         read_only=True,
@@ -1323,7 +1343,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("include_steps", "bool", default=False, description="Include step details."),
         ),
     ),
-    # ── 43. get_preset ──────────────────────────────────────────────────────
+    # ── 44. get_preset ──────────────────────────────────────────────────────
     ToolDef(
         name="get_preset",
         read_only=True,
@@ -1352,7 +1372,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 44. create_from_preset ──────────────────────────────────────────────
+    # ── 45. create_from_preset ──────────────────────────────────────────────
     ToolDef(
         name="create_from_preset",
         timeout=60,
@@ -1387,7 +1407,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 45. create_preset_batch ─────────────────────────────────────────────
+    # ── 46. create_preset_batch ─────────────────────────────────────────────
     ToolDef(
         name="create_preset_batch",
         timeout=120,
@@ -1439,7 +1459,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 46. validate_prefab ─────────────────────────────────────────────────
+    # ── 47. validate_prefab ─────────────────────────────────────────────────
     ToolDef(
         name="validate_prefab",
         read_only=True,
@@ -1458,7 +1478,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
     ),
-    # ── 47. accept_prefab ───────────────────────────────────────────────────
+    # ── 48. accept_prefab ───────────────────────────────────────────────────
     ToolDef(
         name="accept_prefab",
         timeout=120,
@@ -1489,7 +1509,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 48. accept_resources_by_prefix ──────────────────────────────────────
+    # ── 49. accept_resources_by_prefix ──────────────────────────────────────
     ToolDef(
         name="accept_resources_by_prefix",
         timeout=120,
@@ -1527,7 +1547,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("limit", "int", default=100, description="Max resources to process."),
         ),
     ),
-    # ── 49. run_acceptance_batch ────────────────────────────────────────────
+    # ── 50. run_acceptance_batch ────────────────────────────────────────────
     ToolDef(
         name="run_acceptance_batch",
         timeout=120,
@@ -1554,7 +1574,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 50. list_blueprints ─────────────────────────────────────────────────
+    # ── 51. list_blueprints ─────────────────────────────────────────────────
     ToolDef(
         name="list_blueprints",
         read_only=True,
@@ -1584,7 +1604,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("limit", "int", default=100, description="Max results."),
         ),
     ),
-    # ── 51. place_blueprint ─────────────────────────────────────────────────
+    # ── 52. place_blueprint ─────────────────────────────────────────────────
     ToolDef(
         name="place_blueprint",
         read_only=False,
@@ -1627,7 +1647,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
         ),
     ),
-    # ── 52. read_debug_log ──────────────────────────────────────────────────
+    # ── 53. read_debug_log ──────────────────────────────────────────────────
     ToolDef(
         name="read_debug_log",
         read_only=False,

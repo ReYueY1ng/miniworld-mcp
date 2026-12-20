@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -449,7 +448,8 @@ def test_preset_wait_prefers_wait_prefab_saved(client: SimpleNamespace) -> None:
         "MiniWorldMCP.tools.wait_prefab_saved = function(args) "
         "  PRESET_CALLS.wait_prefab = PRESET_CALLS.wait_prefab + 1 "
         "  PRESET_CALLS.prefab_uuid = args.uuid "
-        "  return { success = true, result = { ready = true, memory_ready = true, resource_data_ready = true } } "
+        "  return { success = true, result = { ready = true, memory_ready = true, "
+        "    resource_data_ready = true } } "
         "end "
         "MiniWorldMCP.tools.wait_saved = function(args) "
         "  PRESET_CALLS.wait_saved = PRESET_CALLS.wait_saved + 1 "
@@ -478,7 +478,10 @@ def test_preset_wait_prefers_wait_prefab_saved(client: SimpleNamespace) -> None:
 def _install_resource_world(client: SimpleNamespace) -> None:
     client.lua.execute(
         r"""
-        RES_CALLS = { map_deleted = {}, dirs_deleted = {}, ui_models = {}, ui_objects = {}, ai_deleted = {}, file_deleted = {} }
+        RES_CALLS = {
+            map_deleted = {}, dirs_deleted = {}, ui_models = {},
+            ui_objects = {}, ai_deleted = {}, file_deleted = {},
+        }
 
         local rows = {
             prefab1 = { uniqueID = "prefab1", resourceID = 400001, uuid = "r0_111",
@@ -563,7 +566,8 @@ def _install_resource_world(client: SimpleNamespace) -> None:
             ConverResBaseToInfo = function(self, rb) return rb.info end,
             GetResourceBaseInfo = function(self, uuid)
                 for _, row in ipairs(mapRows) do
-                    if tostring(row.id) == tostring(uuid) or tostring(row.resourceID) == tostring(uuid) then
+                    if tostring(row.id) == tostring(uuid)
+                        or tostring(row.resourceID) == tostring(uuid) then
                         return row
                     end
                 end
@@ -662,7 +666,8 @@ def test_accept_resources_uses_prefab_uuid_not_cfg_id(client: SimpleNamespace) -
         "ACCEPT_UUIDS = {} "
         "MiniWorldMCP.tools.validate_prefab = function(args) "
         "  ACCEPT_UUIDS[#ACCEPT_UUIDS + 1] = tostring(args.prefab_uuid) "
-        "  return { success = true, result = { ok = true, counts = { errors = 0, warnings = 0 } } } "
+        "  return { success = true, result = { ok = true, "
+        "    counts = { errors = 0, warnings = 0 } } } "
         "end "
         "MiniWorldMCP.tools.wait_saved = function(args) "
         "  return { success = true, result = { ready = true, found = true } } "
@@ -864,12 +869,17 @@ def _install_blueprint_world(client: SimpleNamespace, live_names=None) -> None:
           GetBluePrintByKey = function(self, t, key, modPath)
             for _, b in ipairs(BPS) do if b.key == key then return b end end
           end,
-          BuildBluePrintByKeyForTrigger = function(self, x, y, z, key, typ, angle, mirror, replace, modPath)
+          BuildBluePrintByKeyForTrigger = function(
+              self, x, y, z, key, typ, angle, mirror, replace, modPath)
             PLACE_CALLS[#PLACE_CALLS + 1] = key
             for _, b in ipairs(BPS) do
               if b.key == key then
-                if key == 'k1' then b.name = '_1678675721_0_'; b.dim = { x = 20, y = 11, z = 20 } end
-                if key == 'k2' then b.name = '4'; b.dim = { x = 6, y = 6, z = 6 } end
+                if key == 'k1' then
+                  b.name = '_1678675721_0_'; b.dim = { x = 20, y = 11, z = 20 }
+                end
+                if key == 'k2' then
+                  b.name = '4'; b.dim = { x = 6, y = 6, z = 6 }
+                end
               end
             end
             return true
@@ -940,3 +950,433 @@ def test_blueprint_desc_db_recovers_generated_live_name(client: SimpleNamespace)
     listed = _dispatch(client, "list_blueprints", {})
     rows = [listed.result["blueprints"][i] for i in range(1, len(listed.result["blueprints"]) + 1)]
     assert {row.name for row in rows} == {"Mini舞台", "中式石灯"}
+
+
+def test_official_business_errors_are_not_upstream(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        package.preload["luascript.ugc.mcp.tools.UINodeTools"] = function()
+            return {
+                add_ui_node = {
+                    name = "add_ui_node",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000, message = "unknown ui_type: bogus",
+                        } }
+                    end,
+                },
+                remove_ui_node = {
+                    name = "remove_ui_node",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "remove_ui_node requires confirm=true",
+                        } }
+                    end,
+                },
+                set_ui_component_property = {
+                    name = "set_ui_component_property",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "set property failed: unsupported property",
+                        } }
+                    end,
+                },
+            }
+        end
+        package.preload["luascript.ugc.mcp.tools.AITreeTools"] = function()
+            return {
+                add_ai_node = {
+                    name = "add_ai_node",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "node_type_id is not present in the catalog",
+                            data = { code = "AI_NODE_TYPE_NOT_FOUND" },
+                        } }
+                    end,
+                },
+                arrange_ai_tree = {
+                    name = "arrange_ai_tree",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "target AI tree is not open in the editor",
+                            data = { code = "AI_TREE_EDITOR_NOT_READY" },
+                        } }
+                    end,
+                },
+                finalize_ai_tree = {
+                    name = "finalize_ai_tree",
+                    run = function(args)
+                        FINALIZE_FALLBACK_ARGS = args
+                        return {
+                            ok = true, arranged_node_count = 1,
+                            layout_mode = "headless_exact", dirty = true,
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    unknown_ui = _dispatch(client, "add_ui_node", {"uiid": "u1", "ui_type": "bogus"})
+    assert unknown_ui.success is False
+    assert unknown_ui.error.code == "INVALID_PARAMS"
+
+    bad_prop = _dispatch(
+        client,
+        "set_ui_component_property",
+        {"uiid": "u1", "node_id": "n1", "property": "bogusprop", "value": 1},
+    )
+    assert bad_prop.success is False
+    assert bad_prop.error.code == "INVALID_PARAMS"
+
+    confirm = _dispatch(client, "remove_ui_node", {"uiid": "u1", "node_id": "n1", "confirm": False})
+    assert confirm.success is False
+    assert confirm.error.code == "CONFIRM_REQUIRED"
+
+    node_type = _dispatch(
+        client,
+        "add_ai_node",
+        {"tree_uuid": "t1", "expected_revision": "r1", "node_type_id": 999999, "relation": "top"},
+    )
+    assert node_type.success is False
+    assert node_type.error.code == "NOT_FOUND"
+    assert node_type.error.upstream_code == "AI_NODE_TYPE_NOT_FOUND"
+
+    arranged = _dispatch(client, "arrange_ai_tree", {"tree_uuid": "t1", "expected_revision": "r1"})
+    assert arranged.success is True, arranged.result
+    assert arranged.result.arrange_fallback is True
+    assert arranged.result.fallback == "headless_finalize"
+    finalize_args = client.lua.globals().FINALIZE_FALLBACK_ARGS
+    assert finalize_args.save is False
+    assert finalize_args.layout_mode == "headless_exact"
+
+
+def _install_ai_blackboard_stub(client: SimpleNamespace, tool3: bool = False) -> None:
+    tool3_lua = "true" if tool3 else "false"
+    client.lua.execute(
+        f"""
+        AIDefine = {{ VarDatacfg = {{
+            [1005] = {{ checktype = 17 }},
+            [1010] = {{ checktype = 18 }},
+            [1014] = {{ checktype = 20 }},
+        }} }}
+        AI_CALLS = {{}}
+        package.preload["luascript.ugc.mcp.tools.AITreeTools"] = function()
+            return {{
+                create_ai_blackboard_variable = {{
+                    name = "create_ai_blackboard_variable",
+                    run = function(args)
+                        table.insert(AI_CALLS, args.var_type)
+                        return {{ __rpc_error = {{
+                            code = -32000,
+                            message = "blackboard rejected variable creation",
+                            data = {{ code = "AI_MODULE_UNAVAILABLE" }},
+                        }} }}
+                    end,
+                }},
+            }}
+        end
+        local bb = {{ data = {{}}, propertys = {{}} }}
+        function bb:CreateVariable(varType, name, defaultValue, uuid)
+            local key = "var_" .. tostring(varType)
+            self.data[key] = self.data[key] or {{}}
+            local id = uuid or ("var-" .. tostring(#self.data[key] + 1))
+            table.insert(self.data[key], {{
+                Type = varType, uuid = id, name = name, defaultval = defaultValue,
+            }})
+            return id
+        end
+        AI_PROJECT = {{
+            blackboard = bb, dirty = false,
+            SetDirty = function(self, v) self.dirty = v end,
+        }}
+        package.preload["luascript.ugc.mcp.tools.AITreeResolver"] = function()
+            return {{ ResolveProject = function() return AI_PROJECT end }}
+        end
+        package.preload["luascript.ugc.mcp.tools.AITreeEditingAdapter"] = function()
+            return {{ new = function()
+                return {{ GetRevision = function() return "rev-after" end }}
+            end }}
+        end
+        FAKE_ENGINE.instances["UGCMgr"] = {{
+            CurWorldIsTool3 = function(self) return {tool3_lua} end,
+        }}
+        """
+    )
+
+
+def test_ai_blackboard_var_type_name_and_fallback_creation(client: SimpleNamespace) -> None:
+    _install_ai_blackboard_stub(client, tool3=False)
+
+    result = _dispatch(
+        client,
+        "create_ai_blackboard_variable",
+        {
+            "tree_uuid": "t1",
+            "expected_revision": "rev-before",
+            "var_type": "string",
+            "name": "greeting",
+        },
+    )
+
+    assert result.success is True, result.result
+    assert result.result.variable_uuid == "var-1"
+    assert result.result.revision == "rev-after"
+    assert result.result.fallback == "direct_blackboard_create"
+    assert client.lua.globals().AI_CALLS[1] == 1010
+    assert client.lua.eval("AI_PROJECT.dirty") is True
+    assert client.lua.eval("#AI_PROJECT.blackboard.data.var_1010") == 1
+
+
+def test_ai_blackboard_tool3_fallback_creates_property_metadata(client: SimpleNamespace) -> None:
+    _install_ai_blackboard_stub(client, tool3=True)
+
+    result = _dispatch(
+        client,
+        "create_ai_blackboard_variable",
+        {
+            "tree_uuid": "t1",
+            "expected_revision": "rev-before",
+            "var_type": "bool",
+            "name": "enabled",
+        },
+    )
+
+    assert result.success is True, result.result
+    prop = client.lua.eval("AI_PROJECT.blackboard.propertys[1]")
+    assert prop is not None
+    assert prop.displayName == "enabled"
+    assert prop.varType == 1014
+    assert prop.type == 20
+    assert prop.uuid == result.result.variable_uuid
+
+
+def test_ai_blackboard_invalid_var_type_is_invalid_params(client: SimpleNamespace) -> None:
+    _install_ai_blackboard_stub(client, tool3=False)
+
+    bad = _dispatch(
+        client,
+        "create_ai_blackboard_variable",
+        {
+            "tree_uuid": "t1",
+            "expected_revision": "rev-before",
+            "var_type": 4,
+            "name": "x",
+        },
+    )
+    bad_name = _dispatch(
+        client,
+        "create_ai_blackboard_variable",
+        {
+            "tree_uuid": "t1",
+            "expected_revision": "rev-before",
+            "var_type": "bogus",
+            "name": "x",
+        },
+    )
+
+    assert bad.success is False
+    assert bad.error.code == "INVALID_PARAMS"
+    assert "AIDefine.VarDatacfg" in bad.error.message
+    assert bad_name.success is False
+    assert bad_name.error.code == "INVALID_PARAMS"
+    assert client.lua.eval("#AI_CALLS") == 0
+
+
+def test_open_ui_project_reloads_model_and_reports_missing(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        OPEN_MODELS = { ["ui-open"] = { getName = function() return "Reopened" end } }
+        FAKE_ENGINE.instances["UIEditorModelManager"] = {
+            addEditorModel = function() end,
+            openMapAndModModel = function(self, uiid) return OPEN_MODELS[uiid] end,
+            getMapModel = function(self, uiid) return OPEN_MODELS[uiid] end,
+        }
+        """
+    )
+
+    opened = _dispatch(client, "open_ui_project", {"uiid": "ui-open"})
+    assert opened.success is True, opened.result
+    assert opened.result.opened is True
+    assert opened.result.ui_project.uiid == "ui-open"
+    assert opened.result.ui_project.name == "Reopened"
+
+    missing = _dispatch(client, "open_ui_project", {"uiid": "missing"})
+    assert missing.success is False
+    assert missing.error.code == "NOT_FOUND"
+
+
+def test_close_ui_project_waits_for_pending_close_and_closes_view(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        CLOSE_CALLS = 0
+        package.preload["luascript.ugc.mcp.tools.UINodeTools"] = function()
+            return {
+                close_ui_project = {
+                    name = "close_ui_project",
+                    run = function(args)
+                        CLOSE_CALLS = CLOSE_CALLS + 1
+                        local mgr = FAKE_ENGINE.instances.UIEditorModelManager
+                        mgr.isWaitingClose = true
+                        mgr._pendingProjectClose = { uiid = args.uiid }
+                        return { closed = true, saved = true, uiid = args.uiid }
+                    end,
+                },
+            }
+        end
+        local manager = {
+            isWaitingClose = false,
+            _pendingProjectClose = nil,
+            addEditorModel = function() end,
+        }
+        FAKE_ENGINE.instances["UIEditorModelManager"] = manager
+        threadpool = {
+            work = function(self, fn) fn() end,
+            wait = function(self, seconds)
+                manager.isWaitingClose = false
+                manager._pendingProjectClose = nil
+            end,
+        }
+        function run_deferred(tool, args)
+            DEFERRED_RESULT = nil
+            local out = MiniWorldMCP.tools[tool](args)
+            if type(out) == "table" and type(out.__deferred) == "function" then
+                out.__deferred(function(result) DEFERRED_RESULT = result end)
+            else
+                DEFERRED_RESULT = out
+            end
+            return DEFERRED_RESULT
+        end
+        """
+    )
+
+    closed = client.lua.eval('run_deferred("close_ui_project", { uiid = "ui-open" })')
+    assert closed.success is True, closed.result
+    assert closed.result.closed is True
+    assert closed.result.waited_for_close is True
+    assert client.lua.globals().CLOSE_CALLS == 1
+
+    client.lua.execute(
+        r"""
+        VIEW_CLOSED = false
+        local view = {
+            _exited = false,
+            closeNode = function(self)
+                self._exited = true
+                VIEW_CLOSED = true
+            end,
+        }
+        g_developerUI = { uiEditorNode = view }
+        """
+    )
+    view_closed = client.lua.eval('run_deferred("close_ui_project", { uiid = "ui-open" })')
+    assert view_closed.success is True, view_closed.result
+    assert view_closed.result.editor_closed is True
+    assert client.lua.globals().VIEW_CLOSED is True
+    assert client.lua.globals().CLOSE_CALLS == 1
+
+
+def test_get_ui_tree_reopens_a_stale_empty_model(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        UIGET_CALLS = 0
+        OPENED_UI = false
+        package.preload["luascript.ugc.mcp.tools.UINodeTools"] = function()
+            return {
+                get_ui_tree = {
+                    name = "get_ui_tree",
+                    run = function(args)
+                        UIGET_CALLS = UIGET_CALLS + 1
+                        if OPENED_UI then
+                            return { uiid = args.uiid, root = {
+                                id = "root", children = { { id = "child1" } } } }
+                        end
+                        return { uiid = args.uiid, root = { id = "root", children = {} } }
+                    end,
+                },
+            }
+        end
+        FAKE_ENGINE.instances["UIEditorModelManager"] = {
+            addEditorModel = function() end,
+            openMapAndModModel = function(self, uiid)
+                OPENED_UI = true
+                return { uiid = uiid }
+            end,
+        }
+        """
+    )
+
+    result = _dispatch(client, "get_ui_tree", {"uiid": "ui-1"})
+    assert result.success is True, result.result
+    assert result.result.reopened is True
+    assert len(result.result.root["children"]) == 1
+    assert client.lua.globals().UIGET_CALLS == 2
+
+
+def test_create_prefab_empty_saves_and_registers_a_resource(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        SAVE_CALLS = 0
+        SceneTreeDefine = { SerializeType = { NormalSerialize = 1 } }
+        package.preload["luascript.ugc.mcp.tools.DependencyScanner"] = function()
+            return { Scan = function() return {} end }
+        end
+        FAKE_ENGINE.instances["SceneProjectMgr"] = {
+            SerializeObject = function(self, prefab, mode) return { root = {} } end,
+            FindProject = function() return nil end,
+            AddProject = function() end,
+            NewPrefab = function(self, isNew, classType)
+                return {
+                    uuid = "r0_newsave", name = "new_prefab", uin = 10001,
+                    classType = classType or 1, root = { uuid = "root", children = {} },
+                }
+            end,
+        }
+        FAKE_ENGINE.instances["SceneTreeFileMgr"] = {
+            table2json = function(self, value) return "{}" end,
+            DeleteFile = function() return true end,
+        }
+        local dataMgr = { datas = {}, curLibrary = 1 }
+        FAKE_ENGINE.instances["ResourceDataMgr"] = dataMgr
+        FAKE_ENGINE.instances["UGCMapResourceMgr"] = {
+            SaveContent = function(
+                self, resId, assetType, json, unzip, deps, prefabType, extendData)
+                SAVE_CALLS = SAVE_CALLS + 1
+                local row = {
+                    uniqueID = "u-new", resourceID = resId, uuid = resId,
+                    resourceName = extendData.name, assetType = assetType, libraryId = 1,
+                    prefabType = prefabType,
+                }
+                dataMgr.datas["u-new"] = row
+                return true
+            end,
+        }
+        local spm = FAKE_ENGINE.instances.ScenePrefabMgr
+        spm.uin = 10001
+        spm.logoned = true
+        spm.LibDB = { lib = {} }
+        spm.AddPrefab = function(self, libdir, prefab)
+            self.LibDB[libdir] = self.LibDB[libdir] or {}
+            self.LibDB[libdir][prefab.uuid] = prefab
+            return true
+        end
+        """
+    )
+
+    created = _dispatch(
+        client,
+        "create_prefab",
+        {"name": "new_prefab", "classType": "Entity", "libdir": "lib"},
+    )
+
+    assert created.success is True, created.result
+    assert created.result.saved is True
+    assert created.result.resource_created is True
+    assert client.lua.globals().SAVE_CALLS == 1

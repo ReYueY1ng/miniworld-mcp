@@ -67,7 +67,7 @@
     },
     "timeout": 120,
     "aliases": [],
-    "schema_sha256": "9430611e6e0071a3067b84643c4d5ec674af7409075d04b3ce2752ccc9ea5607"
+    "schema_sha256": "f24c29b79404a54470f011331480faecee5d9cff8dd14602225d7b95689fc566"
   },
   "ai_blackboard": {
     "name": "ai_blackboard",
@@ -82,13 +82,13 @@
     },
     "params": [
       "action",
+      "var_type",
       "default_value",
       "expected_revision",
       "name",
       "owid",
       "tree_uuid",
       "uuid",
-      "var_type",
       "variable_uuid"
     ],
     "required": [
@@ -110,7 +110,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "d5a359b10d2a0507f982b9c0be2514332f00ec95581d2d7641ba1759b51ea0a3"
+    "schema_sha256": "0da5a397b3f567ef5049f5c80e33670f269c341d7c2173edc5fb9764b242675b"
   },
   "ai_node": {
     "name": "ai_node",
@@ -158,7 +158,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "4186e05e51c0b78ebf3339dab08cf6b002851517fec6d72807a5c3515a25ea72"
+    "schema_sha256": "c4a5c7454b756735d3acefe371e6aefe92c3eb661760d931c267b330a418d8e2"
   },
   "ai_node_param": {
     "name": "ai_node_param",
@@ -200,7 +200,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "5d81673a0143c546e0e7abc09cf0aece0f3b24003b0c84fd8c622189dc787bfa"
+    "schema_sha256": "6d7817e4fcbf97e251e14bb630cb8ce5a4d060de480ff664d8979fcf068dda35"
   },
   "ai_tree": {
     "name": "ai_tree",
@@ -260,7 +260,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "359405328c6ecab07ada76777c19a094e4f9cf4f97cc4adf1d07b835c6c66843"
+    "schema_sha256": "7f41e7368a86d32e0fc2f69a3966af085d4419ee04511d7b5ec4d4d7b883456a"
   },
   "array_op": {
     "name": "array_op",
@@ -372,7 +372,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "cf9db0931d8c9a64da6d7f4c6c8157a910e25222cf3ea19dd7f8b248ba9de83f"
+    "schema_sha256": "3f4b518cd36f97fbcca614bfce22800334a3f5f12776c239f1414b19440610ab"
   },
   "create_asset": {
     "name": "create_asset",
@@ -420,7 +420,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "796ad2508b51ade2de027f854f0fddd99e783101d3c56e6079909e6a7bfee199"
+    "schema_sha256": "f59ede66b283bbc7c4475b186f0f112d80c552b12c8f0ab5c729a2c247a44cfb"
   },
   "create_component": {
     "name": "create_component",
@@ -469,7 +469,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "efcb7b12c4fc75521d036de839b4fd49a5880dfb1b454325ceb67e3baffca535"
+    "schema_sha256": "a420ecd98480146441da9d782e4f5f5775cf5714a6a53c31feb3236491c10ac9"
   },
   "create_prefab": {
     "name": "create_prefab",
@@ -534,7 +534,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "ca1f668154a1910fa51c6b939735c10d3d529d54e9db393a99fab55ea3981f5d"
+    "schema_sha256": "6b4a1d8b467b1027a64bdcc14665f77954dd6c8f0ceab38b63f81743c87b43f0"
   },
   "create_table_var": {
     "name": "create_table_var",
@@ -626,7 +626,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "42892fe9711eb26248e976851260bc955c4497938856406023e52cea22b27937"
+    "schema_sha256": "33a0a5116b2e780492c474645b6a29d00ec71187bb705d8cde94d5512138dddb"
   },
   "exec_lua": {
     "name": "exec_lua",
@@ -661,7 +661,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "6353979a256e7cefb28da97032c402abb0e53445c8c87a90e9c6b45144fe032b"
+    "schema_sha256": "d91bae64c20d01ac47bf2948527a059c7525d46924977da4e995625e4ebfc12d"
   },
   "fgui": {
     "name": "fgui",
@@ -769,7 +769,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "397a2095a7d56131352d773524a43aa345613a95e5a597fa4c61c747efc7f666"
+    "schema_sha256": "eefea881952c06aea7930ed6ea8122ce2801e5755b35886e0bbb1f0987a98c41"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",
@@ -896,7 +896,7 @@
     ],
     "required": [
       true,
-      false,
+      true,
       false
     ],
     "annotations": {
@@ -907,7 +907,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "9a5bf79b27609a5ebe610fea8cd59539914e3a7976c3f2cdf798eb51a623577c"
+    "schema_sha256": "8da857ee2b10468caeaa408fced0d4316e1cf4bcbc8440a9157811c1bf5159e3"
   },
   "list_blueprints": {
     "name": "list_blueprints",
@@ -997,7 +997,7 @@
     },
     "timeout": 10,
     "aliases": [],
-    "schema_sha256": "bd6fca16bf84874ba8bceb4a26fc395ab75d30237cb56b353234db0ccf3e645c"
+    "schema_sha256": "6b1c7cdc4531c663abaeced5e5ac417b4ee62066836fa42bac2dac001aea59f2"
   },
   "list_editor_catalog": {
     "name": "list_editor_catalog",
@@ -1044,7 +1044,7 @@
     },
     "timeout": 10,
     "aliases": [],
-    "schema_sha256": "70927ab84f1985079ed94a99c0aa610ccad0d84a6ef28f78025526805f0f6b5f"
+    "schema_sha256": "97dba99fa9abd9bcacd585b78172336ba831ff4c4259d196735a5bc06cb73643"
   },
   "list_prefabs": {
     "name": "list_prefabs",
@@ -1204,7 +1204,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "0a509225a68689592cc12ef9ebefa75406f9d4db6b1b98172e00393149cc36fd"
+    "schema_sha256": "ada18aaf551665299bdeed3647a1f3e914d8c718eac0fadce75f22df3403301e"
   },
   "ping": {
     "name": "ping",
@@ -1355,7 +1355,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "95bdfa2f4584583aa324fb8f166b66effb7e4080c784f9094d6255a732465bf1"
+    "schema_sha256": "cbd10002bee91389d8815dd41c864965b89f43efefc8ae563355235f46a87b8d"
   },
   "prefab_refer": {
     "name": "prefab_refer",
@@ -1392,7 +1392,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "f73d8843b2b012c84f070b63a59c39d8433b9707718c2c2e1af93350ada9d54c"
+    "schema_sha256": "a5e088bd64c25fa454f098f49eb27786ba262dd984e436a9c283b818ff5d0df6"
   },
   "prefab_session": {
     "name": "prefab_session",
@@ -1424,7 +1424,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "ac0c820dac0c002dafec5f247d226f4c04372916c76000dc01a686e0915a9be1"
+    "schema_sha256": "5c52eb9291f89977d2cb91a91d22f18c677ab191be30b25f909d6d05a183a507"
   },
   "preset": {
     "name": "preset",
@@ -1510,7 +1510,7 @@
     },
     "timeout": 120,
     "aliases": [],
-    "schema_sha256": "b830dd0484b5dc6aac95a21d24ebfb2be031b9e6a6625659d32126599e17536d"
+    "schema_sha256": "192741a331e610fde706f308ac6ecaeadd496160e130deb0e5fb75942c3f982f"
   },
   "read_debug_log": {
     "name": "read_debug_log",
@@ -1628,7 +1628,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "e1f0835d57f554f1b0c2b978483f6d279fa8da997541b6df348845ce19e4d949"
+    "schema_sha256": "43b57ffb795671d31197d0334fa2f8a6cb8d53701026b8b79e5841240039c6b4"
   },
   "status": {
     "name": "status",
@@ -1656,7 +1656,7 @@
     },
     "timeout": 10,
     "aliases": [],
-    "schema_sha256": "d00b9c382c19c5b21ec6632a24f9e9b512c22c5d9f6ae045126ead19aa1f931d"
+    "schema_sha256": "28f8ddfc7aefb07bfecc80e1c9e4b5ffd3f413a1c76d12dd7ad7221b22ace6c2"
   },
   "timeline": {
     "name": "timeline",
@@ -1702,7 +1702,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "dd1787e16dafb30b13250a5187ab1ac6ef9f0fd122be07caa2adac19a8af0b92"
+    "schema_sha256": "c8f344b6535fe1c7d7fcf9f9d8270f34d414b8ed76045eb4b4d1260420cc7375"
   },
   "timeline_node": {
     "name": "timeline_node",
@@ -1753,7 +1753,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "360ead431de1c34750a0ecb99e89cce5ff2f1d9c77578826f96a51e4a391fd57"
+    "schema_sha256": "9c189d589932db0ec66565319b39b0f893ce5fb9290d05e1290ed1b08557563a"
   },
   "ui_node": {
     "name": "ui_node",
@@ -1797,7 +1797,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "2d809f20c70556f43c1526a1c29be8445c935927b6f1ad0ab847b70ef6ac6a79"
+    "schema_sha256": "8feab2c2cec3960da444225fbdf80d853aabbb96ca6269d21cb8398979a31d89"
   },
   "ui_project": {
     "name": "ui_project",
@@ -1806,6 +1806,7 @@
     "selector": "action",
     "targets": {
       "create": "create_ui_project",
+      "open": "open_ui_project",
       "save": "save_ui_project",
       "close": "close_ui_project",
       "save_template": "create_ui_template_from_node"
@@ -1848,7 +1849,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "f2ff96dd846499c7e3a83b787bd46cd3a2832cbe9c650ba3efc57a3ce825e9be"
+    "schema_sha256": "a47ce8dcbe48d824754e09227952b60154f553c2986cce8c5d181b6b1da105ee"
   },
   "ui_set": {
     "name": "ui_set",
@@ -1883,7 +1884,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "911ddb6d6e0e1598d9f872326225b66ddd0dd21d67c4903981808dd2db983a09"
+    "schema_sha256": "bb2af202df490f9a6735b8b76e0b6fcca851fcc64718d318c2404641a836e2c7"
   },
   "validate": {
     "name": "validate",
@@ -1925,7 +1926,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "5c2c31a4ea070e2ec893ff28323053d76bf74427f2a0d2d32760bef5309d9406"
+    "schema_sha256": "28b36495c17777370dbe1cd1a658bc6b8fe6201dc55f19ecdfc7380948876caa"
   },
   "wait_saved": {
     "name": "wait_saved",
@@ -1969,6 +1970,6 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "baadac4a2d6eaa87dcde0199dd7563f84e79e0d226073adc1f551b6aeaad420d"
+    "schema_sha256": "cb1429aa683f8f49d360a4e605e1b2838d33d2979be996fe5838d0e151697578"
   }
 }

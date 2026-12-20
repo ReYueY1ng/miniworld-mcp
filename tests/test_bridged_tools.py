@@ -2105,11 +2105,20 @@ def test_skill_read_minimal_args_payload_is_byte_identical(
 def test_skill_read_session_unavailable_returns_session_unavailable(
     client: SimpleNamespace,
 ) -> None:
+    exempt = {
+        "list_skill_capabilities",
+        "list_timeline_node_types",
+        "get_timeline_node_schema",
+    }
     for name in SKILL_READ_TOOLS:
         result = _dispatch(client, name, dict(SKILL_READ_MINIMAL_ARGS[name]))
 
         assert result.success is False, name
-        assert result.error.code == "SESSION_UNAVAILABLE", name
+        if name in exempt:
+            # Catalog-only queries bypass the backend session gate.
+            assert result.error.code == "TOOL_UNAVAILABLE", name
+        else:
+            assert result.error.code == "SESSION_UNAVAILABLE", name
         assert client.lua.globals().RECEIVED[name] is None, name
 
     # The prefab session and every non-skill tool keep working.
@@ -2814,11 +2823,11 @@ def test_skill_write_validation_problem_is_surfaced_verbatim(
     result = _dispatch(skill_write_client, "create_skill_bundle", args)
 
     assert result.success is False
-    assert result.error.code == "UPSTREAM_ERROR"
+    assert result.error.code == "VALIDATION_FAILED"
     assert result.error.upstream_code == OFFICIAL_SKILL_VALIDATION_CODE
     assert result.error.upstream_message == OFFICIAL_SKILL_VALIDATION_MESSAGE
     assert result.error.message == OFFICIAL_SKILL_VALIDATION_MESSAGE
-    assert result.result == "UPSTREAM_ERROR: " + OFFICIAL_SKILL_VALIDATION_MESSAGE
+    assert result.result == "VALIDATION_FAILED: " + OFFICIAL_SKILL_VALIDATION_MESSAGE
 
     # Exactly one call to the rejected commit, no accept/save follow-up, and
     # the persisted bundle is untouched.

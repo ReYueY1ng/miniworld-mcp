@@ -30,6 +30,9 @@ directly.
 Returns `epoch`, `size`, `count`, `truncated`, `nodes` (with `depth`,
 `interactive`) and, for `mode="diff"`, `{added, removed, changed}` as uid lists.
 The first call after load has no previous snapshot, so `diff` is null.
+Diff only compares snapshots with the same sampling scope (`max_nodes`,
+`max_depth`, `root`, `filter`); when the scope changes it returns
+`scope_changed=true, comparable=false` and no fake added/removed lists.
 
 `root` selects the tree to walk: `all` iterates every FGUI root (`groot`, `miniuiscene`,
 `fgui`) and prefixes paths with the root name (`miniuiscene/3/0`), so refs from such a snapshot
@@ -93,8 +96,10 @@ PNG has been read the Lua client deletes the temporary capture files and sets
 `cleaned=true`; a late fallback capture is suppressed. Failed or timed-out
 captures are left on disk for inspection.
 `inline=false` skips the wait, returns the path envelope (`pending=true`) and
-leaves the files for polling. When capture times out, the envelope carries
-`inline_error` instead of an image.
+leaves the files for polling. The envelope carries `stdio_root`,
+`host_access=false` and `path_note`: the `path` is game-side, so callers on
+the Linux host should prefer `inline=true` for PNG bytes. When capture times
+out, the envelope carries `inline_error` instead of an image.
 
 ## ui_events
 
@@ -107,9 +112,11 @@ install or remove the listener.
 ## ui_screen
 
 `{op: "list"|"open"|"close"|"show"|"hide", name?, pkgpath?, classlua?, param?}`.
-`list` walks GRoot's children. Mutations go through `MiniUIManager`; `open`
-needs the `pkgpath` and `classlua` the game's own `MiniUIManager:OpenUI` call
-uses.
+`list` returns `screens` from `MiniUIManager`'s managed UI registries
+(`FGUI`/legacy `uiOpenList`) and `strata` from GRoot's children. Mutations go
+through `MiniUIManager`; `open` needs the `pkgpath` and `classlua` the game's
+own `MiniUIManager:OpenUI` call uses. `close`/`show`/`hide` return `NOT_FOUND`
+for unknown screens and verify that the screen state actually changed.
 
 ## key 输入（action=key，2026-12-19 真机实测）
 

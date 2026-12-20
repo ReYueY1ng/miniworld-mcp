@@ -170,6 +170,14 @@ package.preload["luascript.ugc.mcp.tools.SkillTools"] = function()
                 return { capabilities = {} }
             end,
         },
+        list_skill_assets = {
+            name = "list_skill_assets",
+            run = function(args)
+                SKILL_CALLS = SKILL_CALLS + 1
+                record("list_skill_assets", args)
+                return { assets = {} }
+            end,
+        },
     }
 end
 """
@@ -375,15 +383,22 @@ def test_session_gate_blocks_prefab_tools_but_not_ui_or_init_session(
 
 def test_skill_session_gate_runs_before_dispatch(client: SimpleNamespace) -> None:
     client.lua.execute("SKILL_SESSION_OK = false")
-    blocked = _dispatch(client, "list_skill_capabilities", {})
+    blocked = _dispatch(client, "list_skill_assets", {})
 
     assert blocked.success is False
     assert blocked.error.code == "SESSION_UNAVAILABLE"
     assert client.lua.globals().SKILL_CALLS == 0
 
     client.lua.execute("SKILL_SESSION_OK = true")
-    allowed = _dispatch(client, "list_skill_capabilities", {})
+    allowed = _dispatch(client, "list_skill_assets", {})
     assert allowed.success is True
+    assert client.lua.globals().SKILL_CALLS == 1
+
+
+def test_skill_catalog_queries_bypass_the_session_gate(client: SimpleNamespace) -> None:
+    client.lua.execute("SKILL_SESSION_OK = false")
+    result = _dispatch(client, "list_skill_capabilities", {})
+    assert result.success is True
     assert client.lua.globals().SKILL_CALLS == 1
 
 

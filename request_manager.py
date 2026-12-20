@@ -136,9 +136,12 @@ def _normalize_lua_arrays(value: Any) -> Any:
         normalized = {key: _normalize_lua_arrays(child) for key, child in value.items()}
         node_shape = any(key in normalized for key in ("children", "uuid", "node_uuid"))
         for key, child in list(normalized.items()):
-            if isinstance(child, dict) and not child:
-                if key in EMPTY_ARRAY_KEYS or (key == "components" and node_shape):
-                    normalized[key] = []
+            if (
+                isinstance(child, dict)
+                and not child
+                and (key in EMPTY_ARRAY_KEYS or (key == "components" and node_shape))
+            ):
+                normalized[key] = []
         return normalized
     if isinstance(value, list):
         return [_normalize_lua_arrays(item) for item in value]

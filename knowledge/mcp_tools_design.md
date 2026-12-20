@@ -4,7 +4,7 @@
 
 ## 2.1 工具面
 
-3.2.0 的 `tools/list` 总计 **41 个工具**：29 个 action/kind 门面加 12 个独立工具。底层仍注册 **62 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.2.0 的 `tools/list` 总计 **41 个工具**：29 个 action/kind 门面加 12 个独立工具。底层仍注册 **63 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -105,7 +105,7 @@ end
 
 ---
 
-## 原生工具列表（62 个）
+## 原生工具列表（63 个）
 
 ### 1. 查询工具（5 个）
 
@@ -849,6 +849,7 @@ SceneDataArray 属性操作（统一入口）。
 | `member_name` | string | 可选 | 成员名称（set_member 时必填） |
 | `value` | any | 可选 | 值（add/set_member 时使用） |
 | `extraData` | any | 可选 | 运行时 extraData（set_member 时传递） |
+| `include_custom_def` | boolean | 可选 | 返回数组元数据时附带 `customDef`（默认 false，避免响应体过大） |
 
 **action=add 输出格式：**
 ```json
@@ -893,10 +894,11 @@ SceneDataArray 属性操作（统一入口）。
 ```
 
 **实现：**
-- add → `property:CreateItem(index)`
+- add → `property:CreateItem(index)`；index 限制在 `1..#items+1`，否则返回 `INVALID_PARAMS`，写入后校验数组无空洞
 - set_member → `property:SetItemMemberValue(index, memberName, value, extraData)`
-- remove → `property:RemoveItem(index)` 或 `property:DeleteItemByIndex(index)`
+- remove → `property:RemoveItem(index)` 或 `property:DeleteItemByIndex(index)`；引擎在无运行时 parent 时仍返回 `false` 但数组长度已减少，此时按实际删除成功处理并标记 `runtime_synced=false`
 - clear → 循环 `property:RemoveItem(i)` 或 `property:ClearAllItem()`
+- 未知 action 返回 `INVALID_PARAMS`
 
 ---
 
@@ -1337,7 +1339,21 @@ end
 }
 ```
 
-**实现：** `UIEditorModelManager:addEditorModel`；带 `template` 时委托官方 `EditorProjectAssetTools.create_ui_project`（内置布局模板只在官方模块里）。`keep_open=true` 时即使 `open_editor` 不为 true 也不关闭工程。
+**实现：** `UIEditorModelManager:addEditorModel`；带 `template` 时委托官方 `EditorProjectAssetTools.create_ui_project`（内置布局模板只在官方模块里），并刷新 MAP 库与资源索引。`keep_open=true` 时即使 `open_editor` 不为 true 也不关闭工程。
+
+---
+
+#### `open_ui_project`
+重新打开已关闭的 UI 工程到常驻编辑模型，便于继续 `add_ui_node` / `set_ui_*`；`open_editor=true` 时同时显示 UI 编辑器窗口。
+
+| 参数 | 类型 | 必填/可选 | 描述 |
+|------|------|-----------|------|
+| `uiid` | string | 必填 | UI 工程 id |
+| `owid` | integer | 可选 | 地图 ID |
+| `open_editor` | boolean | 可选 | 是否显示 UI 编辑器（默认 false） |
+| `name` | string | 可选 | 可选显示名称 |
+
+**实现：** `UIEditorModelManager:openMapAndModModel(uiid)`；`ui_project close` 在存在编辑器窗口时先通过 `UIEditorNode:closeNode` 完成保存与窗口退出，并等待异步 `closeEditorProject` 完成再返回。
 
 ---
 
@@ -1405,7 +1421,7 @@ end
 }
 ```
 
-**实现：** 遍历 `ResourceDataMgr.datas` + `UGCMapResourceMgr.GetCurMap`
+**实现：** 遍历 `ResourceDataMgr.datas` + `UGCMapResourceMgr.GetCurMap`；优先采用资源行里的真实 UUID（如 prefab 的 `r0_…`，`resourceID`/cfgId 保留在 `cfgId` 与 `aliasIds`），按名称+资源类型与别名合并重复行并过滤 `assetType=nil` 的幽灵行；`uuid=` 查询支持任一别名。
 
 ---
 
@@ -1463,7 +1479,7 @@ end
 }
 ```
 
-**实现：** `UGCMapResourceMgr:DeleteAsset(uuid, assetTypeId)`
+**实现：** `UGCMapResourceMgr:DeleteAsset` 按所有别名清理地图资源，并删除 `ResourceDataMgr` 中匹配别名的全部重复行；prefab 同步删除 `ScenePrefabMgr` 与磁盘文件，UI 工程调用 `UIEditorModelManager:delModOrMapModel`/`UIObjectMgr:DeleteUIProject` 并清理 `customui/userdefault/<uiid>`，AI 树调用 `AIProjectManager:DeleteProject` 并清理 `CustomAI/<uuid>`。
 
 ---
 
@@ -1895,7 +1911,7 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 
 ## 原生工具统计
 
-这张表只统计底层原生 handler，所以合计是 62。底层 handler 共 130 个（62 原生加 68 桥接）；对外 `tools/list` 暴露 41 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
+这张表只统计底层原生 handler，所以合计是 63。底层 handler 共 131 个（63 原生加 68 桥接）；对外 `tools/list` 暴露 41 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
 
 | 分类 | 工具数 |
 |------|--------|
@@ -1906,7 +1922,7 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 引用 | 4 |
 | 资源创建 | 3 |
 | 组件资源 | 2 |
-| 编辑器项目 | 2 |
+| 编辑器项目 | 3 |
 | 资源管理 | 3 |
 | 预设 | 4 |
 | 验证 | 1 |
@@ -1914,7 +1930,7 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 蓝图 | 2 |
 | 代码执行 | 2 |
 | 其他 | 1 |
-| **原生工具总计** | **62** |
+| **原生工具总计** | **63** |
 
 ---
 

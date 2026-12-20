@@ -1101,6 +1101,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         if ok then session_owid = value end
     end
 
+    local skill_root_cause = nil
+    if type(skill_status.skill_session_error) == "string" then
+        skill_root_cause = skill_status.skill_session_error:match("^[^\n]*")
+    end
+
     return make_success({
         uin = uin,
         owid = owid,
@@ -1109,10 +1114,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         prefab_mgr_ready = prefab_mgr_ready,
         prefab_mgr_error = prefab_mgr_error,
         current_prefab = current_prefab,
-        libs = libs,
+        libs = JsonArray(libs),
         session_owid = session_owid,
         skill_session = skill_status.skill_session,
         skill_session_error = skill_status.skill_session_error,
+        skill_session_root_cause = skill_root_cause,
         skill_session_owid = skill_status.skill_session_owid,
     })
 end)
@@ -1617,6 +1623,20 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         pcall(function() mgr:OnPrefabCreated(prefab) end)
     end
 
+    local saved = false
+    local saveError = nil
+    if type(_forceSavePrefab) == "function" then
+        local saveCalled, saveOk, saveInfoOrErr = pcall(_forceSavePrefab, mgr, prefab)
+        saved = saveCalled and saveOk == true
+        if not saved then
+            saveError = tostring(saveCalled and saveInfoOrErr or saveOk)
+        end
+    end
+    local savedResource = nil
+    if saved then
+        savedResource, _ = FindResourceById(prefab.uuid)
+    end
+
     return make_success({
         prefab = Resolver.PrefabMeta(prefab),
         created_from_template = createdFromTemplate,
@@ -1625,6 +1645,9 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         official_mod_type = args.official_mod_type,
         official_cfgid = args.official_cfgid,
         official_fallback_template_id = args.official_fallback_template_id,
+        saved = saved,
+        save_error = saveError,
+        resource_created = savedResource ~= nil,
     })
 end))
 
@@ -3729,18 +3752,51 @@ end
 MiniWorldMCP.register('create_ui_project', with_session(function(args)
     args = args or {}
 
-    -- Built-in layouts (shop_panel, hud_status_panel, ...) exist only in the
-    -- official module, so a templated create is delegated wholesale instead of
-    -- duplicating the template catalog here.
+    local modelMgr, mgrErr = GetUIModelManager()
     if args.template ~= nil and args.template ~= "" then
-        return M.official_tool(
+        local result = M.official_tool(
             "luascript.ugc.mcp.tools.EditorProjectAssetTools",
             "create_ui_project",
             args
         )
+        local body = type(result) == "table" and result.success == true and result.result or nil
+        local project = type(body) == "table" and body.ui_project or nil
+        local uiid = type(project) == "table" and project.uiid or nil
+        if uiid and modelMgr then
+            local resource, source = ReloadResource(uiid)
+            body.resource_found = resource ~= nil
+            if body.resource == nil and resource ~= nil then body.resource = resource end
+            body.resource_source = body.resource_source or source
+            local found = false
+            if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
+                local okLookup, projectRef = pcall(function()
+                    return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
+                end)
+                found = okLookup and projectRef ~= nil
+            end
+            if not found and modelMgr.LoadMapProject then
+                local owid = args.owid or get_current_owid()
+                pcall(function() modelMgr:LoadMapProject(owid) end)
+                if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
+                    local okLookup, projectRef = pcall(function()
+                        return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
+                    end)
+                    found = okLookup and projectRef ~= nil
+                end
+            end
+            if found then
+                project.map_library_project_found = true
+                if modelMgr.initLibrary and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+                    pcall(function()
+                        modelMgr:initLibrary(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, UILIBTYPE_MAP)
+                    end)
+                    project.map_library_refreshed = true
+                end
+            end
+        end
+        return result
     end
 
-    local modelMgr, mgrErr = GetUIModelManager()
     if not modelMgr then return make_error(mgrErr) end
 
     local ok, uiidOrErr = pcall(function()
@@ -3807,6 +3863,79 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
             resource = resource,
             resource_source = source,
         },
+        resource_found = resource ~= nil,
+    })
+end))
+
+MiniWorldMCP.register('open_ui_project', with_session(function(args)
+    args = args or {}
+    if type(args.uiid) ~= "string" or args.uiid == "" then
+        return make_error("uiid required", "INVALID_PARAMS")
+    end
+
+    local modelMgr, mgrErr = GetUIModelManager()
+    if not modelMgr then return make_error(mgrErr, "NOT_SUPPORTED") end
+
+    local called, modelOrErr = pcall(function()
+        if modelMgr.openMapAndModModel then
+            return modelMgr:openMapAndModModel(args.uiid)
+        end
+        if modelMgr.openMapModel then
+            return modelMgr:openMapModel(args.uiid)
+        end
+        if modelMgr.openModel and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+            return modelMgr:openModel(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, args.uiid)
+        end
+    end)
+    if not called then
+        return make_error("open UI project failed: " .. tostring(modelOrErr), "EXEC_FAILED")
+    end
+
+    local model = modelOrErr
+    if not model then
+        if modelMgr.getModModel then
+            local ok, value = pcall(function() return modelMgr:getModModel(args.uiid) end)
+            if ok and value then model = value end
+        end
+        if not model and modelMgr.getMapModel then
+            local ok, value = pcall(function() return modelMgr:getMapModel(args.uiid) end)
+            if ok and value then model = value end
+        end
+        if not model and modelMgr.getEditorModel then
+            local ok, value = pcall(function() return modelMgr:getEditorModel(args.uiid) end)
+            if ok and value then model = value end
+        end
+    end
+    if not model then
+        return make_error("UI project not found: " .. tostring(args.uiid), "NOT_FOUND")
+    end
+
+    local openedEditor = false
+    if args.open_editor == true then
+        if g_developerUI and g_developerUI.showUiEditorNode then
+            local shown = pcall(function()
+                g_developerUI:showUiEditorNode({ isNew = false, uiid = args.uiid })
+            end)
+            openedEditor = shown
+        else
+            return make_error("g_developerUI.showUiEditorNode not available", "NOT_SUPPORTED")
+        end
+    end
+
+    local resource, source = ReloadResource(args.uiid)
+    return make_success({
+        ui_project = {
+            assetType = "PREFAB",
+            uiid = args.uiid,
+            uuid = args.uiid,
+            id = args.uiid,
+            name = model.getName and model:getName() or args.name,
+            opened_editor = openedEditor,
+            kept_open = true,
+            resource = resource,
+            resource_source = source,
+        },
+        opened = true,
         resource_found = resource ~= nil,
     })
 end))
@@ -6819,15 +6948,15 @@ function ui.resolve(ref, root)
     end
     if target == nil then
         if wantUid and not wantPath then
-            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from ui_snapshot/find"
+            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from fgui action=snapshot/find"
         end
-        return nil, "STALE_REF: node is gone; call ui_snapshot again"
+        return nil, "STALE_REF: node is gone; call fgui action=snapshot again"
     end
     if not ui.is_valid(target) then
-        return nil, "STALE_REF: node was destroyed; call ui_snapshot again"
+        return nil, "STALE_REF: node was destroyed; call fgui action=snapshot again"
     end
     if wantUid and ui.uid(target) ~= wantUid then
-        return nil, "STALE_REF: uid mismatch; call ui_snapshot again"
+        return nil, "STALE_REF: uid mismatch; call fgui action=snapshot again"
     end
     return target
 end
@@ -6923,8 +7052,23 @@ do
 -- Exports via M: ui_snapshot
 
 local ui = M.ui
+local JsonArray = M.JsonArray
 
-local snapshot = { epoch = 0, last = nil }
+local snapshot = { epoch = 0, last = nil, last_scope = nil, last_truncated = false }
+
+local function scope_key(opts, maxNodes, maxDepth)
+    local ref = opts.ref
+    local refKey = ""
+    if type(ref) == "table" then
+        refKey = tostring(ref.ref or ref.uid or "") .. "|" .. tostring(ref.path or "")
+    elseif ref ~= nil then
+        refKey = tostring(ref)
+    end
+    return table.concat({
+        tostring(opts.root or ""), refKey, tostring(opts.filter or ""),
+        tostring(maxNodes), tostring(maxDepth),
+    }, ";")
+end
 
 local INTERACTIVE_HINTS = { "Button", "TextInput", "List", "ComboBox", "Slider", "Tree" }
 
@@ -7014,13 +7158,15 @@ function snapshot.build(opts)
     end
 
     snapshot.epoch = snapshot.epoch + 1
+    local maxNodes = math.max(1, tonumber(opts.max_nodes) or 250)
     local budget = {
-        left = math.max(1, tonumber(opts.max_nodes) or 250),
+        left = maxNodes,
         truncated = false,
     }
     local nodes = {}
     local maxDepth = tonumber(opts.max_depth) or 6
     local started = os.clock()
+    local currentScope = scope_key(opts, maxNodes, maxDepth)
 
     if opts.filter == "interactive" then
         local matches = ui.find({ limit = budget.left, depth = maxDepth }, root)
@@ -7058,20 +7204,48 @@ function snapshot.build(opts)
     end
 
     local diff = nil
+    local scopeChanged = snapshot.last ~= nil and snapshot.last_scope ~= nil
+        and snapshot.last_scope ~= currentScope
     if opts.mode == "diff" and snapshot.last ~= nil then
-        diff = { added = {}, removed = {}, changed = {} }
-        for uid, value in pairs(flat) do
-            local before = snapshot.last[uid]
-            if before == nil then
-                diff.added[#diff.added + 1] = uid
-            elseif before ~= value then
-                diff.changed[#diff.changed + 1] = uid
+        if scopeChanged then
+            diff = {
+                added = JsonArray({}),
+                removed = JsonArray({}),
+                changed = JsonArray({}),
+                comparable = false,
+                scope_changed = true,
+                previous_scope = snapshot.last_scope,
+                scope = currentScope,
+            }
+        else
+            local partial = snapshot.last_truncated or budget.truncated
+            diff = {
+                added = {},
+                removed = {},
+                changed = {},
+                comparable = true,
+                partial = partial,
+            }
+            for uid, value in pairs(flat) do
+                local before = snapshot.last[uid]
+                if before == nil then
+                    if not snapshot.last_truncated then
+                        diff.added[#diff.added + 1] = uid
+                    end
+                elseif before ~= value then
+                    diff.changed[#diff.changed + 1] = uid
+                end
             end
-        end
-        for uid in pairs(snapshot.last) do
-            if flat[uid] == nil then
-                diff.removed[#diff.removed + 1] = uid
+            if not budget.truncated then
+                for uid in pairs(snapshot.last) do
+                    if flat[uid] == nil then
+                        diff.removed[#diff.removed + 1] = uid
+                    end
+                end
             end
+            diff.added = JsonArray(diff.added)
+            diff.removed = JsonArray(diff.removed)
+            diff.changed = JsonArray(diff.changed)
         end
     end
 
@@ -7083,22 +7257,13 @@ function snapshot.build(opts)
         size = rootSize and { w = rootSize.x, h = rootSize.y } or nil,
         count = #nodes,
         truncated = budget.truncated,
-        nodes = nodes,
+        nodes = JsonArray(nodes),
         diff = diff,
     }
 
-    if opts.mode ~= "diff" or snapshot.last == nil then
-        snapshot.last = flat
-    else
-        for uid, value in pairs(flat) do
-            snapshot.last[uid] = value
-        end
-        for uid in pairs(snapshot.last) do
-            if flat[uid] == nil and (diff and diff.removed) then
-                snapshot.last[uid] = nil
-            end
-        end
-    end
+    snapshot.last = flat
+    snapshot.last_scope = currentScope
+    snapshot.last_truncated = budget.truncated
 
     if opts.filter == "interactive" then
         result.count = #nodes
@@ -7500,33 +7665,48 @@ local function pool()
     return nil
 end
 
+local function clean_stale_message(err)
+    local message = tostring(err or "STALE_REF")
+    return (message:gsub("^STALE_REF:%s*", ""))
+end
+
 ---@param args table
 ---@return table
 local function probe(args)
     args = args or {}
     local node, err = ui.resolve(args.target)
+    local condition = args.condition or "exists"
     if node == nil then
-        if (args.condition or "exists") == "gone" then
-            return { ok = true, condition = "gone" }
+        if condition == "gone" then
+            return { ok = true, condition = "gone", value = true, exists = false }
+        end
+        if err and (string.find(err, "STALE_REF", 1, true) or node == nil) then
+            return {
+                ok = false,
+                error = clean_stale_message(err),
+                raw_error = err,
+                code = "STALE_REF",
+                missing = true,
+                condition = condition,
+            }
         end
         return { ok = false, error = err or "STALE_REF", missing = true }
     end
-    local condition = args.condition or "exists"
     if condition == "exists" then
-        return { ok = true, condition = condition }
+        return { ok = true, condition = condition, exists = true }
     end
     if condition == "visible" then
         local visible = ui.call(node, "isVisible") ~= false
-        return { ok = visible, condition = condition, value = visible }
+        return { ok = visible, condition = condition, value = visible, exists = true }
     end
     if condition == "gone" then
-        return { ok = false, condition = condition, value = true }
+        return { ok = false, condition = condition, value = false, exists = true }
     end
     if condition == "text" then
         local text = ui.text(node)
         local want = args.text
         local matched = want == nil or string.find(text, want, 1, true) ~= nil
-        return { ok = matched, condition = condition, value = text }
+        return { ok = matched, condition = condition, value = text, exists = true }
     end
     return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
 end
@@ -7561,6 +7741,9 @@ function M.ui_wait_run(args)
     for index = 1, iterations do
         last = probe(args)
         if last.ok or (last.error and last.code) then
+            if last.error and last.code then
+                return M.make_error(last.error, last.code)
+            end
             return M.make_success(last)
         end
         if scheduler ~= nil then
@@ -7571,7 +7754,7 @@ function M.ui_wait_run(args)
                 supported = false,
                 ok = false,
                 condition = args.condition,
-                hint = "threadpool.wait does not yield here; poll ui_probe from the host",
+                hint = "threadpool.wait does not yield here; poll fgui action=probe from the host",
             })
         end
     end
@@ -7871,7 +8054,7 @@ end
 local function wait_png(pool, primary, fallback, seconds)
     local start = os.time()
     local polls = 0
-    local max_polls = math.max(1, math.floor(seconds * 10))
+    local max_polls = math.max(1, math.floor(seconds * 20))
     while true do
         local data = read_png(primary)
         if data ~= nil then
@@ -7885,7 +8068,7 @@ local function wait_png(pool, primary, fallback, seconds)
             break
         end
         polls = polls + 1
-        pump(pool, 2)
+        pump(pool, 1)
     end
     data = read_png(primary)
     if data ~= nil then
@@ -8091,6 +8274,9 @@ function M.ui_shot_run(args)
             scope = scope,
             path = full,
             relative = relative,
+            stdio_root = root,
+            host_access = false,
+            path_note = "path is the game-side capture path; use inline=true so the host receives PNG bytes",
             pending = true,
             via = scope == "node" and "capture_node" or (with_ui and "snapshot_with_ui" or "snapshot_no_ui"),
             with_ui = with_ui,
@@ -8382,6 +8568,98 @@ local function ui_manager()
     return nil
 end
 
+local function screen_name_of(className, info)
+    if type(info) == "table" then
+        local cfg = info.uiCfg or info.cfg
+        if type(cfg) == "table" then
+            local name = cfg.uiName or cfg.fgui_fix_ui_name
+            if type(name) == "string" and name ~= "" then return name end
+        end
+    end
+    return tostring(className):gsub("AutoGen$", "")
+end
+
+local function open_lists(manager)
+    local lists = {}
+    if type(manager.GetFGUIMgr) == "function" then
+        local ok, fgui = pcall(function() return manager:GetFGUIMgr() end)
+        if ok and type(fgui) == "table" and type(fgui.uiOpenList) == "table" then
+            lists[#lists + 1] = { source = "fgui", map = fgui.uiOpenList }
+        end
+    end
+    if type(manager.GetLegacyUIMgr) == "function" then
+        local ok, legacy = pcall(function() return manager:GetLegacyUIMgr() end)
+        if ok and type(legacy) == "table" and type(legacy.uiOpenList) == "table" then
+            lists[#lists + 1] = { source = "legacy", map = legacy.uiOpenList }
+        end
+    end
+    return lists
+end
+
+local function find_screen(manager, name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local wanted = tostring(name)
+    for _, item in ipairs(open_lists(manager)) do
+        for className, info in pairs(item.map) do
+            if tostring(className) == wanted or screen_name_of(className, info) == wanted then
+                return className, info, item.source
+            end
+        end
+    end
+    return nil
+end
+
+local function is_open(manager, name)
+    if type(manager.GetUIIsOpen) == "function" then
+        local ok, value = pcall(function() return manager:GetUIIsOpen(name) end)
+        if ok then return value == true end
+    end
+    return find_screen(manager, name) ~= nil
+end
+
+local function is_shown(manager, name)
+    if type(manager.GetUIIsShown) == "function" then
+        local ok, value = pcall(function() return manager:GetUIIsShown(name) end)
+        if ok then return value == true end
+    end
+    local _, info = find_screen(manager, name)
+    if type(info) == "table" and info.uiRoot ~= nil then
+        local ok, visible = pcall(function() return info.uiRoot:isVisible() end)
+        if ok then return visible ~= false end
+    end
+    return nil
+end
+
+local function collect_managed(manager)
+    local screens = {}
+    for _, item in ipairs(open_lists(manager)) do
+        for className, info in pairs(item.map) do
+            local root = type(info) == "table" and info.uiRoot or nil
+            local entry = {
+                name = screen_name_of(className, info),
+                classlua = className,
+                source = item.source,
+                visible = nil,
+            }
+            if root ~= nil then
+                pcall(function() entry.visible = root:isVisible() ~= false end)
+                local live = ui.make(root, ui.groot())
+                if live ~= nil then
+                    entry.ref = live.ref
+                    entry.path = live.path
+                    entry.rect = live.rect
+                    entry.children = live.children
+                end
+            end
+            screens[#screens + 1] = entry
+        end
+    end
+    table.sort(screens, function(a, b)
+        return tostring(a.name) < tostring(b.name)
+    end)
+    return screens
+end
+
 ---@param action string
 ---@param args table
 ---@return table
@@ -8404,17 +8682,58 @@ local function mutate(action, args)
         if not ok then
             return M.make_error("OpenUI failed: " .. tostring(err), "XPCALL_FAILED")
         end
-        return M.make_success({ action = "open", name = name })
+        return M.make_success({
+            action = "open",
+            name = name,
+            opened = true,
+            visible = is_shown(manager, classlua),
+        })
     end
     local method = ({ close = "CloseUI", show = "ShowUI", hide = "HideUI" })[action]
     if method == nil or type(manager[method]) ~= "function" then
         return M.make_error("unsupported action: " .. tostring(action), "INVALID_PARAMS")
     end
-    local ok, err = pcall(manager[method], manager, name)
-    if not ok then
-        return M.make_error(method .. " failed: " .. tostring(err), "XPCALL_FAILED")
+
+    local foundName, info, source = find_screen(manager, name)
+    local knownLists = #open_lists(manager) > 0
+    if knownLists then
+        if not foundName then
+            return M.make_error("screen not found: " .. tostring(name), "NOT_FOUND")
+        end
+        name = foundName
+    elseif action ~= "open" and type(manager.GetUIIsOpen) == "function" then
+        if not is_open(manager, name) then
+            return M.make_error("screen not found: " .. tostring(name), "NOT_FOUND")
+        end
     end
-    return M.make_success({ action = action, name = name })
+
+    local ok, result, err = pcall(manager[method], manager, name)
+    if not ok then
+        return M.make_error(method .. " failed: " .. tostring(result), "XPCALL_FAILED")
+    end
+    if result == false then
+        return M.make_error(method .. " returned false for " .. tostring(name), "EXEC_FAILED")
+    end
+
+    local outcome = { action = action, name = name, source = source }
+    if action == "close" then
+        local closed = not is_open(manager, name)
+        outcome.closed = closed
+        outcome.visible = false
+        if knownLists and closed == false then
+            return M.make_error("screen is still open after CloseUI: " .. tostring(name), "EXEC_FAILED")
+        end
+    elseif action == "show" or action == "hide" then
+        local visible = is_shown(manager, name)
+        outcome.visible = visible
+        local expected = action == "show"
+        if visible ~= nil and visible ~= expected then
+            return M.make_error(method .. " did not change visibility for " .. tostring(name),
+                "EXEC_FAILED")
+        end
+    end
+    if info == nil then outcome = outcome end
+    return M.make_success(outcome)
 end
 
 ---@param args table
@@ -8429,7 +8748,7 @@ function M.ui_screen_run(args)
     if root == nil then
         return M.make_error("no GRoot", "NOT_SUPPORTED")
     end
-    local screens = {}
+    local strata = {}
     local count = ui.call(root, "numChildren") or 0
     for index = 0, count - 1 do
         local child = ui.call(root, "getChildAt", index)
@@ -8437,11 +8756,18 @@ function M.ui_screen_run(args)
             local entry = ui.make(child, root)
             if entry ~= nil then
                 entry.index = index
-                screens[#screens + 1] = entry
+                strata[#strata + 1] = entry
             end
         end
     end
-    return M.make_success({ screens = M.JsonArray(screens), count = #screens })
+    local manager = ui_manager()
+    local screens = manager ~= nil and collect_managed(manager) or {}
+    return M.make_success({
+        screens = M.JsonArray(screens),
+        strata = M.JsonArray(strata),
+        count = #screens,
+        strata_count = #strata,
+    })
 end
 
 end
@@ -17063,6 +17389,13 @@ local SKILL_MODULES = {
     ["luascript.ugc.mcp.tools.SkillTools"] = true,
 }
 
+-- Read-only catalog queries that never touch the Skill config backend.
+local SKILL_SESSION_EXEMPT = {
+    list_skill_capabilities = true,
+    list_timeline_node_types = true,
+    get_timeline_node_schema = true,
+}
+
 -- These official modules locate the prefab library themselves, so the plugin
 -- session must be ready before their def.run is called.  Modules with their
 -- own session models (SkillTools, AITreeTools, UINodeTools, SessionTools,
@@ -17103,6 +17436,65 @@ local function contains(text, needle)
     return text ~= nil and string.find(text, needle, 1, true) ~= nil
 end
 
+local load_tool
+
+local function mapped_with_upstream(message, mapped, business_code, code)
+    local out = make_error(message, mapped)
+    out.error.upstream_code = business_code ~= nil and business_code or code
+    out.error.upstream_message = message
+    return out
+end
+
+local function map_business_failure(upper_business, lower_message)
+    if contains(upper_business, "REVISION") or contains(lower_message, "revision") then
+        return "REVISION_MISMATCH"
+    end
+    if contains(upper_business, "CONFIRM") or contains(lower_message, "requires confirm=true") then
+        return "CONFIRM_REQUIRED"
+    end
+    if contains(upper_business, "SESSION") and contains(upper_business, "UNAVAILABLE") then
+        return "SESSION_UNAVAILABLE"
+    end
+    if contains(lower_message, "skill session") or contains(lower_message, "session is not initialized") then
+        return "SESSION_UNAVAILABLE"
+    end
+    if contains(upper_business, "NOT_FOUND") or contains(upper_business, "NOT_PRESENT") then
+        return "NOT_FOUND"
+    end
+    if contains(lower_message, "not found") or contains(lower_message, "not present in the catalog")
+        or contains(lower_message, "not resolvable") or contains(lower_message, "does not exist") then
+        return "NOT_FOUND"
+    end
+    if upper_business == "AI_MODULE_UNAVAILABLE" then
+        return "EXEC_FAILED"
+    end
+    if contains(upper_business, "AI_TREE_EDITOR_")
+        or contains(lower_message, "not open in the editor")
+        or contains(lower_message, "editor conflict")
+        or contains(lower_message, "project_is_dirty")
+        or contains(lower_message, "project is dirty") then
+        return "VALIDATION_FAILED"
+    end
+    if contains(upper_business, "VALIDATION_FAILED") or contains(lower_message, "validation failed") then
+        return "VALIDATION_FAILED"
+    end
+    if contains(upper_business, "UNSUPPORTED") or contains(lower_message, "not supported") then
+        return "NOT_SUPPORTED"
+    end
+    if contains(upper_business, "INVALID") or contains(upper_business, "EXISTS")
+        or contains(upper_business, "REQUIRED") or contains(upper_business, "MISSING")
+        or contains(upper_business, "MISMATCH") then
+        return "INVALID_PARAMS"
+    end
+    if contains(lower_message, "unknown ui_type") or contains(lower_message, "unsupported property")
+        or contains(lower_message, "unknown parameter") or contains(lower_message, "unknown action")
+        or contains(lower_message, "must be a ") or contains(lower_message, "must be an ")
+        or contains(lower_message, "is not allowed") then
+        return "INVALID_PARAMS"
+    end
+    return nil
+end
+
 local function rpc_error_result(err)
     if type(err) ~= "table" then
         err = { code = "UNKNOWN", message = tostring(err) }
@@ -17122,36 +17514,243 @@ local function rpc_error_result(err)
         message = tostring(message)
     end
 
-    -- Official modules use the JSON-RPC code for the transport error and put
-    -- the business code (revision/session/validation) in ``data.code``.
     local raw_code = code == nil and "" or tostring(code)
     local business_text = business_code == nil and "" or tostring(business_code)
     local mapped = RPC_CODE_MAP[raw_code] or RPC_CODE_MAP[business_text]
     if mapped ~= nil then
-        return make_error(message, mapped)
+        return mapped_with_upstream(message, mapped, business_code, code)
     end
 
     local upper_code = string.upper(raw_code)
     local upper_business = string.upper(business_text)
     local lower_message = string.lower(message)
-    local revision = contains(upper_code, "REVISION")
-        or contains(upper_business, "REVISION")
-        or contains(lower_message, "revision")
-    if revision then
-        return make_error(message, "REVISION_MISMATCH")
-    end
-    local session_missing = contains(upper_code, "SESSION_UNAVAILABLE")
-        or contains(upper_business, "SESSION_UNAVAILABLE")
-        or contains(lower_message, "skill session")
-        or contains(lower_message, "session is not initialized")
-    if session_missing then
-        return make_error(message, "SESSION_UNAVAILABLE")
+    local business_mapped = map_business_failure(upper_business, lower_message)
+    if business_mapped ~= nil then
+        return mapped_with_upstream(message, business_mapped, business_code, code)
     end
 
     local out = make_error(message, "UPSTREAM_ERROR")
     out.error.upstream_code = business_code ~= nil and business_code or code
     out.error.upstream_message = message
     return out
+end
+
+local AI_VAR_TYPE_ALIASES = {
+    number = 1005, num = 1005, int = 1005, integer = 1005, float = 1005,
+    string = 1010, str = 1010, text = 1010,
+    bool = 1014, boolean = 1014,
+    vector3 = 1002, vec3 = 1002, position = 1002,
+    area = 1001, effect = 1045, block = 1025, item = 1028,
+    mobtype = 1032, mob = 1031, player = 1018, sound = 1046,
+    arraynumber = 1064, arraystring = 1065, arraybool = 1066,
+    arrayblock = 1067, arrayitem = 1068, arraymobtype = 1069, arraysound = 3078,
+}
+
+local function normalize_ai_var_type(args)
+    if type(args) ~= "table" or args.var_type == nil then return args end
+    local raw = args.var_type
+    local value = raw
+    if type(raw) == "string" then
+        local key = string.lower(string.gsub(raw, "[%s_%-]", ""))
+        value = AI_VAR_TYPE_ALIASES[key] or tonumber(raw)
+    end
+    if type(value) ~= "number" or value ~= math.floor(value) then
+        return nil, "var_type must be a numeric AIDefine.VarDatacfg key or a type name (number, string, bool, ...)"
+    end
+    local define = rawget(_G, "AIDefine")
+    local catalog = type(define) == "table" and define.VarDatacfg or nil
+    if type(catalog) == "table" and catalog[value] == nil then
+        return nil, string.format(
+            "var_type %s is not defined by AIDefine.VarDatacfg; use e.g. 1005 (number), 1010 (string), 1014 (bool)",
+            tostring(value))
+    end
+    local copy = {}
+    for key, item in pairs(args) do copy[key] = item end
+    copy.var_type = value
+    return copy
+end
+
+local function resolve_ai_project(args)
+    local okResolver, resolver = pcall(require, "luascript.ugc.mcp.tools.AITreeResolver")
+    if okResolver and type(resolver) == "table" and type(resolver.ResolveProject) == "function" then
+        local ok, project = pcall(resolver.ResolveProject, {}, {
+            project_uuid = args.tree_uuid,
+            owid = args.owid,
+            write = true,
+        })
+        if ok and project then return project end
+    end
+    local getter = rawget(_G, "GetInst")
+    if type(getter) ~= "function" then return nil end
+    local okMgr, mgr = pcall(getter, "AIProjectManager")
+    if not okMgr or type(mgr) ~= "table" then return nil end
+    local libdir = args.libdir
+    if (not libdir or libdir == "") and type(mgr.LibDB) == "table" then
+        for dir, libs in pairs(mgr.LibDB) do
+            if type(libs) == "table" then
+                for _, project in pairs(libs) do
+                    local uuid = type(project) == "table"
+                        and (project.uuid or (project.GetUUID and project:GetUUID())) or nil
+                    if uuid ~= nil and tostring(uuid) == tostring(args.tree_uuid) then
+                        libdir = dir
+                        break
+                    end
+                end
+            end
+            if libdir and libdir ~= "" then break end
+        end
+    end
+    libdir = libdir or mgr.curLibdir
+    if libdir and type(mgr.GetProjectByUUID) == "function" then
+        local ok, project = pcall(function() return mgr:GetProjectByUUID(libdir, args.tree_uuid) end)
+        if ok and project then return project end
+    end
+    return nil
+end
+
+local function build_tool3_blackboard_property(bb, varType, name, defaultValue, uuid)
+    local property
+    local getter = rawget(_G, "GetInst")
+    local ok = false
+    if type(getter) == "function" then
+        ok = pcall(function()
+            local selectorData = getter("VisualCodeSelectorVarlibData")
+            local templetCfg = selectorData and selectorData.GetCheckTypeByNameID
+                and selectorData:GetCheckTypeByNameID(varType)
+            if templetCfg == nil then error("check type missing") end
+            local attrDef = rawget(_G, "UGCAttributeEditorDef")
+            local paramMgr = getter("UGCAttributeEditorParamMgr")
+            local paramHelper = rawget(_G, "ParamHelper")
+            if not attrDef or not paramMgr or not paramHelper then error("param helpers missing") end
+            property = paramMgr:NewDataByEnum(
+                paramHelper.CheckTypeToEnum(templetCfg), attrDef.scene.AI)
+            if type(property) ~= "table" then error("property unavailable") end
+            if paramMgr.FillParamConfig then
+                local typeDef = rawget(_G, "ParamTypeDef")
+                local preview = typeDef and typeDef.PropertyType and typeDef.PropertyType.TriggerPreview or 1
+                paramMgr:FillParamConfig(property, {}, preview)
+            end
+        end)
+    end
+    bb.propertys = bb.propertys or {}
+    if not ok or type(property) ~= "table" then
+        local id = 1
+        while bb.propertys[id] ~= nil do id = id + 1 end
+        local define = rawget(_G, "AIDefine")
+        local cfg = type(define) == "table" and define.VarDatacfg and define.VarDatacfg[varType] or nil
+        property = {
+            propertyId = id,
+            type = (cfg and (cfg.checktype or cfg.type)) or 6,
+            varType = varType,
+            displayName = name,
+            default = defaultValue,
+            uuid = uuid,
+        }
+    end
+    property.displayName = name
+    property.default = defaultValue
+    property.uuid = uuid
+    property.varType = varType
+    if property.propertyId == nil then
+        local id = 1
+        while bb.propertys[id] ~= nil do id = id + 1 end
+        property.propertyId = id
+    end
+    bb.propertys[property.propertyId] = property
+    return property.propertyId
+end
+
+local function compute_ai_revision(project)
+    local okMod, mod = pcall(require, "luascript.ugc.mcp.tools.AITreeEditingAdapter")
+    if okMod and type(mod) == "table" and type(mod.new) == "function" then
+        local ok, revision = pcall(function()
+            local adapter = mod.new({ project = project, catalog = { nodes = {} } })
+            return adapter:GetRevision()
+        end)
+        if ok then return revision end
+    end
+    return nil
+end
+
+local function fallback_blackboard_create(args, err)
+    local message = type(err) == "table" and tostring(err.message or "") or tostring(err or "")
+    local lower = string.lower(message)
+    if not (contains(lower, "blackboard rejected")
+        or contains(lower, "tool3 blackboard property")
+        or contains(lower, "blackboard creation api")
+        or contains(lower, "blackboard did not persist")) then
+        return nil
+    end
+    local project = resolve_ai_project(args)
+    if not project or type(project.blackboard) ~= "table" then return nil end
+    local bb = project.blackboard
+    if type(bb.CreateVariable) ~= "function" then return nil end
+    local called, uuid = pcall(function()
+        return bb:CreateVariable(args.var_type, args.name, args.default_value, args.uuid)
+    end)
+    if not called or uuid == nil or uuid == false or uuid == "" then return nil end
+
+    local tool3 = false
+    local getter = rawget(_G, "UGCGetInst")
+    if type(getter) == "function" then
+        local okMgr, mgr = pcall(getter, "UGCMgr")
+        if okMgr and type(mgr) == "table" and type(mgr.CurWorldIsTool3) == "function" then
+            local ok, value = pcall(function() return mgr:CurWorldIsTool3() end)
+            tool3 = ok and value == true
+        end
+    end
+    if tool3 then
+        build_tool3_blackboard_property(bb, args.var_type, args.name, args.default_value, uuid)
+    end
+    local revision = compute_ai_revision(project) or args.expected_revision
+    pcall(function()
+        project.dirty = true
+        if type(project.SetDirty) == "function" then project:SetDirty(true) end
+    end)
+    return {
+        ok = true,
+        variable_uuid = uuid,
+        tree_uuid = args.tree_uuid,
+        previous_revision = args.expected_revision,
+        revision = revision,
+        dirty = true,
+        saved = false,
+        changed_node_uuids = {},
+        warnings = {},
+        fallback = "direct_blackboard_create",
+    }
+end
+
+local function fallback_arrange_to_finalize(name, args, result)
+    if name ~= "arrange_ai_tree" or type(result) ~= "table" or result.__rpc_error == nil then
+        return nil
+    end
+    local err = result.__rpc_error
+    local data = type(err.data) == "table" and err.data or {}
+    local code = data.code ~= nil and tostring(data.code) or ""
+    local message = tostring(err.message or "")
+    if code ~= "AI_TREE_EDITOR_NOT_READY" and not contains(string.lower(message), "not open in the editor") then
+        return nil
+    end
+    local entry = tools["finalize_ai_tree"]
+    if type(entry) ~= "table" then return nil end
+    local def = load_tool(entry, "finalize_ai_tree")
+    if not def then return nil end
+    local finalizeArgs = {
+        tree_uuid = args.tree_uuid,
+        expected_revision = args.expected_revision,
+        layout_mode = "headless_exact",
+        save = false,
+    }
+    if args.owid ~= nil then finalizeArgs.owid = args.owid end
+    local ok, finalized = pcall(def.run, finalizeArgs)
+    if not ok or type(finalized) ~= "table" or finalized.__rpc_error ~= nil then
+        return nil
+    end
+    finalized.fallback = "headless_finalize"
+    finalized.arrange_fallback = true
+    finalized.original_error = message
+    return finalized
 end
 
 local function validate_args(entry, args)
@@ -17232,24 +17831,35 @@ local function ensure_prefab_session()
     return false, err or "session unavailable"
 end
 
-local function skill_session_ready()
-    local ok, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
-    if not ok or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
-        return false, "Skill session is not initialized"
-    end
-    local status_ok, status = pcall(bridge.GetStatus)
-    if not status_ok or type(status) ~= "table" or status.ok ~= true then
-        return false, "Skill session is not initialized"
-    end
-    return true
-end
-
 local function first_line(text)
     local value = tostring(text)
     return value:match("^[^\n]*") or value
 end
 
-local function load_tool(entry, name)
+local function skill_session_ready()
+    local ok, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
+    if not ok or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
+        return false, "Skill session is not initialized: " .. first_line(tostring(bridge))
+    end
+    local status_ok, status = pcall(bridge.GetStatus)
+    if not status_ok or type(status) ~= "table" or status.ok ~= true then
+        local root_cause = nil
+        if type(M.get_skill_session_status) == "function" then
+            local called, recorded = pcall(M.get_skill_session_status)
+            if called and type(recorded) == "table" then
+                root_cause = recorded.skill_session_error
+            end
+        end
+        if status_ok and type(status) == "table" then
+            root_cause = status.message or root_cause
+        end
+        local suffix = root_cause ~= nil and (": " .. first_line(root_cause)) or ""
+        return false, "Skill session is not initialized" .. suffix
+    end
+    return true
+end
+
+function load_tool(entry, name)
     local ok, module = pcall(require, entry.module)
     if not ok then
         local detail = tostring(module)
@@ -17307,6 +17917,31 @@ local function official_tool(module_name, symbol, args)
     return make_success(result)
 end
 
+local function ui_editor_view()
+    local dev = rawget(_G, "g_developerUI")
+    if type(dev) == "table" then
+        local node = dev.uiEditorNode
+        if type(node) == "table" and node._exited ~= true then
+            return node, dev
+        end
+    end
+    return nil, dev
+end
+
+local function ui_model_manager()
+    local getter = rawget(_G, "GetInst")
+    if type(getter) ~= "function" then return nil end
+    local ok, mgr = pcall(getter, "UIEditorModelManager")
+    if ok and type(mgr) == "table" then return mgr end
+    return nil
+end
+
+local function ui_close_pending()
+    local mgr = ui_model_manager()
+    if not mgr then return false end
+    return mgr.isWaitingClose == true or mgr._pendingProjectClose ~= nil
+end
+
 local function validate_ui_parent(args)
     if type(args.parent_id) ~= "string" or args.parent_id == "" then
         return true
@@ -17346,11 +17981,19 @@ local function make_handler(name, entry)
                 return make_error(err, "SESSION_UNAVAILABLE")
             end
         end
-        if SKILL_MODULES[entry.module] then
+        if SKILL_MODULES[entry.module] and not SKILL_SESSION_EXEMPT[name] then
             local ready, err = skill_session_ready()
             if not ready then
                 return make_error(err, "SESSION_UNAVAILABLE")
             end
+        end
+
+        if name == "create_ai_blackboard_variable" or name == "update_ai_blackboard_variable" then
+            local normalized, typeErr = normalize_ai_var_type(args)
+            if not normalized then
+                return make_error(typeErr, "INVALID_PARAMS")
+            end
+            args = normalized
         end
 
         local def, load_error = load_tool(entry, name)
@@ -17365,11 +18008,132 @@ local function make_handler(name, entry)
             end
         end
 
+        if name == "close_ui_project" then
+            local view = ui_editor_view()
+            local pool = rawget(_G, "threadpool")
+            local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+                and type(pool.wait) == "function"
+            if view ~= nil then
+                if not hasWorker then
+                    return make_error(
+                        "UI editor window is open; close the editor window before releasing the model",
+                        "NOT_SUPPORTED")
+                end
+                return {
+                    __deferred = function(reply)
+                        local okStart, started, startError = pcall(pool.work, pool, function()
+                            local okWork, failure = pcall(function()
+                                if type(view.closeNode) ~= "function" then
+                                    error("UIEditorNode.closeNode unavailable")
+                                end
+                                view:closeNode({ ok = true })
+                                local deadline = os.time() + 12
+                                while os.time() < deadline do
+                                    if ui_editor_view() ~= view and not ui_close_pending() then break end
+                                    pool.wait(pool, 0.05)
+                                end
+                                if ui_editor_view() == view or ui_close_pending() then
+                                    reply(make_error(
+                                        "UI editor close did not finish before timeout", "TIMEOUT"))
+                                    return
+                                end
+                                reply(make_success({
+                                    closed = true,
+                                    saved = true,
+                                    editor_closed = true,
+                                    uiid = args.uiid,
+                                }))
+                            end)
+                            if not okWork then
+                                reply(make_error("close_ui_project failed: " .. tostring(failure),
+                                    "EXEC_FAILED"))
+                            end
+                        end)
+                        if not okStart or started == false then
+                            reply(make_error("close worker failed to start: "
+                                .. tostring(startError or started), "EXEC_FAILED"))
+                        end
+                    end,
+                }
+            end
+        end
+
         local ok, result = pcall(def.run, args)
         if not ok then
             return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
         end
+        if name == "get_ui_tree" and type(result) == "table" and result.__rpc_error == nil then
+            local root = type(result.root) == "table" and result.root or nil
+            local children = root and (root.children or root.nodes) or nil
+            if type(root) == "table" and (type(children) ~= "table" or next(children) == nil) then
+                local mgr = ui_model_manager()
+                if mgr and type(mgr.openMapAndModModel) == "function" then
+                    local okOpen, model = pcall(function() return mgr:openMapAndModModel(args.uiid) end)
+                    if okOpen and model then
+                        local okRetry, retried = pcall(def.run, args)
+                        if okRetry and type(retried) == "table" and retried.__rpc_error == nil then
+                            local retriedRoot = type(retried.root) == "table" and retried.root or nil
+                            local retriedChildren = retriedRoot
+                                and (retriedRoot.children or retriedRoot.nodes) or nil
+                            if type(retriedChildren) == "table" and next(retriedChildren) ~= nil then
+                                retried.reopened = true
+                                return make_success(retried)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if name == "close_ui_project" and type(result) == "table" and result.__rpc_error == nil
+            and ui_close_pending() then
+            local pool = rawget(_G, "threadpool")
+            local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+                and type(pool.wait) == "function"
+            if hasWorker then
+                return {
+                    __deferred = function(reply)
+                        local okStart, started, startError = pcall(pool.work, pool, function()
+                            local deadline = os.time() + 12
+                            while os.time() < deadline and ui_close_pending() do
+                                pool.wait(pool, 0.05)
+                            end
+                            if ui_close_pending() then
+                                reply(make_error(
+                                    "UI project close did not finish before timeout", "TIMEOUT"))
+                                return
+                            end
+                            local body = type(result) == "table" and result or {}
+                            local resultTable = type(body.result) == "table" and body.result or {}
+                            resultTable.closed = true
+                            resultTable.pending_close = false
+                            resultTable.waited_for_close = true
+                            reply(make_success(resultTable))
+                        end)
+                        if not okStart or started == false then
+                            reply(make_error("close worker failed to start: "
+                                .. tostring(startError or started), "EXEC_FAILED"))
+                        end
+                    end,
+                }
+            end
+            if type(result.result) == "table" then
+                result.result.closed = false
+                result.result.pending_close = true
+                result.result.waited_for_close = false
+            end
+        end
         if type(result) == "table" and result.__rpc_error ~= nil then
+            local arranged = fallback_arrange_to_finalize(name, args, result)
+            if arranged ~= nil then
+                return make_success(arranged)
+            end
+            if name == "create_ai_blackboard_variable" then
+                local fallback = fallback_blackboard_create(args, result.__rpc_error)
+                if fallback ~= nil then
+                    return make_success(fallback)
+                end
+            end
             return rpc_error_result(result.__rpc_error)
         end
         return make_success(result)
