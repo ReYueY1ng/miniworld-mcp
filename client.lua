@@ -7677,20 +7677,24 @@ local function probe(args)
     local node, err = ui.resolve(args.target)
     local condition = args.condition or "exists"
     if node == nil then
-        if condition == "gone" then
+        if condition == "gone" and err and string.find(err, "STALE_REF", 1, true) then
             return { ok = true, condition = "gone", value = true, exists = false }
         end
-        if err and (string.find(err, "STALE_REF", 1, true) or node == nil) then
+        if err then
+            local code = "STALE_REF"
+            if not string.find(err, "STALE_REF", 1, true) then
+                code = err == "missing ref" and "INVALID_PARAMS" or "NOT_SUPPORTED"
+            end
             return {
                 ok = false,
-                error = clean_stale_message(err),
+                error = code == "STALE_REF" and clean_stale_message(err) or err,
                 raw_error = err,
-                code = "STALE_REF",
+                code = code,
                 missing = true,
                 condition = condition,
             }
         end
-        return { ok = false, error = err or "STALE_REF", missing = true }
+        return { ok = false, error = "STALE_REF", code = "STALE_REF", missing = true }
     end
     if condition == "exists" then
         return { ok = true, condition = condition, exists = true }
@@ -8694,7 +8698,7 @@ local function mutate(action, args)
         return M.make_error("unsupported action: " .. tostring(action), "INVALID_PARAMS")
     end
 
-    local foundName, info, source = find_screen(manager, name)
+    local foundName, _, source = find_screen(manager, name)
     local knownLists = #open_lists(manager) > 0
     if knownLists then
         if not foundName then
@@ -8732,7 +8736,6 @@ local function mutate(action, args)
                 "EXEC_FAILED")
         end
     end
-    if info == nil then outcome = outcome end
     return M.make_success(outcome)
 end
 

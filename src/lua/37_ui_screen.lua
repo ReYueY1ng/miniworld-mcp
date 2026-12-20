@@ -143,7 +143,7 @@ local function mutate(action, args)
         return M.make_error("unsupported action: " .. tostring(action), "INVALID_PARAMS")
     end
 
-    local foundName, info, source = find_screen(manager, name)
+    local foundName, _, source = find_screen(manager, name)
     local knownLists = #open_lists(manager) > 0
     if knownLists then
         if not foundName then
@@ -181,7 +181,6 @@ local function mutate(action, args)
                 "EXEC_FAILED")
         end
     end
-    if info == nil then outcome = outcome end
     return M.make_success(outcome)
 end
 

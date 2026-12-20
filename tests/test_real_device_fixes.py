@@ -1320,6 +1320,16 @@ def test_get_ui_tree_reopens_a_stale_empty_model(client: SimpleNamespace) -> Non
     assert client.lua.globals().UIGET_CALLS == 2
 
 
+def test_mcp_status_exposes_compact_skill_root_cause(client: SimpleNamespace) -> None:
+    _dispatch(client, "list_prefabs", {"owid": 1001})
+    status = _dispatch(client, "mcp_status", {})
+    assert status.success is True, status.result
+    cause = status.result.skill_session_root_cause
+    assert cause is not None
+    assert "Skill" in str(cause)
+    assert "\n" not in str(cause)
+
+
 def test_create_prefab_empty_saves_and_registers_a_resource(client: SimpleNamespace) -> None:
     client.lua.execute(
         r"""
