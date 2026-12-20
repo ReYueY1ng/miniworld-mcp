@@ -1117,7 +1117,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             "EditorProjectAssetTools implementation. By default the project is "
             "created headlessly; pass open_editor=true to show the UI editor. "
             "The project is saved and optionally closed after creation. Use "
-            "ui_node actions only after the project is resolvable and editable."
+            "open_editor=true (with keep_open=true) before ui_node writes; "
+            "headless keep_open is rejected because node edits can wedge the client, "
+            "and use a non-empty template (e.g. dialog_panel) when adding nodes."
         ),
         params=(
             Param("owid", "int", default=_UNSET, description="Owner world id."),
@@ -1144,8 +1146,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "bool",
                 default=False,
                 description=(
-                    "Keep the project open after a headless create so "
-                    "ui_node action=add and ui_set can edit it without reopening."
+                    "Requires open_editor=true: keep the project open so "
+                    "ui_node action=add and ui_set can edit it. Headless "
+                    "keep_open is rejected because it wedges the client on edits."
                 ),
             ),
             Param(

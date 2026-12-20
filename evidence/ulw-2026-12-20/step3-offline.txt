@@ -1,0 +1,34 @@
+== tools/check.sh ==
+== ruff --version
+ruff 0.17.3
+== ruff check .
+All checks passed!
+== pytest tests/ -q
+........................................................................ [ 17%]
+......s................s................................................ [ 34%]
+........................................................................ [ 51%]
+........................................................................ [ 68%]
+.......................................s................................ [ 85%]
+.............................................................            [100%]
+418 passed, 3 skipped in 11.49s
+ession unavailable
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge.BeginSession unavailable
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge.BeginSession unavailable
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge.BeginSession unavailable
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge.BeginSession unavailable
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge.BeginSession unavailable
+== python tools/build_client.py --check
+Syntax check passed (luac5.1 ok).
+client.lua is up to date (no changes)
+== python tools/gen_official_contract.py --check
+OK: 21_tool_contract.lua re-derives byte-identically from official_catalog.json
+SKIP: MINIWORLD_MCP_DUMPS is unset; the catalog was not re-extracted from the game dump (offline check passed)
+== python tools/check_docs.py
+checked 11 documents, 181 path citations, 40 tool-count claims; dump: unset (MINIWORLD_MCP_DUMPS); dump citations skipped
+OK: documentation citations and counts match the registry
+== tools/check.sh: PASS
+EXIT=0
+== check_host.sh ==
+.......                                                                  [100%]
+7 passed in 0.53s
+EXIT=0

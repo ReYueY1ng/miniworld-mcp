@@ -336,6 +336,14 @@ function M.ui_act_run(args)
         if type(method) ~= "string" or method == "" then
             return M.make_error("invoke requires method", "INVALID_PARAMS")
         end
+        local dangerous = {
+            remove = true, removefromparent = true, removefromparentandcleanup = true,
+            dispose = true, destroy = true, delete = true, clear = true,
+            close = true, exit = true, quit = true,
+        }
+        if dangerous[string.lower(method)] and args.confirm ~= true then
+            return M.make_error("invoke on '" .. method .. "' requires confirm=true", "CONFIRM_REQUIRED")
+        end
         if type(node[method]) ~= "function" then
             return M.make_error("target has no method " .. method, "NOT_SUPPORTED")
         end

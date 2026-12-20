@@ -336,12 +336,22 @@ def test_create_ui_project_delegates_every_call_to_official(client: SimpleNamesp
         " end } } end"
     )
 
-    kept = _dispatch(client, "create_ui_project", {"name": "Kept", "keep_open": True})
+    rejected = _dispatch(client, "create_ui_project", {"name": "Headless", "keep_open": True})
+    assert rejected.success is False, rejected.result
+    assert rejected.error.code == "INVALID_PARAMS"
+    assert client.lua.globals().UI_CREATE_ARGS is None
+
+    kept = _dispatch(
+        client,
+        "create_ui_project",
+        {"name": "Kept", "keep_open": True, "open_editor": True},
+    )
     assert kept.success is True, kept.result
     assert kept.result.ui_project.uiid == "delegated-ui"
     forwarded = client.lua.globals().UI_CREATE_ARGS
     assert forwarded.name == "Kept"
     assert forwarded.keep_open is True
+    assert forwarded.open_editor is True
 
     templated = _dispatch(client, "create_ui_project", {"name": "Shop", "template": "shop_panel"})
     assert templated.success is True, templated.result

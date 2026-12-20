@@ -10,12 +10,20 @@
 -- wedged the client on add_ui_node, so every create call is delegated.
 
 local MiniWorldMCP = M.MiniWorldMCP
+local make_error = M.make_error
 local with_session = M.with_session
 
 MiniWorldMCP.register('create_ui_project', with_session(function(args)
+    args = args or {}
+    if args.keep_open == true and args.open_editor ~= true then
+        return make_error(
+            "keep_open requires open_editor=true; headless UI node editing is not supported",
+            "INVALID_PARAMS"
+        )
+    end
     return M.official_tool(
         "luascript.ugc.mcp.tools.EditorProjectAssetTools",
         "create_ui_project",
-        args or {}
+        args
     )
 end))

@@ -427,7 +427,9 @@ def test_ui_mutation_guard_refuses_uneditable_model(client: SimpleNamespace) -> 
     assert client.lua.globals().RECEIVED.add_ui_node is None
 
 
-def test_ui_mutation_guard_allows_editable_model(client: SimpleNamespace) -> None:
+def test_ui_mutation_guard_refuses_headless_model_without_editor_ui(
+    client: SimpleNamespace,
+) -> None:
     client.lua.execute(
         "local model = { getUINodeData = function() return { pDevUINode = {} } end } "
         "FAKE_ENGINE.instances.UIEditorModelManager = { "
@@ -435,8 +437,58 @@ def test_ui_mutation_guard_allows_editable_model(client: SimpleNamespace) -> Non
     )
     result = _dispatch(client, "add_ui_node", {"uiid": "ui-1", "ui_type": "label"})
 
+    assert result.success is False
+    assert result.error.code == "SESSION_UNAVAILABLE"
+    assert "UI editor is not open" in result.error.message
+    assert client.lua.globals().RECEIVED.add_ui_node is None
+
+
+def test_ui_mutation_guard_allows_editable_model_with_editor_ui(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        "local model = { getUINodeData = function() "
+        "  return { pDevUINode = {}, children = { {} } } end } "
+        "FAKE_ENGINE.instances.UIEditorModelManager = { "
+        "  getEditorModel = function(_self, uiid) return model end } "
+        "local editor = {} "
+        "function editor:getName() return 'UIEditorNode' end "
+        "function editor:isVisible() return true end "
+        "function editor:numChildren() return 0 end "
+        "local root = {} "
+        "function root:getName() return '' end "
+        "function root:numChildren() return 1 end "
+        "function root:getChildAt(i) if i == 0 then return editor end end "
+        "GRoot = { getInstance = function() return root end }"
+    )
+    result = _dispatch(client, "add_ui_node", {"uiid": "ui-1", "ui_type": "label"})
+
     assert result.success is True, result.result
     assert client.lua.globals().RECEIVED.add_ui_node.uiid == "ui-1"
+
+
+def test_ui_mutation_guard_refuses_add_to_empty_root(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "local model = { getUINodeData = function() "
+        "  return { pDevUINode = {}, children = {} } end } "
+        "FAKE_ENGINE.instances.UIEditorModelManager = { "
+        "  getEditorModel = function(_self, uiid) return model end } "
+        "local editor = {} "
+        "function editor:getName() return 'UIEditorNode' end "
+        "function editor:isVisible() return true end "
+        "function editor:numChildren() return 0 end "
+        "local root = {} "
+        "function root:getName() return '' end "
+        "function root:numChildren() return 1 end "
+        "function root:getChildAt(i) if i == 0 then return editor end end "
+        "GRoot = { getInstance = function() return root end }"
+    )
+    result = _dispatch(client, "add_ui_node", {"uiid": "ui-1", "ui_type": "label"})
+
+    assert result.success is False
+    assert result.error.code == "SESSION_UNAVAILABLE"
+    assert "root is empty" in result.error.message
+    assert client.lua.globals().RECEIVED.add_ui_node is None
 
 
 def test_rpc_error_not_resolvable_maps_to_not_found(client: SimpleNamespace) -> None:

@@ -201,24 +201,25 @@ end
 
 local function skill_failure_reason(base, status)
     local details = {}
-    if type(status) == "table" then
-        if type(status.message) == "string" and status.message ~= "" then
-            details[#details + 1] = status.message
+    local function add(text)
+        if type(text) ~= "string" or text == "" then return end
+        for _, existing in ipairs(details) do
+            if existing == text then return end
         end
-        if type(status.code) == "string" and status.code ~= "" then
-            details[#details + 1] = status.code
-        end
+        details[#details + 1] = text
     end
-    if #details == 0 and type(M.get_skill_session_status) == "function" then
+    if type(status) == "table" then
+        add(status.message)
+        add(status.code)
+    end
+    if type(M.get_skill_session_status) == "function" then
         local ok, recorded = pcall(M.get_skill_session_status)
-        if ok and type(recorded) == "table"
-            and type(recorded.skill_session_error) == "string"
-            and recorded.skill_session_error ~= "" then
-            details[#details + 1] = recorded.skill_session_error
+        if ok and type(recorded) == "table" then
+            add(recorded.skill_session_error)
         end
     end
     if #details > 0 then
-        return base .. ": " .. table.concat(details, " | ")
+        return table.concat(details, " | ")
     end
     return base
 end
@@ -228,7 +229,15 @@ local function skill_session_ready()
     if not ok or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
         return false, "Skill session is not initialized"
     end
+    -- Bootstrap the shared session once if skill has not been started yet:
+    -- a valid backend starts here, and a missing backend records its root
+    -- cause in M.get_skill_session_status() for the error message below.
     local status_ok, status = pcall(bridge.GetStatus)
+    if not (status_ok and type(status) == "table" and status.ok == true)
+        and type(M.ensure_session) == "function" then
+        pcall(M.ensure_session)
+        status_ok, status = pcall(bridge.GetStatus)
+    end
     if not status_ok or type(status) ~= "table" or status.ok ~= true then
         return false, skill_failure_reason("Skill session is not initialized", status)
     end
@@ -244,7 +253,35 @@ local UI_MUTATION_TOOLS = {
     set_ui_component_property = true,
 }
 
-local function ensure_ui_editable(uiid)
+local function ui_editor_visible()
+    local ui = M.ui
+    if not ui or type(ui.groot) ~= "function" or type(ui.call) ~= "function" then
+        return false
+    end
+    local root = ui.groot()
+    if not root then return false end
+    local stack = { { node = root, depth = 0 } }
+    while #stack > 0 do
+        local item = table.remove(stack)
+        if item.depth <= 5 then
+            if ui.name(item.node) == "UIEditorNode" then
+                return ui.call(item.node, "isVisible") ~= false
+            end
+            local count = ui.call(item.node, "numChildren") or 0
+            if count > 0 and count <= 500 then
+                for index = 0, count - 1 do
+                    local child = ui.call(item.node, "getChildAt", index)
+                    if child then
+                        stack[#stack + 1] = { node = child, depth = item.depth + 1 }
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function ensure_ui_editable(uiid, tool_name)
     if type(uiid) ~= "string" or uiid == "" then
         return true
     end
@@ -276,16 +313,30 @@ local function ensure_ui_editable(uiid)
         return false, "UI project not resolvable or not open: " .. tostring(uiid), "NOT_FOUND"
     end
     local has_dev_root = false
+    local root = nil
     if type(model.getUINodeData) == "function" then
-        local ok_root, root = pcall(model.getUINodeData, model)
-        if ok_root and root ~= nil and root.pDevUINode ~= nil then
+        local ok_root, value = pcall(model.getUINodeData, model)
+        if ok_root and value ~= nil and value.pDevUINode ~= nil then
             has_dev_root = true
+            root = value
         end
     end
     if not has_dev_root then
         return false,
             "UI project is not open for editing; create it with open_editor=true before ui_node writes",
             "SESSION_UNAVAILABLE"
+    end
+    if not ui_editor_visible() then
+        return false,
+            "UI editor is not open; create the project with open_editor=true before ui_node writes",
+            "SESSION_UNAVAILABLE"
+    end
+    if tool_name == "add_ui_node" then
+        if type(root.children) ~= "table" or #root.children == 0 then
+            return false,
+                "UI project root is empty; create the project with a non-empty template (e.g. dialog_panel) before ui_node add",
+                "SESSION_UNAVAILABLE"
+        end
     end
     return true
 end
@@ -431,7 +482,7 @@ local function make_handler(name, entry)
             end
         end
         if entry.module == UI_TOOL_MODULE and UI_MUTATION_TOOLS[name] then
-            local ready, err, code = ensure_ui_editable(args.uiid)
+            local ready, err, code = ensure_ui_editable(args.uiid, name)
             if not ready then
                 return make_error(err, code or "SESSION_UNAVAILABLE")
             end
