@@ -316,7 +316,32 @@ def _install_shot_runtime(lua: Any, tmp_path: Path, png: bytes | None) -> None:
         """
         local root = TEST_ROOT .. "/"
         LuaInterface = { getStdioRoot = function() return root end }
-        gFunc_deleteStdioFile = function(path) TEST_DELETE(path) end
+        LAST_BINARY_PATH = nil
+        DELETED = {}
+        gFunc_readBinaryFile = function(relative, length)
+            LAST_BINARY_PATH = relative
+            local f = io.open(root .. relative, "rb")
+            if f == nil then return nil end
+            local data = f:read("*a")
+            f:close()
+            return data
+        end
+        gFunc_isStdioFileExist = function(relative)
+            local f = io.open(root .. relative, "rb")
+            if f == nil then return false end
+            f:close()
+            return true
+        end
+        gFunc_deleteStdioFile = function(relative)
+            table.insert(DELETED, "relative:" .. relative)
+            TEST_DELETE(root .. relative)
+            return true
+        end
+        gFunc_deleteFileByFullPath = function(full)
+            table.insert(DELETED, "full:" .. full)
+            TEST_DELETE(full)
+            return true
+        end
         PENDING = {}
         threadpool = {
             delayed = {},
@@ -397,6 +422,10 @@ def test_lua_fgui_shot_returns_png_base64_in_deferred_reply(
     assert result["image_mime"] == "image/png"
     assert result["cleaned"] is True
     assert not Path(result["path"]).exists()
+    assert client.lua.eval("LAST_BINARY_PATH") == result["relative"]
+    assert result["relative"].startswith("data/http/") and not result["relative"].startswith("/")
+    deleted = client.lua.eval('table.concat(DELETED, "|")').split("|")
+    assert f"relative:{result['relative']}" in deleted
     assert base64.b64decode(result["image_base64"]) == png
 
 
@@ -428,6 +457,20 @@ def test_lua_fgui_shot_timeout_reports_inline_error(
     assert reply["result"]["pending"] is True
     assert "capture timed out" in reply["result"]["inline_error"]
     assert reply["result"]["image_base64"] is None
+
+
+def test_lua_fgui_shot_timeout_keeps_the_partial_file(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    _install_shot_runtime(client.lua, tmp_path, PNG[:8])
+
+    marker = _dispatch(client, "fgui_shot", {"scope": "ui"})
+    reply = _run_deferred(client, marker)
+
+    result = reply["result"]
+    assert "capture timed out" in result["inline_error"]
+    assert result["cleaned"] is None
+    assert Path(result["path"]).exists()
 
 
 def test_registry_sends_the_deferred_shot_response_with_its_tag(

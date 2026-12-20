@@ -190,7 +190,8 @@ MCP image block and strips the base64 from the text summary (which reports
 disk. Images larger than one chunk are sent as chunk events and reassembled by
 the host. When capture times out the envelope records `inline_error` instead.
 The temporary capture files are deleted after the PNG has been read (the result
-carries `cleaned=true`), and a late fallback capture is suppressed.
+carries `cleaned=true`), and a late fallback capture is suppressed. Failed or
+timed-out captures are left on disk for inspection.
 `inline=false` skips the wait and returns the `path`/`fallback_path` envelope
 without deleting the files, for callers that poll the game files themselves.
 Details: `knowledge/ui-agent/`, served over MCP as

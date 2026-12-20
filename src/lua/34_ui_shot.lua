@@ -148,40 +148,44 @@ local function clear_overlay(handle)
     end
 end
 
----@param path string
+---@param full string
+---@param relative string
 ---@return boolean
-local function file_exists(path)
-    -- The engine writes with native path handling; Lua's io.open on the same
-    -- "C:/..." string is sandboxed and misses the file. gFunc_isFileExist is the
-    -- game's own check and sees what the writer wrote.
-    local native = rawget(_G, "gFunc_isFileExist")
-    if type(native) == "function" then
-        local ok, exists = pcall(native, path)
-        if ok and exists == true then
+local function file_exists(full, relative)
+    for _, name in ipairs({ "gFunc_isStdioFileExist", "gFunc_isFileExist" }) do
+        local native = rawget(_G, name)
+        if type(native) == "function" then
+            local ok, exists = pcall(native, relative)
+            if ok and exists == true then
+                return true
+            end
+        end
+    end
+    local io_lib = rawget(_G, "io")
+    if type(io_lib) == "table" and type(io_lib.open) == "function" then
+        local ok, handle = pcall(io_lib.open, full, "rb")
+        if ok and handle ~= nil then
+            handle:close()
             return true
         end
     end
-    local handle = io.open(path, "rb")
-    if handle == nil then
-        return false
-    end
-    handle:close()
-    return true
+    return false
 end
 
----@param path string
+---@param full string
+---@param relative string
 ---@return string|nil
-local function read_file(path)
+local function read_file(full, relative)
     local binary = rawget(_G, "gFunc_readBinaryFile")
     if type(binary) == "function" then
-        local okBinary, data = pcall(binary, path, 0)
+        local okBinary, data = pcall(binary, relative, 0)
         if okBinary and type(data) == "string" and #data > 0 then
             return data
         end
     end
     local io_lib = rawget(_G, "io")
     if type(io_lib) == "table" and type(io_lib.open) == "function" then
-        local okOpen, handle = pcall(io_lib.open, path, "rb")
+        local okOpen, handle = pcall(io_lib.open, full, "rb")
         if okOpen and handle ~= nil then
             local okRead, data = pcall(function()
                 return handle:read("*a")
@@ -196,7 +200,7 @@ local function read_file(path)
     end
     local text = rawget(_G, "gFunc_readTxtFile")
     if type(text) == "function" then
-        local okText, data = pcall(text, path)
+        local okText, data = pcall(text, relative)
         if okText and type(data) == "string" then
             return data
         end
@@ -204,10 +208,11 @@ local function read_file(path)
     return nil
 end
 
----@param path string
+---@param full string
+---@param relative string
 ---@return string|nil
-local function read_png(path)
-    local data = read_file(path)
+local function read_png(full, relative)
+    local data = read_file(full, relative)
     if type(data) ~= "string" or #data < #PNG_MAGIC + #PNG_IEND then
         return nil
     end
@@ -220,45 +225,50 @@ local function read_png(path)
     return data
 end
 
----@param path string
-local function remove_file(path)
-    local stdio = rawget(_G, "gFunc_deleteStdioFile")
-    if type(stdio) == "function" then
-        pcall(stdio, path)
-    end
+---@param full string
+---@param relative string
+local function remove_file(full, relative)
     local full_delete = rawget(_G, "gFunc_deleteFileByFullPath")
     if type(full_delete) == "function" then
-        pcall(full_delete, path)
+        pcall(full_delete, full)
+    end
+    local stdio = rawget(_G, "gFunc_deleteStdioFile")
+    if type(stdio) == "function" then
+        pcall(stdio, relative)
     end
     local os_lib = rawget(_G, "os")
     if type(os_lib) == "table" and type(os_lib.remove) == "function" then
-        pcall(os_lib.remove, path)
+        pcall(os_lib.remove, full)
     end
 end
 
 ---@param full string
 ---@param fallback_full string
-local function cleanup_capture(full, fallback_full)
-    remove_file(full)
-    remove_file(fallback_full)
+---@param relative string
+---@param fallback_relative string
+local function cleanup_capture(full, fallback_full, relative, fallback_relative)
+    remove_file(full, relative)
+    remove_file(fallback_full, fallback_relative)
 end
 
 ---@param pool table
 ---@param primary string
+---@param primary_relative string
 ---@param fallback string
+---@param fallback_relative string
 ---@param seconds number
 ---@return string|nil
 ---@return string|nil
-local function wait_png(pool, primary, fallback, seconds)
+local function wait_png(pool, primary, primary_relative, fallback, fallback_relative, seconds)
     local start = os.time()
     local polls = 0
     local max_polls = math.max(1, math.floor(seconds * 10))
     while true do
-        local data = read_png(primary)
+        local data = read_png(primary, primary_relative)
         if data ~= nil then
             return data, primary
         end
-        data = read_png(fallback)
+        data = read_png(fallback, fallback_relative)
         if data ~= nil then
             return data, fallback
         end
@@ -268,11 +278,11 @@ local function wait_png(pool, primary, fallback, seconds)
         polls = polls + 1
         pump(pool, 2)
     end
-    data = read_png(primary)
+    data = read_png(primary, primary_relative)
     if data ~= nil then
         return data, primary
     end
-    data = read_png(fallback)
+    data = read_png(fallback, fallback_relative)
     if data ~= nil then
         return data, fallback
     end
@@ -284,8 +294,9 @@ end
 --- so it is never used for a full-screen shot.
 ---@param node any
 ---@param full string
+---@param relative string
 ---@return boolean, string|nil
-local function capture_node(node, full)
+local function capture_node(node, full, relative)
     local utils = rawget(_G, "ccUtils")
     if utils == nil or type(utils.captureNode) ~= "function" or type(utils.saveRainbowTexture2D) ~= "function" then
         return false, "ccUtils.captureNode unavailable"
@@ -305,7 +316,7 @@ local function capture_node(node, full)
     if not ok then
         return false, tostring(callErr)
     end
-    return done and file_exists(full) or false, saveError
+    return done and file_exists(full, relative) or false, saveError
 end
 
 local function deliver_image(reply, tag, result, encoded)
@@ -348,7 +359,17 @@ local function deliver_image(reply, tag, result, encoded)
     reply(M.make_success(result))
 end
 
-local function schedule_capture(pool, capture, overlay, scope, full, fallback_full, state)
+local function schedule_capture(
+    pool,
+    capture,
+    overlay,
+    scope,
+    full,
+    fallback_full,
+    relative,
+    fallback_relative,
+    state
+)
     if pool == nil or type(pool.delay) ~= "function" then
         return false
     end
@@ -363,8 +384,8 @@ local function schedule_capture(pool, capture, overlay, scope, full, fallback_fu
     end
     if scope ~= "node" then
         pcall(pool.delay, pool, 1.8, function()
-            if not (state and state.done) and not file_exists(full) then
-                capture_node(ui.groot(), fallback_full)
+            if not (state and state.done) and not file_exists(full, relative) then
+                capture_node(ui.groot(), fallback_full, fallback_relative)
             end
         end)
     end
@@ -430,7 +451,7 @@ function M.ui_shot_run(args)
     --- capture is scheduled on the game loop and the caller polls the path.
     local function capture()
         if scope == "node" then
-            capture_node(node, full)
+            capture_node(node, full, relative)
         else
             local snapshotMgr = rawget(_G, "Snapshot")
             if snapshotMgr ~= nil and type(snapshotMgr.doSnapshotWithCompress) == "function" then
@@ -473,19 +494,37 @@ function M.ui_shot_run(args)
     end
 
     if inline and pool ~= nil and type(pool.work) == "function" and type(pool.wait) == "function" then
-        if not schedule_capture(pool, capture, overlay, scope, full, fallback_full, capture_state) then
+        if not schedule_capture(
+            pool,
+            capture,
+            overlay,
+            scope,
+            full,
+            fallback_full,
+            relative,
+            fallback_relative,
+            capture_state
+        ) then
             capture()
         end
         return {
             __deferred = function(reply, tag)
                 local okStart, started, startError = pcall(pool.work, pool, function()
                     local okWork, failure = pcall(function()
-                        local data, used_path = wait_png(pool, full, fallback_full, SHOT_WAIT_SECONDS)
+                        local data, used_path = wait_png(
+                            pool,
+                            full,
+                            relative,
+                            fallback_full,
+                            fallback_relative,
+                            SHOT_WAIT_SECONDS
+                        )
                         capture_state.done = true
-                        cleanup_capture(full, fallback_full)
                         local result = result_envelope()
                         if data ~= nil then
+                            cleanup_capture(full, fallback_full, relative, fallback_relative)
                             result.path = used_path or result.path
+                            result.relative = used_path == fallback_full and fallback_relative or relative
                             result.bytes = #data
                             result.cleaned = true
                             deliver_image(reply, tag, result, base64_encode(data))
@@ -493,6 +532,8 @@ function M.ui_shot_run(args)
                             result.inline_error = "capture timed out after "
                                 .. SHOT_WAIT_SECONDS
                                 .. "s; no complete PNG returned from Lua"
+                            result.path = full
+                            result.relative = relative
                             reply(M.make_success(result))
                         end
                     end)
@@ -511,21 +552,34 @@ function M.ui_shot_run(args)
     end
 
     if inline then
-        if not schedule_capture(pool, capture, overlay, scope, full, fallback_full, capture_state) then
+        if not schedule_capture(
+            pool,
+            capture,
+            overlay,
+            scope,
+            full,
+            fallback_full,
+            relative,
+            fallback_relative,
+            capture_state
+        ) then
             capture()
         end
-        local data = read_png(full)
+        local data = read_png(full, relative)
         local used_path = full
+        local used_relative = relative
         if data == nil then
-            data = read_png(fallback_full)
+            data = read_png(fallback_full, fallback_relative)
             used_path = fallback_full
+            used_relative = fallback_relative
         end
         capture_state.done = true
-        cleanup_capture(full, fallback_full)
         local result = result_envelope()
         if data ~= nil then
+            cleanup_capture(full, fallback_full, relative, fallback_relative)
             result.pending = false
             result.path = used_path
+            result.relative = used_relative
             result.bytes = #data
             result.image_mime = "image/png"
             result.image_base64 = base64_encode(data)
@@ -536,7 +590,17 @@ function M.ui_shot_run(args)
         return M.make_success(result)
     end
 
-    if not schedule_capture(pool, capture, overlay, scope, full, fallback_full, capture_state) then
+    if not schedule_capture(
+        pool,
+        capture,
+        overlay,
+        scope,
+        full,
+        fallback_full,
+        relative,
+        fallback_relative,
+        capture_state
+    ) then
         capture()
     end
     return M.make_success(result_envelope())

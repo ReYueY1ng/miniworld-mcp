@@ -88,7 +88,8 @@ base64 from the text summary and returns an MCP image block with `bytes` and
 `miniworld_mcp_image_chunk` events before the final response and reassembled by
 the host, so they stay below the server's per-frame message limit. After the
 PNG has been read the Lua client deletes the temporary capture files and sets
-`cleaned=true`; a late fallback capture is suppressed.
+`cleaned=true`; a late fallback capture is suppressed. Failed or timed-out
+captures are left on disk for inspection.
 `inline=false` skips the wait, returns the path envelope (`pending=true`) and
 leaves the files for polling. When capture times out, the envelope carries
 `inline_error` instead of an image.
