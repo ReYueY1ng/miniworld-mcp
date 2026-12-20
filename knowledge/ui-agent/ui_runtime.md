@@ -1,6 +1,8 @@
-# ui-agent tool contract
+# fgui facade contract (formerly ui-agent)
 
-All tools return `{success: true, result: ...}` or
+All tools are exposed through the `fgui` facade: call `fgui` with `action=session|snapshot|find|hit|act|wait|shot|events|screen|probe|key`; sub-actions use `op`. The `ui_*` names below are historical section names from the standalone ui-agent plugin, not advertised MCP tool names.
+
+All calls return `{success: true, result: ...}` or
 `{success: false, result: "<message>", error: {code, message}}`.
 Codes used: `STALE_REF`, `CONFIRM_REQUIRED`, `INVALID_PARAMS`,
 `NOT_SUPPORTED`, `XPCALL_FAILED`, `TOOL_UNAVAILABLE`, `NOT_FOUND`, `TIMEOUT`,
@@ -13,71 +15,78 @@ Codes used: `STALE_REF`, `CONFIRM_REQUIRED`, `INVALID_PARAMS`,
  "text": "背包", "rect": {"x": 100, "y": 50, "w": 80, "h": 30}}
 ```
 
-`ui_act` accepts the whole object or `{"ref": ..., "path": ...}`. Resolution walks
+`fgui action=act` accepts the whole object or `{"ref": ..., "path": ...}`. Resolution walks
 `path` first (stable within one screen) and then verifies `ref`, so a ref from a
 screen that is gone fails with `STALE_REF` instead of clicking the wrong node.
 
-## ui_session
+## fgui action=session
 
 `{}` — read-only capability probe. Returns `caps` (`fgui`, `capture_node`,
 `snapshot_mgr`, `grich`, `stdio_root`, `threadpool_wait`). There is no
-observe/control lease: `ui_act` and the mutating `ui_screen` actions write
-directly.
+observe/control lease: `fgui action=act` and the mutating `fgui action=screen`
+actions write directly.
 
-## ui_snapshot
+## fgui action=snapshot
 
 `{ref?, max_depth?=6, max_nodes?=250, filter?: "interactive", mode?: "diff"}`.
-Returns `epoch`, `size`, `count`, `truncated`, `nodes` (with `depth`,
-`interactive`) and, for `mode="diff"`, `{added, removed, changed}` as uid lists.
-The first call after load has no previous snapshot, so `diff` is null.
+Returns `epoch`, `size` (`{w,h}` from root width/height or x/y), `count`,
+`truncated`, `nodes` (with `depth`, `interactive`) and, for `mode="diff"`,
+`{added, removed, changed}` as uid lists. The first call after load has no
+previous snapshot, so `diff` is null.
 
 `root` selects the tree to walk: `all` iterates every FGUI root (`groot`, `miniuiscene`,
 `fgui`) and prefixes paths with the root name (`miniuiscene/3/0`), so refs from such a snapshot
 resolve back through the same prefix.
 
-## ui_find
+## fgui action=find
 
-`{name?, id?, text?, cls?, limit?=50, depth?=8}` — plain substring matching
-(`string.find` with `plain=true`). Returns `matches` and `count`.
+`{name?, id?, text?, cls?, limit?=200, depth?=16, max_nodes?}` — plain substring
+matching (`string.find` with `plain=true`). `max_nodes` defaults to
+`max(20000, limit*100)`. Returns `matches` and `count`.
 
-## ui_hit
+## fgui action=hit
 
 `{x, y}` — `GRoot:getObjByPos({x,y})` returns the topmost node a real touch lands on, as a ref.
 Use it before clicking when a node's handler may live on a child (hub cards) or when a full-screen
 guide may be eating the touch.
 
-## ui_act
+## fgui action=act
 
-`{target: ref, op: "click"|"set"|"focus"|"scroll"|"back", text?, confirm?, x?, y?}`.
+`{target: ref, op: "click"|"set"|"focus"|"scroll"|"back"|"invoke"|"emit", text?, confirm?, notify?, blur?, settle_ms?, method?, event?, data?, x?, y?}`.
 
-`op` 是节点上的动作；`action` 是 facade 选择器（`action=act`），两者不能共名——
-早期版本把子动作也叫 `action`，被 facade 吃掉后**每次 set 都退化成 click**，
-这也是登录密码框「设置了却没字」的真正原因。`set` 会先 `setFocus(true)` 再 `setText`；
-`notified` 表示能否触发 `onChanged`（当前绑定需要 UIEvent userdata，Lua 侧派发不了，
-所以依赖 TextChange 的界面要在 set 之后自己点一下搜索/提交）。
-`click` uses `GRoot:getInputProcessor():simulateClick(node)`, `set` uses
-`setText` then `setTitle`, `focus` uses `setFocus`, `scroll` uses the node's
-scroll pane. `back` ignores the target and calls `MiniUIManager:OnAccelKey_Escape`. Guarded words (购买/充值/支付/删除/发布/退出/分享/解散/举报/清空 in
-text or name) require `confirm=true`. There is no observe/control gate: writing
-(`click`, `set`, `focus`, `scroll`, `back`, `invoke`, `emit`) works directly.
+`op` is the node action; `action` is the facade selector (`action=act`).
+`click` uses `GRoot:getInputProcessor():simulateClick(node)`; `set` writes both
+`setText`/`setTitle` and the native `getFuiInput():setText` buffer (when
+present), and with `notify=true` dispatches `UIEventType_TextChange` +
+`UIEventType_LostFocus` via `GObject:dispatchEvent` (falling back to keyed
+dispatcher calls, reported as `fired.dispatch_via`). `focus` uses `setFocus`,
+`scroll` uses the node's scroll pane, `back` ignores the target and calls
+`MiniUIManager:OnAccelKey_Escape`. `invoke` calls `node[method](node, text?)`;
+`emit` dispatches `event` (name or id) with optional `data`. Guarded words
+(购买/充值/支付/删除/发布/退出/分享/解散/举报/清空 in text or name) require
+`confirm=true`, and dangerous invoke methods also require `confirm=true`.
+There is no observe/control gate: writing works directly.
 
-## ui_wait
+## fgui action=wait
 
 `{target, condition: "exists"|"visible"|"gone"|"text", text?, timeout_ms?=2000}`.
 `target` 传 `snapshot`/`find` 返回的整条 `{ref, path}` 对象；只带 `ref` 时按 uid 全树搜
 （预算 20000），过期 ref 回 `STALE_REF`，重新 `find` 再传。
-The game attempts a frame-yielding wait; when `threadpool.wait` does not yield
-(reply carries `supported: false`) the host polls `ui_probe` every 100 ms until
-the deadline and marks `timed_out`.
+Condition is validated before target resolution; an invalid condition is an
+`INVALID_PARAMS` failure. The game attempts a frame-yielding wait; when
+`threadpool.wait` does not yield the reply carries `supported: false` and a
+hint to poll `fgui action=probe` from the host. Timeout is clamped to 30s.
 
-## ui_shot
+## fgui action=shot
 
 `{scope: "ui"|"node"|"screen", target?, overlay?=false, hide_ui?=false, inline?=true, width?, height?}`.
-`ui` captures `GRoot:displayObject()` through `ccUtils.captureNode` (3 args);
-`node` the target's display object; `screen` uses
-`Snapshot:doSnapshotWithCompress`. `screen` uses `GRoot:getSize()` when `width`/`height` are omitted (0×0 writes nothing).
+`ui` and `screen` use `Snapshot:doSnapshotWithCompress` with UI (a
+`capture_node` fallback runs if the snapshot never lands); `screen` honors
+`hide_ui=true` to capture without FGUI; `node` rasterizes the target's display
+object via `ccUtils.captureNode`. Default `width`/`height` come from
+`GRoot:getSize()` (`x`/`y` or `width`/`height`), falling back to 1280×720.
 The PNG lands at
-`<LuaInterface:getStdioRoot()>data/http/uiagent_<ts>_<n>.png`. With `overlay`
+`<LuaInterface:getStdioRoot()>data/http/fgui_<ts>_<seq>.png`. With `overlay`
 the game draws numbered `GGraph` boxes on the root, waits two frames, captures,
 then removes them. `inline` defaults to true: the Lua client schedules the
 capture, waits for the complete PNG (up to 5s, `path` then `fallback_path`) and
@@ -85,8 +94,9 @@ returns the PNG bytes as base64 in the same response (`image_base64`,
 `image_mime`, `bytes`, `pending=false`); encoding prefers
 `Rainbow.Crypto.CryptoCodec.EncodeBase64` (falling back to pure Lua when
 unavailable or returning false). The host validates the PNG, strips the
-base64 from the text summary and returns an MCP image block with `bytes` and
-`sha256`; it never reads capture files from disk. Large images are sent as
+base64 from the text summary and returns an MCP image block plus
+`structuredContent` with `bytes`, `sha256`, `width` and `height`; it never
+reads capture files from disk. Large images are sent as
 `miniworld_mcp_image_chunk` events before the final response and reassembled by
 the host, so they stay below the server's per-frame message limit. After the
 PNG has been read the Lua client deletes the temporary capture files and sets
@@ -96,7 +106,7 @@ captures are left on disk for inspection.
 leaves the files for polling. When capture times out, the envelope carries
 `inline_error` instead of an image.
 
-## ui_events
+## fgui action=events
 
 `{op: "poll"|"clear"|"subscribe"|"unsubscribe"}` (`op` is the sub-action; `action`
 is the facade selector). One `TouchBegin` listener on GRoot records
@@ -104,9 +114,10 @@ is the facade selector). One `TouchBegin` listener on GRoot records
 `dropped`, `clear` empties it and reports `cleared`, and `subscribe`/`unsubscribe`
 install or remove the listener.
 
-## ui_screen
+## fgui action=screen
 
 `{op: "list"|"open"|"close"|"show"|"hide", name?, pkgpath?, classlua?, param?}`.
+An unknown `op` is `INVALID_PARAMS` before any name check.
 `list` walks GRoot's children. Mutations go through `MiniUIManager`; `open`
 needs the `pkgpath` and `classlua` the game's own `MiniUIManager:OpenUI` call
 uses.
@@ -224,7 +235,7 @@ path `3/1/5/2/0/7/0/9`，`miniui.GTextInput`）执行 `op=set notify=true text=A
   `edit`（GTextInput），代码里没有截断；窄控件上中文是宽字形，回显可能只剩前 7 个字符
   （如「FGUI试作界」），但 `getText()` 与保存值是完整的「FGUI试作界面」。不要按回显判断写丢：
   看 `op=set` 返回的 `text_after`、snapshot 的 `text`，或保存后看列表里的名字。
-- **旧 ref 会过期**：`fgui_wait`/`act`/`shot` 的 `target` 用最新 `find`/`snapshot` 返回的整条
+- **旧 ref 会过期**：`fgui action=wait|act|shot` 的 `target` 用最新 `find`/`snapshot` 返回的整条
   `{ref, path}`；只给旧 `ref` 回 `STALE_REF`（`resolve` 会先按 path，再按 uid 全树搜）。
-  截图要等图回来时，`fgui_shot` 默认 inline 已经把 PNG 作为图像块随同一次返回，文本信封里
+  截图要等图回来时，`fgui action=shot` 默认 inline 已经把 PNG 作为图像块随同一次返回，文本信封里
   `pending=false`；只有 `inline=false` 才是两阶段（先 `pending=true`，再由调用方轮询 `path`/`fallback_path`）。

@@ -441,9 +441,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             "or a plain NewPrefab by classType. The official path falls back "
             "to fallback_template_id or fallback_classType when the official "
             "template is not found. UUID is auto-generated. "
-            "For template/kind prefabs prefer create_prefab_from_template, "
-            "create_block_prefab, create_item_prefab, create_object_prefab or "
-            "create_official_prefab_copy, which use the official template pipeline."
+            "Use the create_prefab facade source selector "
+            "(empty|template|block|item|object|official) to choose the pipeline; "
+            "template/kind creation delegates to the official template tools."
         ),
         params=(
             Param("name", "str", default="new_prefab", description="Prefab name."),
@@ -1113,9 +1113,11 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         open_world=False,
         event="create_ui_project",
         description=(
-            "Create a map UI project. By default the project is created "
-            "headlessly; pass open_editor=true to show the UI editor. "
-            "The project is saved and optionally closed after creation."
+            "Create a map UI project through the official "
+            "EditorProjectAssetTools implementation. By default the project is "
+            "created headlessly; pass open_editor=true to show the UI editor. "
+            "The project is saved and optionally closed after creation. Use "
+            "ui_node actions only after the project is resolvable and editable."
         ),
         params=(
             Param("owid", "int", default=_UNSET, description="Owner world id."),
@@ -1142,8 +1144,8 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "bool",
                 default=False,
                 description=(
-                    "Keep the project open after a headless create so add_ui_node "
-                    "and set_ui_* can edit it without reopening."
+                    "Keep the project open after a headless create so "
+                    "ui_node action=add and ui_set can edit it without reopening."
                 ),
             ),
             Param(
@@ -1629,7 +1631,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             "Read debug logs from the UGC VisualCode/Trigger debug system. "
             "Returns structured log entries with event traces, action "
             "results and error info. Debug logging must be enabled in the "
-            "game first (DebugLog panel or SetOpenDebug(true))."
+            "game first from the in-game DebugLog panel."
         ),
         params=(
             Param("level", "int", default=_UNSET, description="Log level filter."),
@@ -1744,7 +1746,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         idempotent=False,
         open_world=False,
         event="fgui_act",
-        description="Act on a node: op=click|set|focus|scroll|back (default click). set focuses the node, writes the text and fires the change event. Guarded words (购买/充值/支付/删除/发布/退出/分享/解散/举报/清空) need confirm=true. op=set only writes the widget's own text: scene-editor numeric fields (*_input_txt) do not commit from setText; drive their keypad (click *_input_mask, digits, then numberInputMask) or the +/- step buttons (width_add_btn etc).",
+        description="Act on a node: op=click|set|focus|scroll|back|invoke|emit (default click). set focuses the node, writes the text and fires the change event; invoke calls a method on the node; emit dispatches a UIEventType_* event. Guarded words (购买/充值/支付/删除/发布/退出/分享/解散/举报/清空) need confirm=true, and dangerous invoke methods also require confirm=true. op=set only writes the widget's own text: scene-editor numeric fields (*_input_txt) do not commit from setText; drive their keypad (click *_input_mask, digits, then numberInputMask) or the +/- step buttons (width_add_btn etc).",
         params=(
             Param(
                 "target",

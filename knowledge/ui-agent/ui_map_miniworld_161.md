@@ -1,7 +1,7 @@
 # MiniWorld 1.61.0 — runtime UI map (drive-verified with ui-agent)
 
 Captured 2026-12-16 on instabox-app-testing (wine, 1280×720, account 2089540493).
-Every path below is a `ui_snapshot` path from `FGUI_STRATA_OUTMAP` downward; screenshots and the raw
+Every path below is a `fgui action=snapshot` path from `FGUI_STRATA_OUTMAP` downward; screenshots and the raw
 trees are in `evidence/2026-12-16/`.
 
 ## Root layout
@@ -17,7 +17,7 @@ trees are in `evidence/2026-12-16/`.
 | 4 | `FGUI_STRATA_DIALOG` | modal dialogs, load loops |
 | 5 | `FGUI_STRATA_TOOLTIP` | tooltips, tips |
 
-`ui_screen(action="list")` returns these six with refs, rects and child counts.
+`fgui action=screen op="list"` returns these six with refs, rects and child counts.
 
 ## Lobby screens (stratum 1)
 
@@ -53,20 +53,20 @@ Panels opened from the HUD:
 
 ## Driving notes
 
-- Prefer `ui_hit(x, y)` at a node's rect centre to find the object a real touch lands on, then click
+- Prefer `fgui action=hit x=… y=…` at a node's rect centre to find the object a real touch lands on, then click
   that object. Examples: the hub card only opened on its `n52` image; the 3.0 dialog only closed on the
   `m2_closeBtn` button itself.
 - Full-screen `*_mask` / `*_guide` components stay on top with `visible=true`; if clicks vanish, snapshot
-  the top strata and look for one, or use `ui_act(action="back")` (routes to
+  the top strata and look for one, or use `fgui action=act op="back"` (routes to
   `MiniUIManager:OnAccelKey_Escape`).
-- `ui_shot(scope="ui")` is FGUI-only (the 3D frame is white); `scope="screen"` captures the whole frame
-  through `Snapshot:doSnapshotWithCompress` and needs a real width/height (the tool now defaults to
-  `GRoot:getSize()`).
+- `fgui action=shot scope="ui"` is the composited FGUI frame; `scope="screen"` uses
+  `Snapshot:doSnapshotWithCompress` and honors `hide_ui=true` to capture without FGUI; both default to
+  `GRoot:getSize()` dimensions.
 
 ## 可视化代码编辑器（触发器）— GRoot 直接子节点
 
 打开方式：`SceneEditorMainframeAutoGen/editorToolFrame/rightFrame/btn_vscode`（`3/15/1/0`）。
-**必须按 ref 点按钮本身**，用 `ui_hit` 会落到图标子节点、事件不触发，视图就不会创建。
+**必须按 ref 点按钮本身**，用 `fgui action=hit` 会落到图标子节点、事件不触发，视图就不会创建。
 
 | path | 节点 | 说明 |
 |---|---|---|
@@ -82,6 +82,6 @@ Panels opened from the HUD:
 | `7/14` | `playBtn` | 在编辑器内试运行 |
 | `7/15/2` | `actorName/name` | 当前触发器组名（默认「触发器组 1」） |
 
-`ui_snapshot root="all"` 会遍历 `ui.roots()` 暴露的所有根（`groot`、`miniuiscene`、`fgui`），
+`fgui action=snapshot root="all"` 会遍历 `ui.roots()` 暴露的所有根（`groot`、`miniuiscene`、`fgui`），
 路径前缀是根名；当前的触发器编辑器就在 `groot` 下，不需要额外根，但这个参数能兜住
 「UI 挂到另一个 MiniUI scene」的情况。

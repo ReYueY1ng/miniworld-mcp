@@ -353,6 +353,28 @@ local function official_tool(module_name, symbol, args)
     return make_success(result)
 end
 
+local function refresh_prefab_nodecount(result, args)
+    local meta = result.prefab
+    local uuid = meta.uuid or (args and args.uuid)
+    if type(uuid) ~= "string" or uuid == "" then return end
+    local get_inst = rawget(_G, "GetInst")
+    local mgr = type(get_inst) == "function" and get_inst("ScenePrefabMgr") or nil
+    if not mgr or type(mgr.GetPrefabByUUID) ~= "function" then return end
+    local libdir = meta.libdir or (args and args.libdir)
+    if not libdir and type(mgr.GenMapDefaultLibDir) == "function" then
+        local owid = type(M.get_current_owid) == "function" and M.get_current_owid() or nil
+        if owid and owid ~= 0 then
+            local ok_dir, value = pcall(mgr.GenMapDefaultLibDir, mgr, owid)
+            if ok_dir then libdir = value end
+        end
+    end
+    if not libdir then return end
+    local ok_prefab, prefab = pcall(mgr.GetPrefabByUUID, mgr, libdir, uuid)
+    if not ok_prefab or not prefab or type(M.count_nodes) ~= "function" then return end
+    local ok_count, count = pcall(M.count_nodes, prefab.root)
+    if ok_count and type(count) == "number" then meta.nodecount = count end
+end
+
 local function init_session_payload(fallback_owid)
     local mgr = GetInst("ScenePrefabMgr")
     local owid = type(M.get_current_owid) == "function" and M.get_current_owid() or fallback_owid
@@ -422,6 +444,10 @@ local function make_handler(name, entry)
         local ok, result = pcall(def.run, args)
         if not ok then
             return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
+        end
+        if type(result) == "table" and type(result.prefab) == "table"
+            and result.prefab.uuid ~= nil and result.prefab.nodecount ~= nil then
+            refresh_prefab_nodecount(result, args)
         end
         if type(result) == "table" and result.__rpc_error ~= nil then
             if name == "init_session" then

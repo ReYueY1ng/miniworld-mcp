@@ -150,6 +150,93 @@ local function PrefabSaveStatus(mgr, libdir, uuid)
     }
 end
 
+local function ShouldRegisterModDef(prefab)
+    if not prefab or not ObjType or not prefab.classType then return false end
+    if prefab.classType == ObjType.Player or prefab.classType == ObjType.Entity
+        or prefab.classType == ObjType.Projectile then
+        return false
+    end
+    return ObjType2ModType and ObjType2ModType[prefab.classType] ~= nil
+end
+
+local function RegisterResourceBackpackCallback(prefab, prefabType)
+    if not prefab or not prefab.uuid then return nil end
+    local resourceUIHelp = GetInst and GetInst("ResourceUIHelp") or nil
+    if not resourceUIHelp or not resourceUIHelp.SetNewPrefabCallBack then
+        return "ResourceUIHelp not available"
+    end
+    local logicId = prefab.uuid
+    local previousCallback
+    if resourceUIHelp.GetNewPrefabCallBack then
+        previousCallback = resourceUIHelp:GetNewPrefabCallBack(logicId)
+    end
+    resourceUIHelp:SetNewPrefabCallBack(logicId, function()
+        if previousCallback then
+            local prevOk, prevErr = pcall(previousCallback)
+            if not prevOk and MiniLog then
+                MiniLog("[MCP] previous prefab callback failed", logicId, tostring(prevErr))
+            end
+        end
+        local ok, err = pcall(function()
+            local sceneProjectMgr = GetInst and GetInst("SceneProjectMgr")
+            local project = sceneProjectMgr and sceneProjectMgr.FindProject
+                and sceneProjectMgr:FindProject(logicId) or prefab
+            local modType = prefabType
+            if project and project.classType and ObjType2ModType then
+                modType = ObjType2ModType[project.classType]
+            end
+            local cfgId = 0
+            if project and ShouldRegisterModDef(project) and ModPackEditorMgr
+                and ModPackEditorMgr.GetInstancePtr and modType then
+                local editorMgr = ModPackEditorMgr:GetInstancePtr()
+                if editorMgr then
+                    if editorMgr.GetAllocatedId then
+                        local allocatedId = editorMgr:GetAllocatedId(logicId)
+                        cfgId = tonumber(allocatedId) or 0
+                    end
+                    if (not cfgId or cfgId <= 0) and editorMgr.AddModDefByResId then
+                        local newCfgId = editorMgr:AddModDefByResId(modType, logicId)
+                        cfgId = tonumber(newCfgId) or 0
+                    end
+                    if cfgId <= 0 and project.AddModDef then
+                        local fallbackCfgId = project:AddModDef()
+                        cfgId = tonumber(fallbackCfgId) or 0
+                        if cfgId > 0 and MiniLog then
+                            MiniLog("[MCP] register prefab mod def fallback", logicId,
+                                tostring(modType), tostring(cfgId))
+                        end
+                    end
+                    if cfgId > 0 and editorMgr.SaveWorldIds then
+                        local ugcMgr = UGCGetInst and UGCGetInst("UGCMgr")
+                        local owid = ugcMgr and ugcMgr.GetCurOwid and ugcMgr:GetCurOwid()
+                        if owid then
+                            pcall(function() editorMgr:SaveWorldIds(owid) end)
+                        end
+                    end
+                    if cfgId <= 0 and MiniLog then
+                        MiniLog("[MCP] register prefab mod def failed", logicId, tostring(modType))
+                    end
+                end
+            end
+            local resourceDataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
+            if resourceDataMgr and resourceDataMgr.ReloadMapResData then
+                resourceDataMgr:ReloadMapResData({
+                    uuid = logicId,
+                    name = project and project.name or prefab.name,
+                })
+            end
+        end)
+        if not ok and MiniLog then
+            MiniLog("[MCP] resource backpack callback failed", logicId, tostring(err))
+        end
+    end)
+    local function restore()
+        if not resourceUIHelp.newPrefabCallBack then return end
+        resourceUIHelp.newPrefabCallBack[logicId] = previousCallback
+    end
+    return nil, restore
+end
+
 local function _forceSavePrefab(mgr, prefab)
     if not prefab then return false, "no prefab", "EXEC_FAILED" end
     if mgr.uin ~= prefab.uin then
@@ -185,14 +272,21 @@ local function _forceSavePrefab(mgr, prefab)
         "luascript.ugc.mcp.tools.DependencyScanner", "DependencyScanner not available")
     if not DependencyScanner then return false, tostring(scanErr), "TOOL_UNAVAILABLE" end
     local dependIds = DependencyScanner.Scan(prefab)
-
+    local registerWarning, restoreRegisterCallback =
+        RegisterResourceBackpackCallback(prefab, prefabType)
     local ok, saveErr = pcall(function()
         resMgr:SaveContent(prefab.uuid, UgcAssetType.PREFAB, json, false,
             dependIds, prefabType, extendData)
     end)
-    if not ok then return false, tostring(saveErr), "EXEC_FAILED" end
+    if not ok then
+        if restoreRegisterCallback then restoreRegisterCallback() end
+        return false, tostring(saveErr), "EXEC_FAILED"
+    end
 
-    return true, { bytes = #json }
+    return true, {
+        bytes = #json,
+        resource_callback_warning = registerWarning,
+    }
 end
 
  ---------------------------------------------------------------------------
@@ -355,6 +449,8 @@ MiniWorldMCP.register('save_prefab', with_session(function(args)
         saved = true,
         uuid = prefab.uuid,
         bytes = type(info) == "table" and info.bytes or info,
+        resource_callback_warning = type(info) == "table"
+            and info.resource_callback_warning or nil,
         save_status = PrefabSaveStatus(mgr, statusLibdir, prefab.uuid),
     })
 end))
@@ -414,6 +510,24 @@ MiniWorldMCP.register('delete_prefab', with_session(function(args)
     })
 end))
 
+local function attach_tree_uuids(descNode, prefabNode)
+    if type(descNode) ~= "table" or type(prefabNode) ~= "table" then return end
+    if prefabNode.uuid ~= nil then descNode.uuid = prefabNode.uuid end
+    local children = prefabNode.children or {}
+    local byIndex, byName = {}, {}
+    for index, child in ipairs(children) do
+        if child.index ~= nil then byIndex[child.index] = child end
+        byName[index] = child
+        if child.name ~= nil and byName[child.name] == nil then byName[child.name] = child end
+    end
+    for index, childDesc in ipairs(descNode.children or {}) do
+        local childNode = nil
+        if childDesc.index ~= nil then childNode = byIndex[childDesc.index] end
+        childNode = childNode or byName[index] or (childDesc.name and byName[childDesc.name])
+        if childNode then attach_tree_uuids(childDesc, childNode) end
+    end
+end
+
 MiniWorldMCP.register('get_prefab_tree', with_session(function(args)
     local mgr, err = Resolver.GetPrefabMgr()
     if not mgr then return make_error(err, error_code_for(err)) end
@@ -428,6 +542,8 @@ MiniWorldMCP.register('get_prefab_tree', with_session(function(args)
     if not desc then
         return make_error("SerializeObject returned nil", "EXEC_FAILED")
     end
+
+    attach_tree_uuids(desc.root, prefab.root)
 
     local nodes, components = 0, 0
     local function walk(node)

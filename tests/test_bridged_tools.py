@@ -709,7 +709,8 @@ async def test_templates_create_prefab_keeps_signature_and_cross_references(
     td = next(t for t in tool_defs.TOOL_DEFS if t.name == "create_prefab")
 
     for name in FACTORY_TOOLS:
-        assert name in td.description, name
+        assert name not in td.description, f"retired tool name leaked: {name}"
+    assert "empty|template|block|item|object|official" in td.description
 
     expected = [
         "name",
@@ -729,7 +730,8 @@ async def test_templates_create_prefab_keeps_signature_and_cross_references(
     advertised = next(tool for tool in tools if tool.name == "create_prefab")
     assert set(expected) <= set(advertised.parameters["properties"])
     for name in FACTORY_TOOLS:
-        assert name in advertised.description, name
+        assert name not in advertised.description, f"retired tool name leaked: {name}"
+    assert "empty|template|block|item|object|official" in advertised.description
 
 
 def test_templates_dispatch_every_official_parameter_name(

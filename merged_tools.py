@@ -452,7 +452,8 @@ FACADES: tuple[Facade, ...] = (
         description=(
             "Live FairyGUI control. action=session|snapshot|find|hit|act|wait|shot|events|"
             "screen|probe|key selects the runtime tool; refs come from action=snapshot/find "
-            "and are validated on every action. shot returns an image block by default "
+            "and are validated on every action. act op=click|set|focus|scroll|back|invoke|emit "
+            "(default click); shot returns an image block by default "
             "(inline=false keeps the path envelope). action=key sends in-game keyboard "
             "input (key/keys/text, via=engine|win_post_message|lua): engine feeds a "
             "synthetic Rainbow::InputEvent to ClientCurGame:OnInputEvent; "

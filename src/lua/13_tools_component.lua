@@ -275,6 +275,29 @@ local function NormalizeColor(value)
     return { r = r, g = g, b = b, a = a }, true
 end
 
+local COPYID_COMPONENTS = {
+    BlockEdit = true, ItemEdit = true, MonsterEdit = true,
+    StatusEdit = true, CraftingEdit = true, BiomeEdit = true,
+}
+
+local function SyncPrefabCopyId(prefab, componentName, propertyName, value)
+    if propertyName ~= "copyid" or not COPYID_COMPONENTS[componentName] then
+        return nil
+    end
+    local copyId = tonumber(value)
+    if not copyId then
+        return false, "copyid is not numeric"
+    end
+    if not prefab or type(prefab.SetCopyId) ~= "function" then
+        return false, "prefab:SetCopyId unavailable"
+    end
+    local ok, err = pcall(function() prefab:SetCopyId(copyId) end)
+    if not ok then
+        return false, tostring(err)
+    end
+    return true
+end
+
 local PASS_THROUGH_TYPES = {
     Array = true, Group = true, Action = true, CheckList = true,
     Model = true, Material = true, ModelAction = true, Picture = true,
@@ -360,6 +383,9 @@ MiniWorldMCP.register('set_property', with_session(function(args)
 
     property:SetValue(value)
 
+    local copyIdSynced, copyIdSyncError =
+        SyncPrefabCopyId(prefab, args.component_name, args.property_name, args.value)
+
     return make_success({
         applied = {
             component = args.component_name,
@@ -367,6 +393,8 @@ MiniWorldMCP.register('set_property', with_session(function(args)
             value = Resolver.PropertyValueForJson(property),
             previous_value = previous,
             csv_property_added = csvPropertyAdded == true,
+            copyid_synced = copyIdSynced == true,
+            copyid_sync_error = copyIdSyncError,
         },
         component = Resolver.ComponentMeta(comp),
     })

@@ -1844,7 +1844,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "f2ff96dd846499c7e3a83b787bd46cd3a2832cbe9c650ba3efc57a3ce825e9be"
+    "schema_sha256": "b1d3b131db0a3fdc4adb08753ec5b0809cf1741ffbea0eb96b9120c0ad31923d"
   },
   "ui_set": {
     "name": "ui_set",

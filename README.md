@@ -323,11 +323,13 @@ manual acceptance steps, not part of `tools/check.sh`.
       and `/cpm load miniworld-mcp` sends the client bundle to the game.
 - [ ] An MCP client connected to `http://127.0.0.1:11460/mcp` sees exactly
       41 tools in `tools/list`.
-- [ ] Call `get_state`; it returns the current player and world context.
+- [ ] Call `status` with `detail="world"`; it returns the current player and
+      world context. `status` with `detail="bridge"` returns the bridge/session
+      state.
 - [ ] Call `ping`; it returns the server-side time and the fixed `pong`
       string.
-- [ ] Call `open_prefab` with the UUID of a prefab in the current project; the
-      editor switches the current prefab.
+- [ ] Call `prefab_session` with `action="open"` and the UUID of a prefab in
+      the current project; the editor switches the current prefab.
 - [ ] Call `prefab_session` with `action="open"` and a nonexistent UUID; the
       result is a normal tool result (`isError: false`) with `success=false`
       and a structured `error.code=NOT_FOUND` from the

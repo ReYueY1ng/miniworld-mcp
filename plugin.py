@@ -67,10 +67,11 @@ the game may still have applied the call, so retrying a mutating tool can
 duplicate work. INVALID_PARAMS means the call was refused before it reached the
 game.
 
-Start with mcp_status (uin, owid, session state, open prefab, libs) and get_state
-(player and world). Prefab and Skill sessions start automatically on first use;
-init_session only forces a re-login. Deleting an asset needs confirm=true;
-exec_lua mode=global needs MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1 and confirm=true.
+Start with status: detail="bridge" (uin, owid, session state, open prefab, libs),
+detail="world" (player and world) or detail="ai" (AI session). Prefab and Skill
+sessions start automatically on first use; init (target=prefab|ai) only forces a
+re-login. Deleting an asset needs confirm=true on delete_asset; exec_lua
+mode=global needs MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1 and confirm=true.
 
 Configuration lives in config.json next to manifest.json; MINIWORLD_MCP_*
 environment variables override it. Documentation: miniworld-mcp://knowledge/<name>,

@@ -126,9 +126,9 @@ MiniWorldMCP.register('create_ai_tree', with_session(function(args)
     end
 
     local nextActions = {
-        "init_ai_session",
-        "list_ai_node_types",
-        "get_ai_tree",
+        "ai_tree",
+        "list_editor_catalog",
+        "ai_node",
     }
 
     return make_success({

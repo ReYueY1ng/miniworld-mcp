@@ -229,7 +229,7 @@ MiniWorldMCP.register('read_debug_log', function(args)
     if not ScriptLog then return tool_unavailable(uerr) end
 
     if not ScriptLog:IsOpenDebug() then
-        return make_error("Debug logging is not enabled. Enable it from the in-game DebugLog panel first; ScriptLog is not exposed to the UGC sandbox, so exec_ugc_code cannot toggle it.")
+        return make_error("Debug logging is not enabled. Enable it from the in-game DebugLog panel first; ScriptLog is not exposed to the UGC sandbox, so exec_lua(mode=ugc) cannot toggle it.")
     end
 
     local cache = ScriptLog:GetDebugCache()

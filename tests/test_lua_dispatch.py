@@ -43,6 +43,14 @@ package.preload["luascript.ugc.mcp.tools.UINodeTools"] = function()
             name = "get_ui_node",
             run = function(args)
                 record("get_ui_node", args)
+                if args.uiid == "missing-ui" then
+                    return {
+                        __rpc_error = {
+                            code = -32000,
+                            message = "UI project not resolvable: missing-ui",
+                        },
+                    }
+                end
                 return { uiid = args.uiid, node_id = args.node_id }
             end,
         },
@@ -75,6 +83,16 @@ package.preload["luascript.ugc.mcp.tools.PrefabTools"] = function()
                 return { ok = true }
             end,
         },
+        wait_prefab_saved = {
+            name = "wait_prefab_saved",
+            run = function(args)
+                record("wait_prefab_saved", args)
+                return {
+                    ready = true,
+                    prefab = { uuid = args.uuid, libdir = "lib", nodecount = 0 },
+                }
+            end,
+        },
     }
 end
 
@@ -84,6 +102,14 @@ package.preload["luascript.ugc.mcp.tools.SessionTools"] = function()
             name = "init_session",
             run = function(args)
                 record("init_session", args)
+                if args.uin == 777 then
+                    return {
+                        __rpc_error = {
+                            code = -32000,
+                            message = "SkillConfigAssetService is not registered",
+                        },
+                    }
+                end
                 return { ok = true }
             end,
         },
@@ -411,6 +437,45 @@ def test_ui_mutation_guard_allows_editable_model(client: SimpleNamespace) -> Non
 
     assert result.success is True, result.result
     assert client.lua.globals().RECEIVED.add_ui_node.uiid == "ui-1"
+
+
+def test_rpc_error_not_resolvable_maps_to_not_found(client: SimpleNamespace) -> None:
+    result = _dispatch(client, "get_ui_node", {"uiid": "missing-ui", "node_id": "n-1"})
+
+    assert result.success is False
+    assert result.error.code == "NOT_FOUND"
+    assert "not resolvable" in result.error.message
+
+
+def test_skill_session_error_includes_bridge_reason(client: SimpleNamespace) -> None:
+    client.lua.execute("SKILL_SESSION_OK = false")
+    result = _dispatch(client, "list_skill_capabilities", {})
+
+    assert result.success is False
+    assert result.error.code == "SESSION_UNAVAILABLE"
+    assert "not initialized" in result.error.message
+
+
+def test_init_session_partial_success_when_only_skill_fails(client: SimpleNamespace) -> None:
+    result = _dispatch(client, "init_session", {"owid": 1001, "uin": 777})
+
+    assert result.success is True, result.result
+    assert result.result.partial is True
+    assert result.result.skill_session.ok is False
+    assert "skillconfig" in result.result.official_error.lower()
+    assert client.lua.globals().RECEIVED.init_session.uin == 777
+
+
+def test_wait_prefab_saved_nodecount_is_recalculated(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "PREFAB_TREE = { uuid = 'p-1', root = { uuid = 'n-root', children = { "
+        "  { uuid = 'n-1', children = {} } } } } "
+        "FAKE_ENGINE.ScenePrefabMgr.GetPrefabByUUID = function() return PREFAB_TREE end"
+    )
+    result = _dispatch(client, "wait_prefab_saved", {"uuid": "p-1"})
+
+    assert result.success is True, result.result
+    assert result.result.prefab.nodecount == 2
 
 
 def test_skill_session_gate_runs_before_dispatch(client: SimpleNamespace) -> None:

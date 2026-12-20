@@ -90,7 +90,7 @@ function M.ui_wait_run(args)
                 supported = false,
                 ok = false,
                 condition = args.condition,
-                hint = "threadpool.wait does not yield here; poll ui_probe from the host",
+                hint = "threadpool.wait does not yield here; poll fgui action=probe from the host",
             })
         end
     end

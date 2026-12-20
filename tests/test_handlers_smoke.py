@@ -331,6 +331,84 @@ def test_delete_resource_prefab_only_guard_refuses_non_prefab(client) -> None:
     assert prefab_guard["error"]["code"] == "INVALID_PARAMS"
 
 
+def test_set_property_syncs_copyid_for_edit_components(client) -> None:
+    prefab = client.fixture.new_prefab("p-copy")
+    node = client.fixture.add_prefab_node(
+        prefab,
+        "Block",
+        "BlockEdit",
+        client.lua.table_from([client.fixture.make_property("copyid", 0, "Number")]),
+    )
+    client.lua.globals().FAKE_ENGINE = client.engine
+    client.lua.execute(
+        "local p = FAKE_ENGINE.prefabs['p-copy'] function p:SetCopyId(id) COPYID_SET = id end"
+    )
+
+    result = _dispatch(
+        client,
+        "set_property",
+        {
+            "prefab_uuid": "p-copy",
+            "node_uuid": node.uuid,
+            "component_name": "BlockEdit",
+            "property_name": "copyid",
+            "value": 42,
+        },
+    )
+
+    assert result["success"] is True, result
+    assert result["result"]["applied"]["copyid_synced"] is True
+    assert client.lua.globals().COPYID_SET == 42
+
+
+def test_list_resources_keeps_official_metadata_fields(client) -> None:
+    client.lua.globals().FAKE_ENGINE = client.engine
+    client.lua.execute(
+        "UgcAssetType = { PREFAB = 7, SCRIPT = 11 } "
+        "local rdm = { datas = { ['res-meta'] = { "
+        "  resourceID = 'res-meta', resourceName = 'Meta', assetType = 11, "
+        "  uniqueID = 'RES_M', libraryId = 1, resType = 3, fileName = 'meta.lua', "
+        "  materialType = 2, editTypeStr = 'edit', colorId = 9, isOwner = true, "
+        "  canEditor = true, noDelete = false, resourceStatus = 1, serverId = 's1', "
+        "  uploadVersion = 7, resourceIcon = 'icon.png', urlIcon = 'url.png' } } } "
+        "function rdm:GetResDataByuuid(uuid) return self.datas[uuid] end "
+        "FAKE_ENGINE.instances.ResourceDataMgr = rdm"
+    )
+
+    result = _dispatch(client, "list_resources", {"limit": 10})
+
+    assert result["success"] is True, result
+    resource = result["result"]["resources"][1]
+    assert resource["fileName"] == "meta.lua"
+    assert resource["isOwner"] is True
+    assert resource["resourceIcon"] == "icon.png"
+    assert resource["uploadVersion"] == 7
+
+
+def test_get_prefab_tree_attaches_node_uuids(client) -> None:
+    prefab = client.fixture.new_prefab("p-tree")
+    root = client.fixture.add_prefab_node(prefab, "Root")
+    client.lua.globals().P = prefab
+    client.lua.globals().FAKE_ENGINE = client.engine
+    client.lua.execute(
+        "SceneTreeDefine = { SerializeType = { NormalSerialize = 1 } } "
+        "CHILD = P:CreateNode('emptynode', P.root) "
+        "CHILD:SetName('Child') "
+        "FAKE_ENGINE.instances.SceneProjectMgr = { SerializeObject = function() "
+        "  return { __type__ = 'AssetPrefab', root = { __type__ = 'Node', "
+        "    name = 'Root', index = 1, children = { { __type__ = 'Node', "
+        "      name = 'Child', index = 2, children = {} } } } } "
+        "end }"
+    )
+
+    result = _dispatch(client, "get_prefab_tree", {"uuid": "p-tree"})
+
+    assert result["success"] is True, result
+    tree = result["result"]["tree"]
+    assert tree["root"]["uuid"] == root.uuid
+    assert tree["root"]["children"][1]["uuid"] == client.lua.globals().CHILD.uuid
+
+
 def test_list_prefabs_honors_limit_and_reports_the_library_size(client) -> None:
     bucket = {}
     for index in range(3):

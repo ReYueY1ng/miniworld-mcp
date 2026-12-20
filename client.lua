@@ -1318,6 +1318,93 @@ local function PrefabSaveStatus(mgr, libdir, uuid)
     }
 end
 
+local function ShouldRegisterModDef(prefab)
+    if not prefab or not ObjType or not prefab.classType then return false end
+    if prefab.classType == ObjType.Player or prefab.classType == ObjType.Entity
+        or prefab.classType == ObjType.Projectile then
+        return false
+    end
+    return ObjType2ModType and ObjType2ModType[prefab.classType] ~= nil
+end
+
+local function RegisterResourceBackpackCallback(prefab, prefabType)
+    if not prefab or not prefab.uuid then return nil end
+    local resourceUIHelp = GetInst and GetInst("ResourceUIHelp") or nil
+    if not resourceUIHelp or not resourceUIHelp.SetNewPrefabCallBack then
+        return "ResourceUIHelp not available"
+    end
+    local logicId = prefab.uuid
+    local previousCallback
+    if resourceUIHelp.GetNewPrefabCallBack then
+        previousCallback = resourceUIHelp:GetNewPrefabCallBack(logicId)
+    end
+    resourceUIHelp:SetNewPrefabCallBack(logicId, function()
+        if previousCallback then
+            local prevOk, prevErr = pcall(previousCallback)
+            if not prevOk and MiniLog then
+                MiniLog("[MCP] previous prefab callback failed", logicId, tostring(prevErr))
+            end
+        end
+        local ok, err = pcall(function()
+            local sceneProjectMgr = GetInst and GetInst("SceneProjectMgr")
+            local project = sceneProjectMgr and sceneProjectMgr.FindProject
+                and sceneProjectMgr:FindProject(logicId) or prefab
+            local modType = prefabType
+            if project and project.classType and ObjType2ModType then
+                modType = ObjType2ModType[project.classType]
+            end
+            local cfgId = 0
+            if project and ShouldRegisterModDef(project) and ModPackEditorMgr
+                and ModPackEditorMgr.GetInstancePtr and modType then
+                local editorMgr = ModPackEditorMgr:GetInstancePtr()
+                if editorMgr then
+                    if editorMgr.GetAllocatedId then
+                        local allocatedId = editorMgr:GetAllocatedId(logicId)
+                        cfgId = tonumber(allocatedId) or 0
+                    end
+                    if (not cfgId or cfgId <= 0) and editorMgr.AddModDefByResId then
+                        local newCfgId = editorMgr:AddModDefByResId(modType, logicId)
+                        cfgId = tonumber(newCfgId) or 0
+                    end
+                    if cfgId <= 0 and project.AddModDef then
+                        local fallbackCfgId = project:AddModDef()
+                        cfgId = tonumber(fallbackCfgId) or 0
+                        if cfgId > 0 and MiniLog then
+                            MiniLog("[MCP] register prefab mod def fallback", logicId,
+                                tostring(modType), tostring(cfgId))
+                        end
+                    end
+                    if cfgId > 0 and editorMgr.SaveWorldIds then
+                        local ugcMgr = UGCGetInst and UGCGetInst("UGCMgr")
+                        local owid = ugcMgr and ugcMgr.GetCurOwid and ugcMgr:GetCurOwid()
+                        if owid then
+                            pcall(function() editorMgr:SaveWorldIds(owid) end)
+                        end
+                    end
+                    if cfgId <= 0 and MiniLog then
+                        MiniLog("[MCP] register prefab mod def failed", logicId, tostring(modType))
+                    end
+                end
+            end
+            local resourceDataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
+            if resourceDataMgr and resourceDataMgr.ReloadMapResData then
+                resourceDataMgr:ReloadMapResData({
+                    uuid = logicId,
+                    name = project and project.name or prefab.name,
+                })
+            end
+        end)
+        if not ok and MiniLog then
+            MiniLog("[MCP] resource backpack callback failed", logicId, tostring(err))
+        end
+    end)
+    local function restore()
+        if not resourceUIHelp.newPrefabCallBack then return end
+        resourceUIHelp.newPrefabCallBack[logicId] = previousCallback
+    end
+    return nil, restore
+end
+
 local function _forceSavePrefab(mgr, prefab)
     if not prefab then return false, "no prefab", "EXEC_FAILED" end
     if mgr.uin ~= prefab.uin then
@@ -1353,14 +1440,21 @@ local function _forceSavePrefab(mgr, prefab)
         "luascript.ugc.mcp.tools.DependencyScanner", "DependencyScanner not available")
     if not DependencyScanner then return false, tostring(scanErr), "TOOL_UNAVAILABLE" end
     local dependIds = DependencyScanner.Scan(prefab)
-
+    local registerWarning, restoreRegisterCallback =
+        RegisterResourceBackpackCallback(prefab, prefabType)
     local ok, saveErr = pcall(function()
         resMgr:SaveContent(prefab.uuid, UgcAssetType.PREFAB, json, false,
             dependIds, prefabType, extendData)
     end)
-    if not ok then return false, tostring(saveErr), "EXEC_FAILED" end
+    if not ok then
+        if restoreRegisterCallback then restoreRegisterCallback() end
+        return false, tostring(saveErr), "EXEC_FAILED"
+    end
 
-    return true, { bytes = #json }
+    return true, {
+        bytes = #json,
+        resource_callback_warning = registerWarning,
+    }
 end
 
  ---------------------------------------------------------------------------
@@ -1523,6 +1617,8 @@ MiniWorldMCP.register('save_prefab', with_session(function(args)
         saved = true,
         uuid = prefab.uuid,
         bytes = type(info) == "table" and info.bytes or info,
+        resource_callback_warning = type(info) == "table"
+            and info.resource_callback_warning or nil,
         save_status = PrefabSaveStatus(mgr, statusLibdir, prefab.uuid),
     })
 end))
@@ -1582,6 +1678,24 @@ MiniWorldMCP.register('delete_prefab', with_session(function(args)
     })
 end))
 
+local function attach_tree_uuids(descNode, prefabNode)
+    if type(descNode) ~= "table" or type(prefabNode) ~= "table" then return end
+    if prefabNode.uuid ~= nil then descNode.uuid = prefabNode.uuid end
+    local children = prefabNode.children or {}
+    local byIndex, byName = {}, {}
+    for index, child in ipairs(children) do
+        if child.index ~= nil then byIndex[child.index] = child end
+        byName[index] = child
+        if child.name ~= nil and byName[child.name] == nil then byName[child.name] = child end
+    end
+    for index, childDesc in ipairs(descNode.children or {}) do
+        local childNode = nil
+        if childDesc.index ~= nil then childNode = byIndex[childDesc.index] end
+        childNode = childNode or byName[index] or (childDesc.name and byName[childDesc.name])
+        if childNode then attach_tree_uuids(childDesc, childNode) end
+    end
+end
+
 MiniWorldMCP.register('get_prefab_tree', with_session(function(args)
     local mgr, err = Resolver.GetPrefabMgr()
     if not mgr then return make_error(err, error_code_for(err)) end
@@ -1596,6 +1710,8 @@ MiniWorldMCP.register('get_prefab_tree', with_session(function(args)
     if not desc then
         return make_error("SerializeObject returned nil", "EXEC_FAILED")
     end
+
+    attach_tree_uuids(desc.root, prefab.root)
 
     local nodes, components = 0, 0
     local function walk(node)
@@ -2224,6 +2340,29 @@ local function NormalizeColor(value)
     return { r = r, g = g, b = b, a = a }, true
 end
 
+local COPYID_COMPONENTS = {
+    BlockEdit = true, ItemEdit = true, MonsterEdit = true,
+    StatusEdit = true, CraftingEdit = true, BiomeEdit = true,
+}
+
+local function SyncPrefabCopyId(prefab, componentName, propertyName, value)
+    if propertyName ~= "copyid" or not COPYID_COMPONENTS[componentName] then
+        return nil
+    end
+    local copyId = tonumber(value)
+    if not copyId then
+        return false, "copyid is not numeric"
+    end
+    if not prefab or type(prefab.SetCopyId) ~= "function" then
+        return false, "prefab:SetCopyId unavailable"
+    end
+    local ok, err = pcall(function() prefab:SetCopyId(copyId) end)
+    if not ok then
+        return false, tostring(err)
+    end
+    return true
+end
+
 local PASS_THROUGH_TYPES = {
     Array = true, Group = true, Action = true, CheckList = true,
     Model = true, Material = true, ModelAction = true, Picture = true,
@@ -2309,6 +2448,9 @@ MiniWorldMCP.register('set_property', with_session(function(args)
 
     property:SetValue(value)
 
+    local copyIdSynced, copyIdSyncError =
+        SyncPrefabCopyId(prefab, args.component_name, args.property_name, args.value)
+
     return make_success({
         applied = {
             component = args.component_name,
@@ -2316,6 +2458,8 @@ MiniWorldMCP.register('set_property', with_session(function(args)
             value = Resolver.PropertyValueForJson(property),
             previous_value = previous,
             csv_property_added = csvPropertyAdded == true,
+            copyid_synced = copyIdSynced == true,
+            copyid_sync_error = copyIdSyncError,
         },
         component = Resolver.ComponentMeta(comp),
     })
@@ -2765,12 +2909,27 @@ local function ToResourceMeta(data, source)
         name = ResourceNameFromData(data),
         assetType = AssetTypeNameFor(assetType),
         assetTypeId = assetType,
+        resType = data.resType,
         firstClassify = data.firstClassify,
         firstClassifyString = data.firstClassifyString,
         secondClassify = data.secondClassify or data.folderIdx,
         secondClassifyString = data.secondClassifyString,
         folderIdx = data.secondClassify or data.folderIdx,
+        fileName = data.fileName,
         fileType = data.fileType,
+        firstClassId = data.firstClassId,
+        materialType = data.materialType,
+        prefabType = data.prefabType or data.pType,
+        editTypeStr = data.editTypeStr,
+        colorId = data.colorId,
+        isOwner = data.isOwner,
+        canEditor = data.canEditor,
+        noDelete = data.noDelete,
+        resourceStatus = data.resourceStatus or data.Status,
+        serverId = data.serverId,
+        uploadVersion = data.uploadVersion,
+        resourceIcon = data.resourceIcon,
+        urlIcon = data.urlIcon,
         sourceId = data.sourceId,
         uniqueID = data.uniqueID,
         source = source,
@@ -3512,9 +3671,9 @@ MiniWorldMCP.register('create_ai_tree', with_session(function(args)
     end
 
     local nextActions = {
-        "init_ai_session",
-        "list_ai_node_types",
-        "get_ai_tree",
+        "ai_tree",
+        "list_editor_catalog",
+        "ai_node",
     }
 
     return make_success({
@@ -3930,6 +4089,140 @@ local function DefaultPresetName(preset)
     return "mcp_preset_" .. SanitizePresetId(preset and preset.id) .. "_" .. tostring(os.time())
 end
 
+local function AddUnique(list, value)
+    if value == nil or value == "" then return end
+    for _, existing in ipairs(list) do
+        if existing == value then return end
+    end
+    list[#list + 1] = value
+end
+
+local function MergeInto(base, override)
+    if type(override) ~= "table" then return base end
+    if type(base) ~= "table" then base = {} end
+    for key, value in pairs(override) do
+        if type(value) == "table" and type(base[key]) == "table" then
+            MergeInto(base[key], value)
+        else
+            base[key] = CopyPresetValue(value)
+        end
+    end
+    return base
+end
+
+local function ApplyPresetOverrides(preset, overrides)
+    preset = CopyPresetValue(preset)
+    overrides = overrides or {}
+    preset.root = preset.root or {}
+    if type(overrides.required_components) == "table" then
+        preset.root.required_components = preset.root.required_components or {}
+        for _, componentName in ipairs(overrides.required_components) do
+            AddUnique(preset.root.required_components, componentName)
+        end
+    end
+    if type(overrides.remove_components) == "table" then
+        preset.root.remove_components = preset.root.remove_components or {}
+        for _, componentName in ipairs(overrides.remove_components) do
+            AddUnique(preset.root.remove_components, componentName)
+        end
+    end
+    if type(overrides.properties) == "table" then
+        preset.root.properties = preset.root.properties or {}
+        MergeInto(preset.root.properties, overrides.properties)
+    end
+    if type(overrides.transform) == "table" then
+        preset.root.transform = preset.root.transform or {}
+        MergeInto(preset.root.transform, overrides.transform)
+    end
+    if type(overrides.arrays) == "table" then
+        preset.root.arrays = preset.root.arrays or {}
+        for key, value in pairs(overrides.arrays) do
+            if type(key) == "string" and type(value) == "table" then
+                local dot = string.find(key, ".", 1, true)
+                if dot then
+                    preset.root.arrays[#preset.root.arrays + 1] = {
+                        mode = "replace",
+                        component = string.sub(key, 1, dot - 1),
+                        property = string.sub(key, dot + 1),
+                        items = CopyPresetValue(value),
+                    }
+                end
+            elseif type(value) == "table" then
+                preset.root.arrays[#preset.root.arrays + 1] = CopyPresetValue(value)
+            end
+        end
+    end
+    return preset
+end
+
+local function ApplyPresetArrays(args, prefabUuid, rootUuid, preset, report)
+    local arrays = preset.root and preset.root.arrays
+    if type(arrays) ~= "table" then return end
+    report.arrays = report.arrays or {}
+    for _, arrayDef in ipairs(arrays) do
+        local componentName = arrayDef.component
+        local propertyName = arrayDef.property
+        if componentName and propertyName then
+            if arrayDef.mode == "replace" or arrayDef.mode == nil then
+                local _, clearErr = CallRegisteredTool("array_op", {
+                    action = "clear",
+                    owid = args.owid,
+                    libdir = args.libdir,
+                    prefab_uuid = prefabUuid,
+                    node_uuid = rootUuid,
+                    component_name = componentName,
+                    property_name = propertyName,
+                })
+                if clearErr then
+                    report.warnings[#report.warnings + 1] =
+                        "array_clear failed: " .. tostring(componentName) .. "."
+                        .. tostring(propertyName) .. ": " .. tostring(clearErr)
+                end
+            end
+            for _, item in ipairs(arrayDef.items or {}) do
+                local added, addErr = CallRegisteredTool("array_op", {
+                    action = "add",
+                    owid = args.owid,
+                    libdir = args.libdir,
+                    prefab_uuid = prefabUuid,
+                    node_uuid = rootUuid,
+                    component_name = componentName,
+                    property_name = propertyName,
+                    value = CopyPresetValue(item),
+                })
+                if added then
+                    report.arrays_ok = (report.arrays_ok or 0) + 1
+                else
+                    report.arrays_failed = (report.arrays_failed or 0) + 1
+                    report.warnings[#report.warnings + 1] = "array_add_item failed: "
+                        .. tostring(componentName) .. "." .. tostring(propertyName)
+                        .. ": " .. tostring(addErr)
+                end
+            end
+            local listed = CallRegisteredTool("array_op", {
+                action = "list",
+                owid = args.owid,
+                libdir = args.libdir,
+                prefab_uuid = prefabUuid,
+                node_uuid = rootUuid,
+                component_name = componentName,
+                property_name = propertyName,
+            })
+            if listed and type(listed.result) == "table" then
+                local array = listed.result.array or {}
+                local total = listed.result.total or array.total or array.count or array.size
+                if total == nil and type(array.items) == "table" then total = #array.items end
+                if total == nil and type(array.list) == "table" then total = #array.list end
+                report.arrays[#report.arrays + 1] = {
+                    component = componentName,
+                    property = propertyName,
+                    total = total,
+                }
+            end
+        end
+    end
+end
+
  ---------------------------------------------------------------------------
 -- Tools: list_presets, get_preset, create_from_preset, create_preset_batch
 ---------------------------------------------------------------------------
@@ -3987,31 +4280,7 @@ local function CreateFromPresetInternal(args)
         return nil, "preset is not a prefab preset: " .. tostring(args.preset_id)
     end
 
-    if type(args.overrides) == "table" then
-        preset = CopyPresetValue(preset)
-        preset.root = preset.root or {}
-        if type(args.overrides.required_components) == "table" then
-            preset.root.required_components = preset.root.required_components or {}
-            for _, comp in ipairs(args.overrides.required_components) do
-                preset.root.required_components[#preset.root.required_components + 1] = comp
-            end
-        end
-        if type(args.overrides.properties) == "table" then
-            preset.root.properties = preset.root.properties or {}
-            for compName, compProps in pairs(args.overrides.properties) do
-                preset.root.properties[compName] = preset.root.properties[compName] or {}
-                for propName, propVal in pairs(compProps or {}) do
-                    preset.root.properties[compName][propName] = CopyPresetValue(propVal)
-                end
-            end
-        end
-        if type(args.overrides.transform) == "table" then
-            preset.root.transform = preset.root.transform or {}
-            for k, v in pairs(args.overrides.transform) do
-                preset.root.transform[k] = CopyPresetValue(v)
-            end
-        end
-    end
+    preset = ApplyPresetOverrides(preset, args.overrides)
 
     local createDef = preset.create
     if not createDef or not createDef.tool then
@@ -4056,7 +4325,7 @@ local function CreateFromPresetInternal(args)
     local report = {
         properties_ok = 0, properties_failed = 0,
         components_added = {}, components_removed = {},
-        arrays_ok = 0, arrays_failed = 0,
+        arrays_ok = 0, arrays_failed = 0, arrays = {},
         warnings = {}
     }
 
@@ -4092,6 +4361,13 @@ local function CreateFromPresetInternal(args)
 
     local props = preset.root and preset.root.properties
     if type(props) == "table" then
+        if args.name and args.name ~= "" then
+            for _, componentName in ipairs({ "BlockEdit", "ItemEdit" }) do
+                if type(props[componentName]) == "table" and props[componentName].name == nil then
+                    props[componentName].name = args.name
+                end
+            end
+        end
         for componentName, componentProps in pairs(props) do
             for propertyName, value in pairs(componentProps or {}) do
                 local propResult, propErr = CallRegisteredTool("set_property", {
@@ -4133,6 +4409,8 @@ local function CreateFromPresetInternal(args)
             report.warnings[#report.warnings + 1] = "set_transform failed: " .. tostring(tErr)
         end
     end
+
+    ApplyPresetArrays(args, prefabUuid, rootUuid, preset, report)
 
     if args.validate ~= false then
         local valResult, valErr = CallRegisteredTool("validate_prefab", {
@@ -4197,6 +4475,11 @@ local function CreateFromPresetInternal(args)
         components_added = report.components_added,
         components_removed = report.components_removed,
         properties = { ok = report.properties_ok, failed = report.properties_failed },
+        arrays = {
+            ok = report.arrays_ok,
+            failed = report.arrays_failed,
+            results = report.arrays,
+        },
         saved = saved,
         acceptance = acceptance,
         wait_saved = waitResult,
@@ -5266,7 +5549,7 @@ MiniWorldMCP.register('read_debug_log', function(args)
     if not ScriptLog then return tool_unavailable(uerr) end
 
     if not ScriptLog:IsOpenDebug() then
-        return make_error("Debug logging is not enabled. Enable it from the in-game DebugLog panel first; ScriptLog is not exposed to the UGC sandbox, so exec_ugc_code cannot toggle it.")
+        return make_error("Debug logging is not enabled. Enable it from the in-game DebugLog panel first; ScriptLog is not exposed to the UGC sandbox, so exec_lua(mode=ugc) cannot toggle it.")
     end
 
     local cache = ScriptLog:GetDebugCache()
@@ -6537,7 +6820,7 @@ function M.ui_wait_run(args)
                 supported = false,
                 ok = false,
                 condition = args.condition,
-                hint = "threadpool.wait does not yield here; poll ui_probe from the host",
+                hint = "threadpool.wait does not yield here; poll fgui action=probe from the host",
             })
         end
     end
@@ -16369,6 +16652,28 @@ local function official_tool(module_name, symbol, args)
     return make_success(result)
 end
 
+local function refresh_prefab_nodecount(result, args)
+    local meta = result.prefab
+    local uuid = meta.uuid or (args and args.uuid)
+    if type(uuid) ~= "string" or uuid == "" then return end
+    local get_inst = rawget(_G, "GetInst")
+    local mgr = type(get_inst) == "function" and get_inst("ScenePrefabMgr") or nil
+    if not mgr or type(mgr.GetPrefabByUUID) ~= "function" then return end
+    local libdir = meta.libdir or (args and args.libdir)
+    if not libdir and type(mgr.GenMapDefaultLibDir) == "function" then
+        local owid = type(M.get_current_owid) == "function" and M.get_current_owid() or nil
+        if owid and owid ~= 0 then
+            local ok_dir, value = pcall(mgr.GenMapDefaultLibDir, mgr, owid)
+            if ok_dir then libdir = value end
+        end
+    end
+    if not libdir then return end
+    local ok_prefab, prefab = pcall(mgr.GetPrefabByUUID, mgr, libdir, uuid)
+    if not ok_prefab or not prefab or type(M.count_nodes) ~= "function" then return end
+    local ok_count, count = pcall(M.count_nodes, prefab.root)
+    if ok_count and type(count) == "number" then meta.nodecount = count end
+end
+
 local function init_session_payload(fallback_owid)
     local mgr = GetInst("ScenePrefabMgr")
     local owid = type(M.get_current_owid) == "function" and M.get_current_owid() or fallback_owid
@@ -16438,6 +16743,10 @@ local function make_handler(name, entry)
         local ok, result = pcall(def.run, args)
         if not ok then
             return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
+        end
+        if type(result) == "table" and type(result.prefab) == "table"
+            and result.prefab.uuid ~= nil and result.prefab.nodecount ~= nil then
+            refresh_prefab_nodecount(result, args)
         end
         if type(result) == "table" and result.__rpc_error ~= nil then
             if name == "init_session" then
