@@ -320,15 +320,26 @@ def _install_shot_runtime(lua: Any, tmp_path: Path, png: bytes | None) -> None:
         PENDING = {}
         threadpool = {
             delayed = {},
+            running = nil,
             work = function(self, fn)
                 local co = coroutine.create(fn)
                 table.insert(PENDING, co)
+                local previous = self.running
+                self.running = co
                 local ok, err = coroutine.resume(co)
+                self.running = previous
                 if not ok then error(err) end
                 return true
             end,
             wait = function(self, seconds)
+                if type(self) ~= "table" or type(seconds) ~= "number" then
+                    error("threadpool:wait must be called as a method with seconds")
+                end
+                if self.running == nil then
+                    return "NOT_IN_THREAD"
+                end
                 coroutine.yield()
+                return true
             end,
             delay = function(self, seconds, fn)
                 table.insert(self.delayed, fn)
@@ -345,7 +356,9 @@ def _install_shot_runtime(lua: Any, tmp_path: Path, png: bytes | None) -> None:
             for _, fn in ipairs(delayed) do fn() end
             local co = table.remove(PENDING, 1)
             if co ~= nil then
+                threadpool.running = co
                 local ok, err = coroutine.resume(co)
+                threadpool.running = nil
                 if not ok then error(err) end
                 if coroutine.status(co) ~= "dead" then
                     table.insert(PENDING, co)

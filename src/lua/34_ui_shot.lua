@@ -72,14 +72,14 @@ local function stdio_root()
     return ""
 end
 
+---@param pool table|nil
 ---@param count number
-local function pump(count)
-    local threadpool = rawget(_G, "threadpool")
-    if threadpool == nil or type(threadpool.wait) ~= "function" then
+local function pump(pool, count)
+    if pool == nil or type(pool.wait) ~= "function" then
         return
     end
     for _ = 1, count do
-        pcall(threadpool.wait, 0.05)
+        pcall(pool.wait, pool, 0.05)
     end
 end
 
@@ -243,12 +243,13 @@ local function cleanup_capture(full, fallback_full)
     remove_file(fallback_full)
 end
 
+---@param pool table
 ---@param primary string
 ---@param fallback string
 ---@param seconds number
 ---@return string|nil
 ---@return string|nil
-local function wait_png(primary, fallback, seconds)
+local function wait_png(pool, primary, fallback, seconds)
     local start = os.time()
     local polls = 0
     local max_polls = math.max(1, math.floor(seconds * 10))
@@ -265,7 +266,7 @@ local function wait_png(primary, fallback, seconds)
             break
         end
         polls = polls + 1
-        pump(2)
+        pump(pool, 2)
     end
     data = read_png(primary)
     if data ~= nil then
@@ -304,7 +305,6 @@ local function capture_node(node, full)
     if not ok then
         return false, tostring(callErr)
     end
-    pump(4)
     return done and file_exists(full) or false, saveError
 end
 
@@ -480,7 +480,7 @@ function M.ui_shot_run(args)
             __deferred = function(reply, tag)
                 local okStart, started, startError = pcall(pool.work, pool, function()
                     local okWork, failure = pcall(function()
-                        local data, used_path = wait_png(full, fallback_full, SHOT_WAIT_SECONDS)
+                        local data, used_path = wait_png(pool, full, fallback_full, SHOT_WAIT_SECONDS)
                         capture_state.done = true
                         cleanup_capture(full, fallback_full)
                         local result = result_envelope()
