@@ -46,6 +46,13 @@ package.preload["luascript.ugc.mcp.tools.UINodeTools"] = function()
                 return { uiid = args.uiid, node_id = args.node_id }
             end,
         },
+        add_ui_node = {
+            name = "add_ui_node",
+            run = function(args)
+                record("add_ui_node", args)
+                return { created = true, uiid = args.uiid }
+            end,
+        },
     }
 end
 
@@ -371,6 +378,39 @@ def test_session_gate_blocks_prefab_tools_but_not_ui_or_init_session(
     initialized = _dispatch(client, "init_session", {"owid": 1001, "uin": 10001})
     assert initialized.success is True
     assert client.lua.globals().RECEIVED.init_session.owid == 1001
+
+
+def test_ui_mutation_guard_refuses_unresolvable_project(client: SimpleNamespace) -> None:
+    result = _dispatch(client, "add_ui_node", {"uiid": "ui-missing", "ui_type": "label"})
+
+    assert result.success is False
+    assert result.error.code == "NOT_FOUND"
+    assert client.lua.globals().RECEIVED.add_ui_node is None
+
+
+def test_ui_mutation_guard_refuses_uneditable_model(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "local model = { getUINodeData = function() return {} end } "
+        "FAKE_ENGINE.instances.UIEditorModelManager = { "
+        "  getEditorModel = function(_self, uiid) return model end }"
+    )
+    result = _dispatch(client, "add_ui_node", {"uiid": "ui-1", "ui_type": "label"})
+
+    assert result.success is False
+    assert result.error.code == "SESSION_UNAVAILABLE"
+    assert client.lua.globals().RECEIVED.add_ui_node is None
+
+
+def test_ui_mutation_guard_allows_editable_model(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "local model = { getUINodeData = function() return { pDevUINode = {} } end } "
+        "FAKE_ENGINE.instances.UIEditorModelManager = { "
+        "  getEditorModel = function(_self, uiid) return model end }"
+    )
+    result = _dispatch(client, "add_ui_node", {"uiid": "ui-1", "ui_type": "label"})
+
+    assert result.success is True, result.result
+    assert client.lua.globals().RECEIVED.add_ui_node.uiid == "ui-1"
 
 
 def test_skill_session_gate_runs_before_dispatch(client: SimpleNamespace) -> None:

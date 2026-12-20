@@ -279,8 +279,15 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
 
     local meta = ToResourceMeta(data, source)
 
-    if UgcAssetType and meta.assetTypeId == UgcAssetType.PREFAB and args.allow_prefab ~= true then
-        return make_error("PREFAB resources should be deleted with delete_prefab")
+    local is_prefab = UgcAssetType ~= nil and meta.assetTypeId == UgcAssetType.PREFAB
+    -- Internal guard for the delete_asset kind=prefab fallback: that path may
+    -- only ever touch a real PREFAB resource, never another resource type that
+    -- happens to share the uuid argument.
+    if args._prefab_only == true and not is_prefab then
+        return make_error("resource is not a PREFAB: " .. tostring(args.uuid), "NOT_FOUND")
+    end
+    if is_prefab and args.allow_prefab ~= true then
+        return make_error("PREFAB resources should be deleted with delete_prefab", "INVALID_PARAMS")
     end
 
     if args.safe_name_prefix and args.safe_name_prefix ~= "" then

@@ -57,6 +57,10 @@ end
 function M.ui_screen_run(args)
     args = args or {}
     local action = args.op or args.action or "list"
+    if action ~= "list" and action ~= "open" and action ~= "close"
+        and action ~= "show" and action ~= "hide" then
+        return M.make_error("op must be list|open|close|show|hide", "INVALID_PARAMS")
+    end
     if action ~= "list" then
         return mutate(action, args)
     end

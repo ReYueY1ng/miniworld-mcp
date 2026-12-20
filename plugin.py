@@ -39,7 +39,7 @@ from typing import Any
 import mwrc.api as api
 from fastmcp import FastMCP
 from fastmcp.server.auth import StaticTokenVerifier
-from fastmcp.tools import FunctionTool
+from fastmcp.tools import FunctionTool, ToolResult
 from loguru import logger
 from mcp.types import ToolAnnotations
 
@@ -175,14 +175,17 @@ async def _attach_inline(outcome: Any) -> Any:
     summary["pending"] = False
     summary["sha256"] = hashlib.sha256(payload).hexdigest()
     text = _json.dumps({"success": True, "result": summary}, ensure_ascii=False)
-    return [
-        TextContent(type="text", text=text),
-        ImageContent(
-            type="image",
-            data=base64.b64encode(payload).decode("ascii"),
-            mimeType=str(mime),
-        ),
-    ]
+    return ToolResult(
+        content=[
+            TextContent(type="text", text=text),
+            ImageContent(
+                type="image",
+                data=base64.b64encode(payload).decode("ascii"),
+                mimeType=str(mime),
+            ),
+        ],
+        structured_content={"success": True, "result": summary},
+    )
 
 
 def _with_inline(handler: Any, selector: str | None = None, only: str | None = None) -> Any:

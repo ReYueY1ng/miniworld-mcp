@@ -121,6 +121,56 @@ def test_facade_description_states_per_action_requirements() -> None:
     assert "MINIWORLD_MCP_ALLOW_GLOBAL_EXEC" in exec_lua.description
 
 
+def test_delete_asset_prefab_fallback_is_prefab_only() -> None:
+    delete = _facade("delete_asset")
+    rm = _RM(
+        [
+            {
+                "success": False,
+                "result": "Prefab not found: p1",
+                "error": {"code": "NOT_FOUND", "message": "Prefab not found: p1"},
+            },
+            {
+                "success": False,
+                "result": "resource is not a PREFAB: p1",
+                "error": {"code": "NOT_FOUND", "message": "resource is not a PREFAB: p1"},
+            },
+        ]
+    )
+
+    result = _call(delete, rm, kind="prefab", uuid="p1", confirm=True)
+    envelope = _envelope(result)
+
+    assert envelope["success"] is False
+    assert envelope["error"]["code"] == "NOT_FOUND"
+    assert "Prefab not found" in envelope["error"]["message"]
+    assert [event for event, _ in rm.calls] == ["delete_prefab", "delete_resource"]
+    assert rm.calls[1][1]["_prefab_only"] is True
+    assert rm.calls[1][1]["allow_prefab"] is True
+
+
+def test_delete_asset_prefab_fallback_marks_success() -> None:
+    delete = _facade("delete_asset")
+    rm = _RM(
+        [
+            {
+                "success": False,
+                "result": "Prefab not found: p1",
+                "error": {"code": "NOT_FOUND", "message": "Prefab not found: p1"},
+            },
+            {"success": True, "result": {"deleted": True}},
+        ]
+    )
+
+    result = _call(delete, rm, kind="prefab", uuid="p1", confirm=True)
+    envelope = _envelope(result)
+
+    assert envelope["success"] is True
+    assert envelope["result"]["deleted"] is True
+    assert envelope["fallback"] == "delete_resource"
+    assert envelope["target_tool"] == "delete_resource"
+
+
 def test_facade_dispatch_validates_the_selected_target_schema() -> None:
     cases = [
         ("create_prefab", {"source": "empty", "classType": 123}, "classType must be a string"),

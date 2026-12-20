@@ -121,13 +121,33 @@ MiniWorldMCP.register('update_node', with_session(function(args)
     -- Transform (set_transform) — auto-create Transform if missing
     local hasTransform = args.position ~= nil or args.rotation ~= nil or args.scale ~= nil
     if hasTransform then
+        local function validate_vector(axis, value)
+            if value == nil then return nil end
+            if type(value) ~= "table" or #value < 3 then
+                return axis .. " must be [x, y, z] with 3 finite numbers"
+            end
+            for index = 1, 3 do
+                local number = value[index]
+                if type(number) ~= "number" or number ~= number
+                    or number == math.huge or number == -math.huge then
+                    return axis .. " must contain 3 finite numbers"
+                end
+            end
+            return nil
+        end
+        for _, axis in ipairs({ "position", "rotation", "scale" }) do
+            local vectorError = validate_vector(axis, args[axis])
+            if vectorError then
+                return make_error(vectorError, "INVALID_PARAMS")
+            end
+        end
         if not node:GetComponentByName("Transform") then
             node:CreateComponent("Transform")
         end
 
         local function apply(axis, fn)
             local v = args[axis]
-            if type(v) == "table" and #v >= 3 then
+            if v ~= nil then
                 fn(node, v[1], v[2], v[3])
                 applied[axis] = { v[1], v[2], v[3] }
             end

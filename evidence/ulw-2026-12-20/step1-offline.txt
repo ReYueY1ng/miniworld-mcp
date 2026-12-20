@@ -1,0 +1,7 @@
+== ruff ==
+All checks passed!
+== build_client --check ==
+Syntax check passed (luac5.1 ok).
+client.lua is up to date (no changes)
+== pytest ==
+408 passed, 3 skipped in 11.85s

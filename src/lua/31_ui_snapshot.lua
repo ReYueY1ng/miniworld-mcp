@@ -156,11 +156,19 @@ function snapshot.build(opts)
     end
 
     local rootSize = ui.call(root, "getSize")
+    local size = nil
+    if rootSize then
+        local okW, w = pcall(function() return rootSize.x or rootSize.width end)
+        local okH, h = pcall(function() return rootSize.y or rootSize.height end)
+        if okW and okH and type(w) == "number" and type(h) == "number" then
+            size = { w = w, h = h }
+        end
+    end
     local result = {
         ok = true,
         epoch = snapshot.epoch,
         ms = math.floor((os.clock() - started) * 1000),
-        size = rootSize and { w = rootSize.x, h = rootSize.y } or nil,
+        size = size,
         count = #nodes,
         truncated = budget.truncated,
         nodes = nodes,

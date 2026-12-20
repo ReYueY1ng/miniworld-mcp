@@ -105,8 +105,14 @@ local function rpc_error_result(err)
         or contains(upper_business, "SESSION_UNAVAILABLE")
         or contains(lower_message, "skill session")
         or contains(lower_message, "session is not initialized")
+        or contains(lower_message, "already opening a project")
     if session_missing then
         return make_error(message, "SESSION_UNAVAILABLE")
+    end
+    if contains(lower_message, "not resolvable")
+        or contains(lower_message, "not found")
+        or contains(lower_message, "does not exist") then
+        return make_error(message, "NOT_FOUND")
     end
 
     local out = make_error(message, "UPSTREAM_ERROR")
@@ -193,6 +199,30 @@ local function ensure_prefab_session()
     return false, err or "session unavailable"
 end
 
+local function skill_failure_reason(base, status)
+    local details = {}
+    if type(status) == "table" then
+        if type(status.message) == "string" and status.message ~= "" then
+            details[#details + 1] = status.message
+        end
+        if type(status.code) == "string" and status.code ~= "" then
+            details[#details + 1] = status.code
+        end
+    end
+    if #details == 0 and type(M.get_skill_session_status) == "function" then
+        local ok, recorded = pcall(M.get_skill_session_status)
+        if ok and type(recorded) == "table"
+            and type(recorded.skill_session_error) == "string"
+            and recorded.skill_session_error ~= "" then
+            details[#details + 1] = recorded.skill_session_error
+        end
+    end
+    if #details > 0 then
+        return base .. ": " .. table.concat(details, " | ")
+    end
+    return base
+end
+
 local function skill_session_ready()
     local ok, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
     if not ok or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
@@ -200,7 +230,62 @@ local function skill_session_ready()
     end
     local status_ok, status = pcall(bridge.GetStatus)
     if not status_ok or type(status) ~= "table" or status.ok ~= true then
-        return false, "Skill session is not initialized"
+        return false, skill_failure_reason("Skill session is not initialized", status)
+    end
+    return true
+end
+
+local UI_TOOL_MODULE = "luascript.ugc.mcp.tools.UINodeTools"
+local UI_MUTATION_TOOLS = {
+    add_ui_node = true,
+    remove_ui_node = true,
+    move_ui_node = true,
+    set_ui_node_props = true,
+    set_ui_component_property = true,
+}
+
+local function ensure_ui_editable(uiid)
+    if type(uiid) ~= "string" or uiid == "" then
+        return true
+    end
+    local ok_def, ui_editor_def = pcall(require, "miniui.module.ugc.uieditor.base.UIEditorDef")
+    if ok_def and type(ui_editor_def) == "table" and ui_editor_def.projectOpening == true then
+        return false, "UI project is opening; retry shortly", "SESSION_UNAVAILABLE"
+    end
+    local get_inst = rawget(_G, "GetInst")
+    local model = nil
+    local mgr = type(get_inst) == "function" and get_inst("UIEditorModelManager") or nil
+    if mgr then
+        if type(mgr.getEditorModel) == "function" then
+            local ok, value = pcall(mgr.getEditorModel, mgr, uiid)
+            if ok then model = value end
+        end
+        if model == nil and type(mgr.getMapModel) == "function" then
+            local ok, value = pcall(mgr.getMapModel, mgr, uiid)
+            if ok then model = value end
+        end
+    end
+    if model == nil then
+        local ok_resolver, resolver = pcall(require, "luascript.ugc.mcp.tools.UIEditorResolver")
+        if ok_resolver and type(resolver) == "table" and type(resolver.ResolveModel) == "function" then
+            local ok_resolve, value = pcall(resolver.ResolveModel, uiid)
+            if ok_resolve then model = value end
+        end
+    end
+    if model == nil then
+        return false, "UI project not resolvable or not open: " .. tostring(uiid), "NOT_FOUND"
+    end
+    local has_dev_root = false
+    if type(model.getUINodeData) == "function" then
+        local ok_root, root = pcall(model.getUINodeData, model)
+        if ok_root and root ~= nil and root.pDevUINode ~= nil then
+            has_dev_root = true
+        end
+    end
+    if not has_dev_root then
+        return false,
+            "UI project is not open for editing; create it with open_editor=true before ui_node writes",
+            "SESSION_UNAVAILABLE"
     end
     return true
 end
@@ -268,6 +353,35 @@ local function official_tool(module_name, symbol, args)
     return make_success(result)
 end
 
+local function init_session_payload(fallback_owid)
+    local mgr = GetInst("ScenePrefabMgr")
+    local owid = type(M.get_current_owid) == "function" and M.get_current_owid() or fallback_owid
+    local libdir = nil
+    local count = 0
+    if mgr then
+        if type(mgr.GenMapDefaultLibDir) == "function" and owid and owid ~= 0 then
+            local ok_dir, value = pcall(mgr.GenMapDefaultLibDir, mgr, owid)
+            if ok_dir then libdir = value end
+        end
+        if libdir and type(mgr.LibDB) == "table" and type(mgr.LibDB[libdir]) == "table" then
+            for _ in pairs(mgr.LibDB[libdir]) do count = count + 1 end
+        end
+    end
+    local skill_status = type(M.get_skill_session_status) == "function"
+        and M.get_skill_session_status() or {}
+    return {
+        uin = mgr and mgr.uin or nil,
+        owid = owid,
+        libdir = libdir,
+        prefab_count = count,
+        skill_session = {
+            ok = skill_status.skill_session == true,
+            error = skill_status.skill_session_error,
+        },
+        skill_session_error = skill_status.skill_session_error,
+    }
+end
+
 local function make_handler(name, entry)
     return function(args)
         args = DeepNullToNil(args) or {}
@@ -294,7 +408,12 @@ local function make_handler(name, entry)
                 return make_error(err, "SESSION_UNAVAILABLE")
             end
         end
-
+        if entry.module == UI_TOOL_MODULE and UI_MUTATION_TOOLS[name] then
+            local ready, err, code = ensure_ui_editable(args.uiid)
+            if not ready then
+                return make_error(err, code or "SESSION_UNAVAILABLE")
+            end
+        end
         local def, load_error = load_tool(entry, name)
         if not def then
             return tool_unavailable(load_error)
@@ -305,6 +424,16 @@ local function make_handler(name, entry)
             return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
         end
         if type(result) == "table" and result.__rpc_error ~= nil then
+            if name == "init_session" then
+                local skill_error = tostring((result.__rpc_error and result.__rpc_error.message) or "")
+                if contains(string.lower(skill_error), "skill")
+                    and ensure_prefab_session() then
+                    local payload = init_session_payload(args.owid)
+                    payload.partial = true
+                    payload.official_error = skill_error
+                    return make_success(payload)
+                end
+            end
             return rpc_error_result(result.__rpc_error)
         end
         return make_success(result)

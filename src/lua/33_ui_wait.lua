@@ -16,14 +16,18 @@ end
 ---@return table
 local function probe(args)
     args = args or {}
+    local condition = args.condition or "exists"
+    if condition ~= "exists" and condition ~= "visible"
+        and condition ~= "gone" and condition ~= "text" then
+        return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
+    end
     local node, err = ui.resolve(args.target)
     if node == nil then
-        if (args.condition or "exists") == "gone" then
+        if condition == "gone" then
             return { ok = true, condition = "gone" }
         end
         return { ok = false, error = err or "STALE_REF", missing = true }
     end
-    local condition = args.condition or "exists"
     if condition == "exists" then
         return { ok = true, condition = condition }
     end
@@ -40,7 +44,7 @@ local function probe(args)
         local matched = want == nil or string.find(text, want, 1, true) ~= nil
         return { ok = matched, condition = condition, value = text }
     end
-    return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
+    return { ok = false, condition = condition }
 end
 
 ---@param args table
@@ -72,7 +76,10 @@ function M.ui_wait_run(args)
 
     for index = 1, iterations do
         last = probe(args)
-        if last.ok or (last.error and last.code) then
+        if last.error and last.code then
+            return M.make_error(last.error, last.code)
+        end
+        if last.ok then
             return M.make_success(last)
         end
         if scheduler ~= nil then

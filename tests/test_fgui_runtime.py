@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import harness
 import pytest
+from fastmcp.tools import ToolResult
 from mcp.types import ImageContent, TextContent
 
 import key_input
@@ -75,7 +75,40 @@ def test_fgui_events_and_screen_take_op(client: SimpleNamespace) -> None:
     bad_screen = _dispatch(client, "fgui_screen", {"op": "bogus", "name": "X"})
     assert bad_screen.success is False
     assert bad_screen.error.code == "INVALID_PARAMS"
-    assert "unsupported action: bogus" in bad_screen.error.message
+    assert "op must be list|open|close|show|hide" in bad_screen.error.message
+
+
+def test_fgui_wait_invalid_condition_is_an_error(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "local root = {} "
+        "function root:getUid() return '1' end "
+        "function root:numChildren() return 0 end "
+        "GRoot = { getInstance = function() return root end }"
+    )
+    result = _dispatch(client, "fgui_wait", {"target": {"ref": "1"}, "condition": "bogus"})
+
+    assert result.success is False
+    assert result.error.code == "INVALID_PARAMS"
+    assert "condition must be" in result.error.message
+
+
+def test_fgui_snapshot_size_reads_width_and_height(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "local root = {} "
+        "function root:getUid() return 'r1' end "
+        "function root:getName() return '' end "
+        "function root:getText() return '' end "
+        "function root:getSize() return { width = 1505.5, height = 848.25 } end "
+        "function root:numChildren() return 0 end "
+        "function root:isVisible() return true end "
+        "function root:isTouchable() return true end "
+        "GRoot = { getInstance = function() return root end }"
+    )
+    result = _dispatch(client, "fgui_snapshot", {"max_depth": 1})
+
+    assert result.success is True, result.result
+    assert result.result.size.w == 1505.5
+    assert result.result.size.h == 848.25
 
 
 class _RM:
@@ -238,15 +271,17 @@ def _shot(outcome: dict[str, Any] | None = None, **kwargs: Any) -> Any:
 
 
 def test_shot_inlines_the_png_returned_by_lua() -> None:
-    blocks = _shot()
+    result = _shot()
 
-    assert isinstance(blocks, list)
+    assert isinstance(result, ToolResult)
+    blocks = result.content
     assert isinstance(blocks[0], TextContent)
     image = blocks[1]
     assert isinstance(image, ImageContent)
     assert image.mimeType == "image/png"
     assert base64.b64decode(image.data) == PNG
-    summary = json.loads(blocks[0].text)["result"]
+    assert result.structured_content is not None
+    summary = result.structured_content["result"]
     assert summary["bytes"] == len(PNG)
     assert summary["pending"] is False
     assert summary["sha256"] == hashlib.sha256(PNG).hexdigest()
@@ -262,11 +297,11 @@ def test_shot_accepts_nested_image_object() -> None:
         },
     }
 
-    blocks = _shot(outcome)
+    result = _shot(outcome)
 
-    assert isinstance(blocks, list)
-    assert isinstance(blocks[1], ImageContent)
-    assert base64.b64decode(blocks[1].data) == PNG
+    assert isinstance(result, ToolResult)
+    assert isinstance(result.content[1], ImageContent)
+    assert base64.b64decode(result.content[1].data) == PNG
 
 
 def test_shot_inline_false_is_forwarded_to_lua() -> None:

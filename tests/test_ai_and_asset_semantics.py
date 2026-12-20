@@ -326,47 +326,35 @@ def test_create_script_component_attach_to_world_without_official_is_unavailable
     assert client.lua.globals().COMPONENTS_MGR.calls.add is None
 
 
-def test_create_ui_project_keep_open_skips_the_close(client: SimpleNamespace) -> None:
+def test_create_ui_project_delegates_every_call_to_official(client: SimpleNamespace) -> None:
     client.lua.execute(
-        "local mgr = { closed = 0 } "
-        "function mgr:addEditorModel() return 'ui-1' end "
-        "function mgr:getEditorModel(uiid) "
-        "  return { setProjectName = function(_self, name) UI_NAME = name end, "
-        "    saveProject = function(_self) end, "
-        "    getName = function(_self) return 'UI' end } "
-        "end "
-        "function mgr:closeEditorProject() self.closed = self.closed + 1 end "
-        "FAKE_ENGINE.instances['UIEditorModelManager'] = mgr"
+        "package.preload['luascript.ugc.mcp.tools.EditorProjectAssetTools'] = function() "
+        " return { create_ui_project = { run = function(args) "
+        "   UI_CREATE_ARGS = args "
+        "   return { ui_project = { uiid = 'delegated-ui', name = args.name }, "
+        "     resource_found = true } "
+        " end } } end"
     )
 
     kept = _dispatch(client, "create_ui_project", {"name": "Kept", "keep_open": True})
     assert kept.success is True, kept.result
-    assert kept.result.ui_project.closed_after_create is False
-    assert client.lua.globals().FAKE_ENGINE.instances["UIEditorModelManager"].closed == 0
+    assert kept.result.ui_project.uiid == "delegated-ui"
+    forwarded = client.lua.globals().UI_CREATE_ARGS
+    assert forwarded.name == "Kept"
+    assert forwarded.keep_open is True
 
-    closed = _dispatch(client, "create_ui_project", {"name": "Closed"})
-    assert closed.success is True, closed.result
-    assert closed.result.ui_project.closed_after_create is True
-    assert client.lua.globals().FAKE_ENGINE.instances["UIEditorModelManager"].closed == 1
-
-
-def test_create_ui_project_template_delegates_to_official(client: SimpleNamespace) -> None:
-    client.lua.execute(
-        "package.preload['luascript.ugc.mcp.tools.EditorProjectAssetTools'] = function() "
-        " return { create_ui_project = { run = function(args) "
-        "   UI_TEMPLATE_ARGS = args "
-        "   return { ui_project = { uiid = 'templated' }, "
-        "     ui_template = { applied = true, template = args.template } } "
-        " end } } end"
-    )
-
-    result = _dispatch(client, "create_ui_project", {"name": "Shop", "template": "shop_panel"})
-
-    assert result.success is True, result.result
-    assert result.result.ui_template.applied is True
-    assert result.result.ui_template.template == "shop_panel"
-    forwarded = client.lua.globals().UI_TEMPLATE_ARGS
+    templated = _dispatch(client, "create_ui_project", {"name": "Shop", "template": "shop_panel"})
+    assert templated.success is True, templated.result
+    forwarded = client.lua.globals().UI_CREATE_ARGS
     assert forwarded.template == "shop_panel"
+
+
+def test_create_ui_project_without_official_is_unavailable(client: SimpleNamespace) -> None:
+    result = _dispatch(client, "create_ui_project", {"name": "NoOfficial"})
+
+    assert result.success is False
+    assert result.error.code == "TOOL_UNAVAILABLE"
+    assert "EditorProjectAssetTools" in result.result
 
 
 def test_create_preset_batch_applies_name_prefix_and_allow_open_editor(

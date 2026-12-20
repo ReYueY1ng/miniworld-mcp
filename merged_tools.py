@@ -1115,19 +1115,25 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             and _is_not_found(result)
             and payload.get("uuid")
         ):
-            result = await rm.send_event(
+            original = result
+            fallback = await rm.send_event(
                 "delete_resource",
                 {
                     "uuid": payload["uuid"],
                     "confirm": True,
                     "allow_prefab": True,
+                    "_prefab_only": True,
                 },
                 timeout=float(entry["timeout"]),
                 mutating=True,
             )
-            if isinstance(result, dict) and result.get("success") is True:
-                result = dict(result)
+            if isinstance(fallback, dict) and fallback.get("success") is True:
+                result = dict(fallback)
                 result["fallback"] = "delete_resource"
+            else:
+                # Keep the original prefab NOT_FOUND when the resource fallback
+                # refuses (for example because the uuid is a SCRIPT, not PREFAB).
+                result = original
 
         if (
             facade.name == "ai_tree"

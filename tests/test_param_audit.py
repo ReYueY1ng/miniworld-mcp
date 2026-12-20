@@ -36,6 +36,9 @@ ALIASES: dict[str, set[str]] = {
     # read_debug_log keeps its pre-refactor head_title spelling; the debug-log
     # field cleanup is explicitly out of this plan's scope.
     "read_debug_log": {"head_title"},
+    # Internal flag sent only by the delete_asset kind=prefab fallback: it must
+    # never delete a resource whose type is not PREFAB.
+    "delete_resource": {"_prefab_only"},
 }
 
 _REGISTER_RE = re.compile(r"MiniWorldMCP\.register\(\s*'([\w]+)'")

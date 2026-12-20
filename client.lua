@@ -1901,13 +1901,33 @@ MiniWorldMCP.register('update_node', with_session(function(args)
     -- Transform (set_transform) — auto-create Transform if missing
     local hasTransform = args.position ~= nil or args.rotation ~= nil or args.scale ~= nil
     if hasTransform then
+        local function validate_vector(axis, value)
+            if value == nil then return nil end
+            if type(value) ~= "table" or #value < 3 then
+                return axis .. " must be [x, y, z] with 3 finite numbers"
+            end
+            for index = 1, 3 do
+                local number = value[index]
+                if type(number) ~= "number" or number ~= number
+                    or number == math.huge or number == -math.huge then
+                    return axis .. " must contain 3 finite numbers"
+                end
+            end
+            return nil
+        end
+        for _, axis in ipairs({ "position", "rotation", "scale" }) do
+            local vectorError = validate_vector(axis, args[axis])
+            if vectorError then
+                return make_error(vectorError, "INVALID_PARAMS")
+            end
+        end
         if not node:GetComponentByName("Transform") then
             node:CreateComponent("Transform")
         end
 
         local function apply(axis, fn)
             local v = args[axis]
-            if type(v) == "table" and #v >= 3 then
+            if v ~= nil then
                 fn(node, v[1], v[2], v[3])
                 applied[axis] = { v[1], v[2], v[3] }
             end
@@ -3340,139 +3360,25 @@ end
 
 do
 -- 14_tools_ui.lua — UI project creation
--- Dependencies: 00_util (make_success, make_error), 02_session (with_session,
---               get_current_owid), 14_tools_asset (ReloadResource),
---               01_registry (MiniWorldMCP)
+-- Dependencies: 01_registry (MiniWorldMCP), 02_session (with_session),
+--               21_bridge_dispatch (M.official_tool)
 -- Registers: create_ui_project
+--
+-- The official EditorProjectAssetTools.create_ui_project owns the complete
+-- flow: globals/schema setup, editor guards, templates, resource registration,
+-- map library refresh and editor state.  A second native implementation
+-- created projects that UINodeTools could not edit (C++ exception) or that
+-- wedged the client on add_ui_node, so every create call is delegated.
 
 local MiniWorldMCP = M.MiniWorldMCP
-local make_success = M.make_success
-local make_error = M.make_error
 local with_session = M.with_session
-local get_current_owid = M.get_current_owid
-local ReloadResource = M.ReloadResource
-
--- Tools: create_ui_project
----------------------------------------------------------------------------
-
-local function GetUIModelManager()
-    pcall(require, "miniui.module.ugc.uieditor.base.UIEditorDef")
-    pcall(require, "miniui.module.ugc.uieditor.base.UIEditorModelManager")
-
-    local mgr = GetInst and GetInst("UIEditorModelManager")
-    if not mgr or not mgr.addEditorModel then
-        return nil, "UIEditorModelManager not available"
-    end
-
-    if UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
-        local mapType = UIEditorDef.UIEDITOR_LIB_TYPE.MAP
-        local hasMapLibrary = mgr.data and mgr.data.num and mgr.data.num[mapType] ~= nil
-
-        if not hasMapLibrary then
-            local owid = get_current_owid()
-            local ok, loadErr = pcall(function()
-                if mgr.LoadMapProject and owid then
-                    mgr:LoadMapProject(owid)
-                elseif mgr.initMapLibrary then
-                    mgr:initMapLibrary()
-                end
-            end)
-            if not ok then
-                return nil, "UIEditorModelManager map library init failed: " .. tostring(loadErr)
-            end
-        end
-
-        if not mgr.data or not mgr.data.num or mgr.data.num[mapType] == nil then
-            return nil, "UIEditorModelManager map library not initialized"
-        end
-    end
-
-    return mgr
-end
 
 MiniWorldMCP.register('create_ui_project', with_session(function(args)
-    args = args or {}
-
-    -- Built-in layouts (shop_panel, hud_status_panel, ...) exist only in the
-    -- official module, so a templated create is delegated wholesale instead of
-    -- duplicating the template catalog here.
-    if args.template ~= nil and args.template ~= "" then
-        return M.official_tool(
-            "luascript.ugc.mcp.tools.EditorProjectAssetTools",
-            "create_ui_project",
-            args
-        )
-    end
-
-    local modelMgr, mgrErr = GetUIModelManager()
-    if not modelMgr then return make_error(mgrErr) end
-
-    local ok, uiidOrErr = pcall(function()
-        return modelMgr:addEditorModel()
-    end)
-    if not ok then return make_error(tostring(uiidOrErr)) end
-
-    local uiid = uiidOrErr
-    if not uiid or uiid == "" then
-        return make_error("UIEditorModelManager:addEditorModel returned nil")
-    end
-
-    local editorModel = modelMgr:getEditorModel(uiid)
-
-    if editorModel and args.name and args.name ~= "" and editorModel.setProjectName then
-        pcall(function() editorModel:setProjectName(args.name) end)
-    end
-
-    -- Save the project
-    if editorModel and editorModel.saveProject then
-        pcall(function() editorModel:saveProject() end)
-    elseif modelMgr.saveEditorProject then
-        pcall(function() modelMgr:saveEditorProject() end)
-    end
-
-    -- Open editor if requested
-    local openedEditor = false
-    if args.open_editor == true then
-        if g_developerUI and g_developerUI.showUiEditorNode then
-            if UIEditorDef and UIEditorDef.SetResumeFlag then
-                UIEditorDef:SetResumeFlag(false)
-                UIEditorDef.last_open_id = uiid
-            end
-            g_developerUI:showUiEditorNode({ isNew = true, uiid = uiid })
-            openedEditor = true
-
-            if args.auto_add_trigger ~= false and UIEditorDef and UIEditorDef.autoAddTrigger then
-                pcall(function() UIEditorDef:autoAddTrigger(uiid) end)
-            end
-        end
-    end
-
-    local resource, source = ReloadResource(uiid)
-
-    -- Close after create if not opening editor
-    local closedAfterCreate = false
-    if args.close_after_create == true or (args.open_editor ~= true and args.keep_open ~= true) then
-        if modelMgr.closeEditorProject then
-            local closeOk = pcall(function() modelMgr:closeEditorProject() end)
-            closedAfterCreate = closeOk
-        end
-    end
-
-    return make_success({
-        ui_project = {
-            assetType = "PREFAB",
-            uiid = uiid,
-            uuid = uiid,
-            id = uiid,
-            name = editorModel and editorModel.getName and editorModel:getName() or args.name,
-            folderIdx = args.folderIdx or 150,
-            opened_editor = openedEditor,
-            closed_after_create = closedAfterCreate,
-            resource = resource,
-            resource_source = source,
-        },
-        resource_found = resource ~= nil,
-    })
+    return M.official_tool(
+        "luascript.ugc.mcp.tools.EditorProjectAssetTools",
+        "create_ui_project",
+        args or {}
+    )
 end))
 
 end
@@ -3918,8 +3824,15 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
 
     local meta = ToResourceMeta(data, source)
 
-    if UgcAssetType and meta.assetTypeId == UgcAssetType.PREFAB and args.allow_prefab ~= true then
-        return make_error("PREFAB resources should be deleted with delete_prefab")
+    local is_prefab = UgcAssetType ~= nil and meta.assetTypeId == UgcAssetType.PREFAB
+    -- Internal guard for the delete_asset kind=prefab fallback: that path may
+    -- only ever touch a real PREFAB resource, never another resource type that
+    -- happens to share the uuid argument.
+    if args._prefab_only == true and not is_prefab then
+        return make_error("resource is not a PREFAB: " .. tostring(args.uuid), "NOT_FOUND")
+    end
+    if is_prefab and args.allow_prefab ~= true then
+        return make_error("PREFAB resources should be deleted with delete_prefab", "INVALID_PARAMS")
     end
 
     if args.safe_name_prefix and args.safe_name_prefix ~= "" then
@@ -6114,11 +6027,19 @@ function snapshot.build(opts)
     end
 
     local rootSize = ui.call(root, "getSize")
+    local size = nil
+    if rootSize then
+        local okW, w = pcall(function() return rootSize.x or rootSize.width end)
+        local okH, h = pcall(function() return rootSize.y or rootSize.height end)
+        if okW and okH and type(w) == "number" and type(h) == "number" then
+            size = { w = w, h = h }
+        end
+    end
     local result = {
         ok = true,
         epoch = snapshot.epoch,
         ms = math.floor((os.clock() - started) * 1000),
-        size = rootSize and { w = rootSize.x, h = rootSize.y } or nil,
+        size = size,
         count = #nodes,
         truncated = budget.truncated,
         nodes = nodes,
@@ -6542,14 +6463,18 @@ end
 ---@return table
 local function probe(args)
     args = args or {}
+    local condition = args.condition or "exists"
+    if condition ~= "exists" and condition ~= "visible"
+        and condition ~= "gone" and condition ~= "text" then
+        return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
+    end
     local node, err = ui.resolve(args.target)
     if node == nil then
-        if (args.condition or "exists") == "gone" then
+        if condition == "gone" then
             return { ok = true, condition = "gone" }
         end
         return { ok = false, error = err or "STALE_REF", missing = true }
     end
-    local condition = args.condition or "exists"
     if condition == "exists" then
         return { ok = true, condition = condition }
     end
@@ -6566,7 +6491,7 @@ local function probe(args)
         local matched = want == nil or string.find(text, want, 1, true) ~= nil
         return { ok = matched, condition = condition, value = text }
     end
-    return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
+    return { ok = false, condition = condition }
 end
 
 ---@param args table
@@ -6598,7 +6523,10 @@ function M.ui_wait_run(args)
 
     for index = 1, iterations do
         last = probe(args)
-        if last.ok or (last.error and last.code) then
+        if last.error and last.code then
+            return M.make_error(last.error, last.code)
+        end
+        if last.ok then
             return M.make_success(last)
         end
         if scheduler ~= nil then
@@ -7089,8 +7017,15 @@ function M.ui_shot_run(args)
     local height = tonumber(args.height) or 0
     if width <= 0 or height <= 0 then
         local size = M.ui.call(ui.groot(), "getSize")
-        width = size and size.x or 1280
-        height = size and size.y or 720
+        local w, h
+        if size then
+            local okW, valueW = pcall(function() return size.x or size.width end)
+            local okH, valueH = pcall(function() return size.y or size.height end)
+            if okW then w = tonumber(valueW) end
+            if okH then h = tonumber(valueH) end
+        end
+        width = w or 1280
+        height = h or 720
     end
 
     --- The engine writes the frame on its own thread a moment later.  Blocking
@@ -7460,6 +7395,10 @@ end
 function M.ui_screen_run(args)
     args = args or {}
     local action = args.op or args.action or "list"
+    if action ~= "list" and action ~= "open" and action ~= "close"
+        and action ~= "show" and action ~= "hide" then
+        return M.make_error("op must be list|open|close|show|hide", "INVALID_PARAMS")
+    end
     if action ~= "list" then
         return mutate(action, args)
     end
@@ -16182,8 +16121,14 @@ local function rpc_error_result(err)
         or contains(upper_business, "SESSION_UNAVAILABLE")
         or contains(lower_message, "skill session")
         or contains(lower_message, "session is not initialized")
+        or contains(lower_message, "already opening a project")
     if session_missing then
         return make_error(message, "SESSION_UNAVAILABLE")
+    end
+    if contains(lower_message, "not resolvable")
+        or contains(lower_message, "not found")
+        or contains(lower_message, "does not exist") then
+        return make_error(message, "NOT_FOUND")
     end
 
     local out = make_error(message, "UPSTREAM_ERROR")
@@ -16270,6 +16215,30 @@ local function ensure_prefab_session()
     return false, err or "session unavailable"
 end
 
+local function skill_failure_reason(base, status)
+    local details = {}
+    if type(status) == "table" then
+        if type(status.message) == "string" and status.message ~= "" then
+            details[#details + 1] = status.message
+        end
+        if type(status.code) == "string" and status.code ~= "" then
+            details[#details + 1] = status.code
+        end
+    end
+    if #details == 0 and type(M.get_skill_session_status) == "function" then
+        local ok, recorded = pcall(M.get_skill_session_status)
+        if ok and type(recorded) == "table"
+            and type(recorded.skill_session_error) == "string"
+            and recorded.skill_session_error ~= "" then
+            details[#details + 1] = recorded.skill_session_error
+        end
+    end
+    if #details > 0 then
+        return base .. ": " .. table.concat(details, " | ")
+    end
+    return base
+end
+
 local function skill_session_ready()
     local ok, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
     if not ok or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
@@ -16277,7 +16246,62 @@ local function skill_session_ready()
     end
     local status_ok, status = pcall(bridge.GetStatus)
     if not status_ok or type(status) ~= "table" or status.ok ~= true then
-        return false, "Skill session is not initialized"
+        return false, skill_failure_reason("Skill session is not initialized", status)
+    end
+    return true
+end
+
+local UI_TOOL_MODULE = "luascript.ugc.mcp.tools.UINodeTools"
+local UI_MUTATION_TOOLS = {
+    add_ui_node = true,
+    remove_ui_node = true,
+    move_ui_node = true,
+    set_ui_node_props = true,
+    set_ui_component_property = true,
+}
+
+local function ensure_ui_editable(uiid)
+    if type(uiid) ~= "string" or uiid == "" then
+        return true
+    end
+    local ok_def, ui_editor_def = pcall(require, "miniui.module.ugc.uieditor.base.UIEditorDef")
+    if ok_def and type(ui_editor_def) == "table" and ui_editor_def.projectOpening == true then
+        return false, "UI project is opening; retry shortly", "SESSION_UNAVAILABLE"
+    end
+    local get_inst = rawget(_G, "GetInst")
+    local model = nil
+    local mgr = type(get_inst) == "function" and get_inst("UIEditorModelManager") or nil
+    if mgr then
+        if type(mgr.getEditorModel) == "function" then
+            local ok, value = pcall(mgr.getEditorModel, mgr, uiid)
+            if ok then model = value end
+        end
+        if model == nil and type(mgr.getMapModel) == "function" then
+            local ok, value = pcall(mgr.getMapModel, mgr, uiid)
+            if ok then model = value end
+        end
+    end
+    if model == nil then
+        local ok_resolver, resolver = pcall(require, "luascript.ugc.mcp.tools.UIEditorResolver")
+        if ok_resolver and type(resolver) == "table" and type(resolver.ResolveModel) == "function" then
+            local ok_resolve, value = pcall(resolver.ResolveModel, uiid)
+            if ok_resolve then model = value end
+        end
+    end
+    if model == nil then
+        return false, "UI project not resolvable or not open: " .. tostring(uiid), "NOT_FOUND"
+    end
+    local has_dev_root = false
+    if type(model.getUINodeData) == "function" then
+        local ok_root, root = pcall(model.getUINodeData, model)
+        if ok_root and root ~= nil and root.pDevUINode ~= nil then
+            has_dev_root = true
+        end
+    end
+    if not has_dev_root then
+        return false,
+            "UI project is not open for editing; create it with open_editor=true before ui_node writes",
+            "SESSION_UNAVAILABLE"
     end
     return true
 end
@@ -16345,6 +16369,35 @@ local function official_tool(module_name, symbol, args)
     return make_success(result)
 end
 
+local function init_session_payload(fallback_owid)
+    local mgr = GetInst("ScenePrefabMgr")
+    local owid = type(M.get_current_owid) == "function" and M.get_current_owid() or fallback_owid
+    local libdir = nil
+    local count = 0
+    if mgr then
+        if type(mgr.GenMapDefaultLibDir) == "function" and owid and owid ~= 0 then
+            local ok_dir, value = pcall(mgr.GenMapDefaultLibDir, mgr, owid)
+            if ok_dir then libdir = value end
+        end
+        if libdir and type(mgr.LibDB) == "table" and type(mgr.LibDB[libdir]) == "table" then
+            for _ in pairs(mgr.LibDB[libdir]) do count = count + 1 end
+        end
+    end
+    local skill_status = type(M.get_skill_session_status) == "function"
+        and M.get_skill_session_status() or {}
+    return {
+        uin = mgr and mgr.uin or nil,
+        owid = owid,
+        libdir = libdir,
+        prefab_count = count,
+        skill_session = {
+            ok = skill_status.skill_session == true,
+            error = skill_status.skill_session_error,
+        },
+        skill_session_error = skill_status.skill_session_error,
+    }
+end
+
 local function make_handler(name, entry)
     return function(args)
         args = DeepNullToNil(args) or {}
@@ -16371,7 +16424,12 @@ local function make_handler(name, entry)
                 return make_error(err, "SESSION_UNAVAILABLE")
             end
         end
-
+        if entry.module == UI_TOOL_MODULE and UI_MUTATION_TOOLS[name] then
+            local ready, err, code = ensure_ui_editable(args.uiid)
+            if not ready then
+                return make_error(err, code or "SESSION_UNAVAILABLE")
+            end
+        end
         local def, load_error = load_tool(entry, name)
         if not def then
             return tool_unavailable(load_error)
@@ -16382,6 +16440,16 @@ local function make_handler(name, entry)
             return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
         end
         if type(result) == "table" and result.__rpc_error ~= nil then
+            if name == "init_session" then
+                local skill_error = tostring((result.__rpc_error and result.__rpc_error.message) or "")
+                if contains(string.lower(skill_error), "skill")
+                    and ensure_prefab_session() then
+                    local payload = init_session_payload(args.owid)
+                    payload.partial = true
+                    payload.official_error = skill_error
+                    return make_success(payload)
+                end
+            end
             return rpc_error_result(result.__rpc_error)
         end
         return make_success(result)

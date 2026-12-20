@@ -685,7 +685,9 @@ class ResultRenderingMiddleware(Middleware):
             return result
 
         tool = str(getattr(context.message, "name", "<unknown>"))
-        result.content = [TextContent(type="text", text=render_success_text(tool, structured))]
+        rendered = TextContent(type="text", text=render_success_text(tool, structured))
+        # Preserve trailing non-text blocks (for example fgui_shot's image).
+        result.content = [rendered, *content[1:]]
         return result
 
 

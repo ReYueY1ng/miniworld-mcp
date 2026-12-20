@@ -303,6 +303,34 @@ def test_removals_without_confirm_are_coded_confirm_required(client) -> None:
     assert deleted["error"]["code"] == "CONFIRM_REQUIRED"
 
 
+def test_delete_resource_prefab_only_guard_refuses_non_prefab(client) -> None:
+    client.lua.globals().FAKE_ENGINE = client.engine
+    client.lua.execute(
+        "UgcAssetType = { PREFAB = 7, SCRIPT = 11 } "
+        "local rdm = { datas = { "
+        "  ['res-1'] = { resourceID = 'res-1', resourceName = 'Script', "
+        "    assetType = 11, uniqueID = 'RES_1', libraryId = 1 }, "
+        "  ['res-prefab'] = { resourceID = 'res-prefab', resourceName = 'Prefab', "
+        "    assetType = 7, uniqueID = 'RES_2', libraryId = 1 } } } "
+        "function rdm:GetResDataByuuid(uuid) return self.datas[uuid] end "
+        "FAKE_ENGINE.instances.ResourceDataMgr = rdm "
+        "FAKE_ENGINE.UGCMapResourceMgr.DeleteAsset = function() DELETED_RESOURCE = true end"
+    )
+    result = _dispatch(
+        client,
+        "delete_resource",
+        {"uuid": "res-1", "confirm": True, "allow_prefab": True, "_prefab_only": True},
+    )
+
+    assert result["success"] is False
+    assert result["error"]["code"] == "NOT_FOUND"
+    assert client.lua.globals().DELETED_RESOURCE is None
+
+    prefab_guard = _dispatch(client, "delete_resource", {"uuid": "res-prefab", "confirm": True})
+    assert prefab_guard["success"] is False
+    assert prefab_guard["error"]["code"] == "INVALID_PARAMS"
+
+
 def test_list_prefabs_honors_limit_and_reports_the_library_size(client) -> None:
     bucket = {}
     for index in range(3):
