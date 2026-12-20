@@ -5,6 +5,61 @@
 local ui = M.ui
 local seq = 0
 
+local PNG_MAGIC = "\137PNG\r\n\026\n"
+local PNG_IEND = "IEND\174B`\130"
+local SHOT_WAIT_SECONDS = 5
+local IMAGE_CHUNK_CHARS = 256 * 1024
+local B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local B64_ENC = {}
+for index = 1, #B64_CHARS do
+    B64_ENC[index - 1] = B64_CHARS:sub(index, index)
+end
+
+local function base64_encode(data)
+    local parts = {}
+    local chunk = {}
+    local count = 0
+    local length = #data
+    local index = 1
+    while index + 2 <= length do
+        local a, b, c = string.byte(data, index, index + 2)
+        local value = a * 65536 + b * 256 + c
+        count = count + 4
+        chunk[count - 3] = B64_ENC[math.floor(value / 262144)]
+        chunk[count - 2] = B64_ENC[math.floor(value / 4096) % 64]
+        chunk[count - 1] = B64_ENC[math.floor(value / 64) % 64]
+        chunk[count] = B64_ENC[value % 64]
+        if count >= 1024 then
+            parts[#parts + 1] = table.concat(chunk)
+            chunk = {}
+            count = 0
+        end
+        index = index + 3
+    end
+    local remaining = length - index + 1
+    if remaining == 1 then
+        local a = string.byte(data, index)
+        local value = a * 65536
+        count = count + 4
+        chunk[count - 3] = B64_ENC[math.floor(value / 262144)]
+        chunk[count - 2] = B64_ENC[math.floor(value / 4096) % 64]
+        chunk[count - 1] = "="
+        chunk[count] = "="
+    elseif remaining == 2 then
+        local a, b = string.byte(data, index, index + 1)
+        local value = a * 65536 + b * 256
+        count = count + 4
+        chunk[count - 3] = B64_ENC[math.floor(value / 262144)]
+        chunk[count - 2] = B64_ENC[math.floor(value / 4096) % 64]
+        chunk[count - 1] = B64_ENC[math.floor(value / 64) % 64]
+        chunk[count] = "="
+    end
+    if count > 0 then
+        parts[#parts + 1] = table.concat(chunk)
+    end
+    return table.concat(parts)
+end
+
 ---@return string
 local function stdio_root()
     local interface = rawget(_G, "LuaInterface")
@@ -114,23 +169,113 @@ local function file_exists(path)
     return true
 end
 
---- Wait for the async snapshot writer, yielding to the game loop between polls.
---- Counted in polls, not os.clock(): os.clock() is CPU time and barely moves while
---- threadpool.wait yields, so a clock deadline spins instead of waiting.
 ---@param path string
----@param polls number
----@return boolean
-local function wait_file(path, seconds)
-    -- os.time, not os.clock: the engine writes the frame asynchronously a couple
-    -- of seconds later, and os.clock only counts CPU time (threadpool.wait yields).
-    local start = os.time()
-    while os.time() - start < seconds do
-        if file_exists(path) then
-            return true
+---@return string|nil
+local function read_file(path)
+    local binary = rawget(_G, "gFunc_readBinaryFile")
+    if type(binary) == "function" then
+        local okBinary, data = pcall(binary, path, 0)
+        if okBinary and type(data) == "string" and #data > 0 then
+            return data
         end
+    end
+    local io_lib = rawget(_G, "io")
+    if type(io_lib) == "table" and type(io_lib.open) == "function" then
+        local okOpen, handle = pcall(io_lib.open, path, "rb")
+        if okOpen and handle ~= nil then
+            local okRead, data = pcall(function()
+                return handle:read("*a")
+            end)
+            pcall(function()
+                handle:close()
+            end)
+            if okRead and type(data) == "string" then
+                return data
+            end
+        end
+    end
+    local text = rawget(_G, "gFunc_readTxtFile")
+    if type(text) == "function" then
+        local okText, data = pcall(text, path)
+        if okText and type(data) == "string" then
+            return data
+        end
+    end
+    return nil
+end
+
+---@param path string
+---@return string|nil
+local function read_png(path)
+    local data = read_file(path)
+    if type(data) ~= "string" or #data < #PNG_MAGIC + #PNG_IEND then
+        return nil
+    end
+    if data:sub(1, #PNG_MAGIC) ~= PNG_MAGIC then
+        return nil
+    end
+    if data:sub(-#PNG_IEND) ~= PNG_IEND then
+        return nil
+    end
+    return data
+end
+
+---@param path string
+local function remove_file(path)
+    local stdio = rawget(_G, "gFunc_deleteStdioFile")
+    if type(stdio) == "function" then
+        pcall(stdio, path)
+    end
+    local full_delete = rawget(_G, "gFunc_deleteFileByFullPath")
+    if type(full_delete) == "function" then
+        pcall(full_delete, path)
+    end
+    local os_lib = rawget(_G, "os")
+    if type(os_lib) == "table" and type(os_lib.remove) == "function" then
+        pcall(os_lib.remove, path)
+    end
+end
+
+---@param full string
+---@param fallback_full string
+local function cleanup_capture(full, fallback_full)
+    remove_file(full)
+    remove_file(fallback_full)
+end
+
+---@param primary string
+---@param fallback string
+---@param seconds number
+---@return string|nil
+---@return string|nil
+local function wait_png(primary, fallback, seconds)
+    local start = os.time()
+    local polls = 0
+    local max_polls = math.max(1, math.floor(seconds * 10))
+    while true do
+        local data = read_png(primary)
+        if data ~= nil then
+            return data, primary
+        end
+        data = read_png(fallback)
+        if data ~= nil then
+            return data, fallback
+        end
+        if polls >= max_polls or os.time() - start >= seconds then
+            break
+        end
+        polls = polls + 1
         pump(2)
     end
-    return file_exists(path)
+    data = read_png(primary)
+    if data ~= nil then
+        return data, primary
+    end
+    data = read_png(fallback)
+    if data ~= nil then
+        return data, fallback
+    end
+    return nil, nil
 end
 
 --- Rasterise one FGUI node (capture_node path). Kept for element crops only:
@@ -161,6 +306,69 @@ local function capture_node(node, full)
     end
     pump(4)
     return done and file_exists(full) or false, saveError
+end
+
+local function deliver_image(reply, tag, result, encoded)
+    result.pending = false
+    result.image_mime = "image/png"
+    if #encoded <= IMAGE_CHUNK_CHARS then
+        result.image_base64 = encoded
+        reply(M.make_success(result))
+        return
+    end
+    local total = math.ceil(#encoded / IMAGE_CHUNK_CHARS)
+    if type(MWRCClient) ~= "table"
+        or type(MWRCClient.sendRemoteEvent) ~= "function"
+        or tag == nil then
+        result.image_base64 = encoded
+        reply(M.make_success(result))
+        return
+    end
+    for index = 1, total do
+        local start = (index - 1) * IMAGE_CHUNK_CHARS + 1
+        local finish = math.min(index * IMAGE_CHUNK_CHARS, #encoded)
+        local ok, sent = pcall(MWRCClient.sendRemoteEvent, MWRCClient, "miniworld_mcp_image_chunk", {
+            tag = tag,
+            index = index,
+            total = total,
+            data = encoded:sub(start, finish),
+        })
+        if not ok or sent == false then
+            result.inline_error = "failed to send image chunk "
+                .. index
+                .. "/"
+                .. total
+                .. ": "
+                .. tostring(sent)
+            reply(M.make_success(result))
+            return
+        end
+    end
+    result.image_chunks = total
+    reply(M.make_success(result))
+end
+
+local function schedule_capture(pool, capture, overlay, scope, full, fallback_full, state)
+    if pool == nil or type(pool.delay) ~= "function" then
+        return false
+    end
+    local ok = pcall(pool.delay, pool, 0.15, capture)
+    if not ok then
+        return false
+    end
+    if overlay ~= nil then
+        pcall(pool.delay, pool, 0.8, function()
+            clear_overlay(overlay)
+        end)
+    end
+    if scope ~= "node" then
+        pcall(pool.delay, pool, 1.8, function()
+            if not (state and state.done) and not file_exists(full) then
+                capture_node(ui.groot(), fallback_full)
+            end
+        end)
+    end
+    return true
 end
 
 ---@param args table
@@ -244,43 +452,92 @@ function M.ui_shot_run(args)
 
     local fallback_relative = relative:gsub("%.png$", "_ui.png")
     local fallback_full = root .. fallback_relative
-
     local pool = rawget(_G, "threadpool")
-    if pool ~= nil and type(pool.delay) == "function" then
-        pcall(pool.delay, pool, 0.15, capture)
-        if overlay ~= nil then
-            -- The snapshot is rendered asynchronously; clearing the boxes with the
-            -- capture call removed them before the frame was drawn.  0.8s is after
-            -- the write and short enough not to linger on screen.
-            pcall(pool.delay, pool, 0.8, function()
-                clear_overlay(overlay)
-            end)
-        end
-        if scope ~= "node" then
-            -- Outside a world the engine has no frame at all, so a UI-less
-            -- snapshot writes nothing.  Late check on the game loop: rasterise the
-            -- FGUI layer instead, under a sibling name the snapshot never touches.
-            pcall(pool.delay, pool, 1.8, function()
-                if not file_exists(full) then
-                    capture_node(ui.groot(), fallback_full)
-                end
-            end)
-        end
-    else
-        capture()
+    local inline = args.inline ~= false
+    local capture_state = { done = false }
+
+    local function result_envelope()
+        return {
+            scope = scope,
+            path = full,
+            relative = relative,
+            pending = true,
+            via = scope == "node" and "capture_node" or (with_ui and "snapshot_with_ui" or "snapshot_no_ui"),
+            with_ui = with_ui,
+            overlay = overlay ~= nil,
+            width = width,
+            height = height,
+            fallback_path = fallback_full,
+            fallback_relative = fallback_relative,
+        }
     end
 
-    return M.make_success({
-        scope = scope,
-        path = full,
-        relative = relative,
-        pending = true,
-        via = scope == "node" and "capture_node" or (with_ui and "snapshot_with_ui" or "snapshot_no_ui"),
-        with_ui = with_ui,
-        overlay = overlay ~= nil,
-        width = width,
-        height = height,
-        fallback_path = fallback_full,
-        fallback_relative = fallback_relative,
-    })
+    if inline and pool ~= nil and type(pool.work) == "function" and type(pool.wait) == "function" then
+        if not schedule_capture(pool, capture, overlay, scope, full, fallback_full, capture_state) then
+            capture()
+        end
+        return {
+            __deferred = function(reply, tag)
+                local okStart, started, startError = pcall(pool.work, pool, function()
+                    local okWork, failure = pcall(function()
+                        local data, used_path = wait_png(full, fallback_full, SHOT_WAIT_SECONDS)
+                        capture_state.done = true
+                        cleanup_capture(full, fallback_full)
+                        local result = result_envelope()
+                        if data ~= nil then
+                            result.path = used_path or result.path
+                            result.bytes = #data
+                            result.cleaned = true
+                            deliver_image(reply, tag, result, base64_encode(data))
+                        else
+                            result.inline_error = "capture timed out after "
+                                .. SHOT_WAIT_SECONDS
+                                .. "s; no complete PNG returned from Lua"
+                            reply(M.make_success(result))
+                        end
+                    end)
+                    if not okWork then
+                        reply(M.make_error("capture failed: " .. tostring(failure), "EXEC_FAILED"))
+                    end
+                end)
+                if not okStart or started == false then
+                    reply(M.make_error(
+                        "capture worker failed to start: " .. tostring(startError or started),
+                        "EXEC_FAILED"
+                    ))
+                end
+            end,
+        }
+    end
+
+    if inline then
+        if not schedule_capture(pool, capture, overlay, scope, full, fallback_full, capture_state) then
+            capture()
+        end
+        local data = read_png(full)
+        local used_path = full
+        if data == nil then
+            data = read_png(fallback_full)
+            used_path = fallback_full
+        end
+        capture_state.done = true
+        cleanup_capture(full, fallback_full)
+        local result = result_envelope()
+        if data ~= nil then
+            result.pending = false
+            result.path = used_path
+            result.bytes = #data
+            result.image_mime = "image/png"
+            result.image_base64 = base64_encode(data)
+            result.cleaned = true
+        else
+            result.inline_error = "capture not ready and threadpool.work is unavailable"
+        end
+        return M.make_success(result)
+    end
+
+    if not schedule_capture(pool, capture, overlay, scope, full, fallback_full, capture_state) then
+        capture()
+    end
+    return M.make_success(result_envelope())
 end

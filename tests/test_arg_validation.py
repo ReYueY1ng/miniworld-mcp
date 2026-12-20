@@ -197,14 +197,26 @@ async def test_server_publishes_instructions_and_knowledge_resources(srv_mod: An
         uris = {str(item.uri) for item in resources}
         quickstart = "".join(
             getattr(part, "text", "")
+            for part in await client.read_resource("miniworld-mcp://knowledge/quickstart")
+        )
+        legacy = "".join(
+            getattr(part, "text", "")
             for part in await client.read_resource("mwrc://knowledge/quickstart")
+        )
+        nested = "".join(
+            getattr(part, "text", "")
+            for part in await client.read_resource("miniworld-mcp://knowledge/ui-agent/ui_runtime")
         )
 
     assert "mcp_status" in instructions
     assert "INVALID_PARAMS" in instructions
+    assert "miniworld-mcp://knowledge/quickstart" in uris
     assert "mwrc://knowledge/quickstart" in uris
-    assert len(uris) >= 10
+    assert "miniworld-mcp://knowledge/ui-agent/ui_runtime" in uris
+    assert len(uris) >= 15
     assert len(quickstart) > 1000
+    assert legacy == quickstart
+    assert len(nested) > 1000
 
 
 def test_destructive_native_tools_require_confirm(td_mod: Any) -> None:

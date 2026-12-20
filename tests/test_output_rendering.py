@@ -2,7 +2,7 @@
 
 The envelope in ``structuredContent`` is the machine contract; the text block
 only has to be readable.  Small payloads stay as complete (pretty) JSON, large
-ones become a bounded summary with a preview, and ``MWRC_MCP_TEXT=json``
+ones become a bounded summary with a preview, and ``MINIWORLD_MCP_TEXT=json``
 restores the legacy compact envelope for clients that only read text.
 """
 
@@ -75,7 +75,7 @@ def test_json_mode_keeps_the_legacy_compact_envelope() -> None:
 
 
 def test_unknown_mode_falls_back_to_auto(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MWRC_MCP_TEXT", "nonsense")
+    monkeypatch.setenv("MINIWORLD_MCP_TEXT", "nonsense")
 
     text = handler_factory.render_success_text("get_state", _small_envelope())
 

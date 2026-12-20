@@ -129,7 +129,7 @@ and `default_error_code` is the code used when no more specific one applies.
 
 ## Error codes
 
-The `error.code` value is always one of the 14 codes below. A code reported by
+The `error.code` value is always one of the 17 codes below. A code reported by
 the game that is outside this set is normalized to `UPSTREAM_ERROR`, with the
 original value preserved in `error.upstream_code`.
 
@@ -143,6 +143,9 @@ original value preserved in `error.upstream_code`.
 | `TIMEOUT` | The game did not answer within the tool's deadline. |
 | `CONFIRM_REQUIRED` | A destructive tool was called without `confirm=true`. |
 | `NOT_FOUND` | The target prefab, node, component, property or resource does not exist. |
+| `STALE_REF` | A live-UI reference is stale or gone; call `fgui(action="snapshot")`/`find` again. |
+| `NOT_SUPPORTED` | The runtime UI node or engine surface does not provide the requested operation. |
+| `XPCALL_FAILED` | An engine UI call was attempted and raised at runtime. |
 | `REVISION_MISMATCH` | `expected_revision` does not match the current revision. |
 | `VALIDATION_FAILED` | Static validation rejected the payload. |
 | `EXEC_FAILED` | The tool body raised or returned a failure without a more specific code. |
@@ -155,8 +158,9 @@ original value preserved in `error.upstream_code`.
 These rules hold for every advertised tool, before, during and after a call.
 
 - Arguments are validated before dispatch. A bridged tool refuses an unknown
-  parameter, a missing required parameter or a value of the wrong JSON type
-  with `INVALID_PARAMS`, and the request never reaches the game. The wording
+  parameter, a missing required parameter, a value of the wrong JSON type or a
+  value outside the selected action's enum/bounds with `INVALID_PARAMS`, and
+  the request never reaches the game. The wording
   matches `src/lua/21_bridge_dispatch.lua` (`unknown parameter: <key>`,
   `<key> required`).
 - A native tool whose arguments do not bind to its signature returns the same
@@ -168,8 +172,8 @@ These rules hold for every advertised tool, before, during and after a call.
 - Optional parameters are advertised by omission (`required` lists only the
   mandatory ones) instead of a `T | null` union, because the wire never
   carries `null`: an omitted argument and an explicit `null` mean the same
-  thing, and the shorter form keeps the 120-tool surface within a workable
-  context budget.
+  thing, and the shorter form keeps the 41-tool advertised surface within a
+  workable context budget.
 - The game's own `error` object is forwarded unchanged: `code`, `message`,
   `outcome` and `retryable` survive the bridge, and the original code is also
   kept in `upstream_code`.
@@ -192,8 +196,9 @@ These rules hold for every advertised tool, before, during and after a call.
 - `exec_ugc_code` returns `{"returns": [...]}` with every value the chunk
   returned; the leading `pcall` flag is gone.
 - The server publishes `initialize.instructions` and serves the reference
-  material as `mwrc://knowledge/<name>` resources, indexed at
-  `mwrc://knowledge/index`.
+  material as `miniworld-mcp://knowledge/<name>` resources, indexed at
+  `miniworld-mcp://knowledge/index` (the legacy `mwrc://knowledge/...` URIs
+  remain served for compatibility).
 
 ## Adapters not advertised
 

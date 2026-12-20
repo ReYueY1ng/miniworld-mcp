@@ -1,10 +1,11 @@
 # miniworld-mcp
 
-MWRC plugin that exposes the Mini World UGC editor to external AI agents over
+An MWRC plugin that exposes the Mini World UGC editor to external AI agents over
 the Model Context Protocol (MCP). The plugin runs an HTTP MCP server on
 `127.0.0.1:11460`, receives tool calls, and forwards them through the MWRC
-WebSocket bridge to a Lua client loaded inside the game. Nothing leaves the
-machine: the MCP endpoint and the MWRC bridge are both local-only.
+WebSocket bridge to a Lua client loaded inside the game. By default both the
+MCP endpoint and the MWRC bridge listen on loopback; binding the MCP endpoint
+to a non-loopback address additionally requires a bearer token.
 
 The plugin is a *folder plugin* with two halves:
 
@@ -22,7 +23,7 @@ Per-tool reference material lives in [`knowledge/`](knowledge/), not here.
 |---|---|
 | `uv` | Python project manager used for the pinned environment. Verified with `uv 0.12.23`. |
 | Python 3.11+ | `pyproject.toml` requires `>=3.11`; `.python-version` pins `3.12`. |
-| MWRC host | The Python host in the sibling `mwrc` checkout. It owns the WebSocket connection to the game and loads this plugin. See that checkout's README. |
+| MWRC host | The Python host (`mwrc-console` >= 2.0.1) in a sibling `mwrc` checkout. It owns the WebSocket connection to the game and loads this plugin. See that checkout's README. |
 | Mini World game client | A running client with the MWRC Lua client injected and connected to the host (default `127.0.0.1:11455`), plus the UGC editor available. |
 
 A game build that does not ship some official MCP modules still loads the
@@ -31,7 +32,8 @@ to register.
 
 ## Setup
 
-From this directory (the `miniworld-mcp` plugin folder of the plugins repo):
+The plugin is its own repository. For development and tests, from this
+directory:
 
 ```bash
 uv sync --locked          # create .venv from the committed uv.lock
@@ -40,12 +42,23 @@ bash tools/check.sh       # ruff + pytest + build/contract checks, offline
 bash tools/check_host.sh  # host-side src/lua hot-reload tests, offline
 ```
 
-`uv sync --locked` installs exactly the versions in `uv.lock` (84 resolved
-packages) and refuses to update the lockfile. Both check scripts are
-self-contained: `tools/check.sh` activates `.venv` itself, and
-`tools/check_host.sh` reuses the same interpreter while running the host tests
-from the worktree root. The commands later in this document assume the
-environment is active in your shell:
+`uv sync --locked` installs exactly the versions in `uv.lock` (87 resolved
+packages) and refuses to update the lockfile. The development group pulls
+`mwrc-console` from GitHub for the host-integration tests; the plugin's own
+`.venv` is for tests only. To run the plugin, install this directory (and its
+runtime dependencies) into the Python environment that runs `mwrc`:
+
+```bash
+# from the folder containing both checkouts
+uv pip install --python mwrc/.venv -e miniworld-mcp
+# or, with the host venv active:
+# python -m pip install -e /path/to/miniworld-mcp
+```
+
+Both check scripts are self-contained: `tools/check.sh` activates `.venv`
+itself, and `tools/check_host.sh` reuses the same interpreter while running the
+host tests from the worktree root. The commands later in this document assume
+the environment is active in your shell:
 
 ```bash
 source .venv/bin/activate
@@ -58,7 +71,7 @@ source .venv/bin/activate
 3. `python tools/build_client.py --check` (generated bundle is current)
 4. `python tools/gen_official_contract.py --check` (Lua contract re-derives
    byte-identically from `contract/official_catalog.json`; the dump
-   re-extraction is skipped when `MWRC_DUMPS` is unset)
+   re-extraction is skipped when `MINIWORLD_MCP_DUMPS` is unset)
 
 ## Enabling
 
@@ -107,7 +120,7 @@ For clients configured with JSON:
 }
 ```
 
-With `MWRC_MCP_TOKEN` set, add
+With `MINIWORLD_MCP_TOKEN` set (or a token in `config.json`), add
 `"headers": {"Authorization": "Bearer <token>"}` to that server entry.
 
 The MCP server is reachable as soon as the server half is enabled, but tool
@@ -115,26 +128,46 @@ calls that need the game cannot succeed until the game client is connected and
 the client half is loaded; with no client connected they fail with
 `CLIENT_DISCONNECTED`.
 
-With `MWRC_MCP_TOKEN` set, every request must send
+With `MINIWORLD_MCP_TOKEN` set, every request must send
 `Authorization: Bearer <token>`; the plugin also validates Host/Origin headers
 and refuses to bind a non-loopback address without a token. `exec_lua` with
-`mode="global"` is disabled unless `MWRC_MCP_ALLOW_GLOBAL_EXEC=1`, and always
-requires `confirm=true`.
+`mode="global"` is disabled unless `MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1`, and
+always requires `confirm=true`.
 
 ## Configuration
 
-Set these environment variables in the shell that starts the MWRC host,
-before the plugin is loaded.
+The plugin reads [`config.json`](config.json) next to `manifest.json` on every
+enable. The legacy `MWRC_MCP_*` environment names remain accepted as fallbacks.
+Precedence is:
 
-| Variable | Default | Purpose |
+1. `MINIWORLD_MCP_*` environment variables
+2. legacy `MWRC_MCP_*` environment variables
+3. `config.json` (or the file named by `MINIWORLD_MCP_CONFIG`)
+4. built-in defaults
+
+Config file keys (all optional, unknown keys are rejected):
+
+| Key | Default | Purpose |
 |---|---|---|
-| `MWRC_MCP_HOST` | `127.0.0.1` | Bind address for the MCP HTTP server. A non-loopback address requires `MWRC_MCP_TOKEN`; the server refuses to start otherwise. |
-| `MWRC_MCP_PORT` | `11460` | Bind port for the MCP HTTP server. If another process holds it, the plugin retries briefly and then logs a bind error instead of crashing the host. |
-| `MWRC_MCP_TOKEN` | unset | Bearer token required on every HTTP request. Set this whenever the endpoint is reachable by anything other than the local user. |
-| `MWRC_MCP_ALLOWED_HOSTS` | unset | Comma-separated extra Host-header values accepted by the Host/Origin guard. The bind host is added automatically when it is an explicit non-loopback address. |
-| `MWRC_MCP_ALLOW_GLOBAL_EXEC` | unset | Set to `1` to enable `exec_lua` with `mode="global"` (arbitrary Lua in `_G`, equivalent to a shell on the game host). Disabled by default. |
-| `MWRC_DUMPS` | unset | Root of the decompiled Mini World client Lua dump. Used only by `python tools/gen_official_contract.py` to re-extract and verify `contract/official_catalog.json`; normal operation uses the committed catalog. When unset, the dump comparison is skipped explicitly. |
-| `MWRC_MCP_TEXT` | `auto` | How successful results are rendered in the model-facing text block. `auto` pretty-prints small payloads and summarizes large ones; `summary` always summarizes; `json` restores the legacy one-line envelope. `structuredContent` is unchanged in every mode. |
+| `host` | `127.0.0.1` | Bind address for the MCP HTTP server. A non-loopback address requires a token; the server refuses to start without one. |
+| `port` | `11460` | Bind port for the MCP HTTP server (0-65535). If another process holds it, the plugin retries briefly and then logs a bind error instead of crashing the host. |
+| `token` | `""` | Bearer token required on every HTTP request. Set this whenever the endpoint is reachable by anything other than the local user; avoid committing a real token. |
+| `allowed_hosts` | `[]` | Extra Host-header values accepted by the Host/Origin guard. The bind host is added automatically when it is an explicit non-loopback address. |
+| `allow_global_exec` | `false` | Allow `exec_lua` with `mode="global"` (arbitrary Lua in `_G`, equivalent to a shell on the game host); `confirm=true` is still required. |
+| `text` | `auto` | How successful results are rendered in the model-facing text block: `auto` pretty-prints small payloads and summarizes large ones; `summary` always summarizes; `json` restores the legacy one-line envelope. `structuredContent` is unchanged in every mode. |
+
+Environment variables (override the file):
+
+| Variable | Legacy name | Default | Purpose |
+|---|---|---|---|
+| `MINIWORLD_MCP_HOST` | `MWRC_MCP_HOST` | `127.0.0.1` | Bind address; a non-loopback address requires a token. |
+| `MINIWORLD_MCP_PORT` | `MWRC_MCP_PORT` | `11460` | Bind port (validated as an integer 0-65535). |
+| `MINIWORLD_MCP_TOKEN` | `MWRC_MCP_TOKEN` | unset | Bearer token required on every HTTP request. |
+| `MINIWORLD_MCP_ALLOWED_HOSTS` | `MWRC_MCP_ALLOWED_HOSTS` | unset | Comma-separated extra Host-header values. |
+| `MINIWORLD_MCP_ALLOW_GLOBAL_EXEC` | `MWRC_MCP_ALLOW_GLOBAL_EXEC` | unset | Set to `1` to enable `exec_lua` with `mode="global"`. |
+| `MINIWORLD_MCP_TEXT` | `MWRC_MCP_TEXT` | `auto` | Text rendering mode: `auto`, `summary` or `json`. |
+| `MINIWORLD_MCP_CONFIG` | `MWRC_MCP_CONFIG` | `config.json` next to `manifest.json` | Alternative config file path. |
+| `MINIWORLD_MCP_DUMPS` | `MWRC_DUMPS` | unset | Root of the decompiled Mini World client Lua dump, used only by `tools/gen_official_contract.py` and `tools/check_docs.py`. |
 
 ## Live UI control (`fgui`)
 
@@ -150,13 +183,18 @@ before the plugin is loaded.
 | `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer, and `op=list|open|close|show|hide` on the strata/root listing |
 | `key` | in-game keyboard input: `key`/`keys`/`text`, `via=engine|win_post_message|lua` (default `engine`: synthetic `Rainbow::InputEvent` -> `ClientCurGame:OnInputEvent`; `win_post_message`: `PostMessageA` WM_KEYDOWN/UP on Windows/Wine; `lua`: manually fire the Lua UI key listeners); `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
 
-The capture is two-phase in Lua: `shot` returns `pending=true` with `path` and
-`fallback_path`, and the game writes the frame a moment later. With `inline` on
-by default the host polls those files (up to 5s), returns the PNG as an image
-block and flips `pending` to false in the text envelope; when no complete PNG
-arrives it records `inline_error` instead. `inline=false` returns the envelope
-and you poll those files yourself.
-Details: `knowledge/ui-agent/`.
+With `inline` on by default the Lua client waits for the async writer and returns
+the PNG bytes in the same response. The host validates the PNG, wraps it as an
+MCP image block and strips the base64 from the text summary (which reports
+`pending=false`, `bytes` and `sha256`); the host never reads capture files from
+disk. Images larger than one chunk are sent as chunk events and reassembled by
+the host. When capture times out the envelope records `inline_error` instead.
+The temporary capture files are deleted after the PNG has been read (the result
+carries `cleaned=true`), and a late fallback capture is suppressed.
+`inline=false` skips the wait and returns the `path`/`fallback_path` envelope
+without deleting the files, for callers that poll the game files themselves.
+Details: `knowledge/ui-agent/`, served over MCP as
+`miniworld-mcp://knowledge/ui-agent/<name>`.
 
 ## Tool surface
 
@@ -170,11 +208,11 @@ but a call using the old name is routed to its replacement (for example
 keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
-(52) and `BRIDGED_TOOL_DEFS` (68, loaded from
-`contract/official_catalog.json`); `merged_tools.py` defines the 28 facades and
-the retired names. `tests/test_contract.py` asserts the 120-handler union,
+(62) and `BRIDGED_TOOL_DEFS` (68, loaded from
+`contract/official_catalog.json`); `merged_tools.py` defines the 29 facades and
+the retired names. `tests/test_contract.py` asserts the 130-handler union,
 `tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
-the 40-tool advertised surface.
+the 41-tool advertised surface.
 
 A facade takes a selector (`action`, `kind`, `section`, `target`, `source`,
 `detail`, `domain` or `mode`) and forwards only that target's parameters. The
@@ -203,24 +241,28 @@ The old per-operation names are no longer advertised; the mapping is in
 ### Client contract
 
 The server publishes `initialize.instructions` describing the result envelope
-and the error object, and serves `knowledge/` plus this README as
-`mwrc://knowledge/<name>` resources (index: `mwrc://knowledge/index`), so a
-client can read the calling conventions without leaving the protocol.
+and the error object, and serves `knowledge/` (including `knowledge/ui-agent/`)
+plus this README as `miniworld-mcp://knowledge/<name>` resources (index:
+`miniworld-mcp://knowledge/index`); the legacy `mwrc://knowledge/...` URIs stay
+available for existing clients, so a client can read the calling conventions
+without leaving the protocol.
 
 Every successful call keeps the full payload in `structuredContent` as
 `{"success": true, "result": <payload>}`. The text block is a rendering of
 that payload: pretty JSON for small results and a bounded summary with a
 preview for large ones. A client that only reads text can set
-`MWRC_MCP_TEXT=json` to get the legacy one-line envelope back. A failed call
+`MINIWORLD_MCP_TEXT=json` to get the legacy one-line envelope back. A failed call
 keeps its `CODE: message` text and the structured `error` object. Business
-rejections (`INVALID_PARAMS`, `NOT_FOUND`, `CONFIRM_REQUIRED` ...) are normal
-results with `success=false`; only transport failures (`CLIENT_DISCONNECTED`,
+rejections (`INVALID_PARAMS`, `NOT_FOUND`, `CONFIRM_REQUIRED`, `STALE_REF`,
+`NOT_SUPPORTED`, `XPCALL_FAILED` ...) are normal results with `success=false`;
+only transport failures (`CLIENT_DISCONNECTED`,
 `TIMEOUT`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`, `RAW_LOADER_MISSING`) set
 `isError=true`.
 
 Arguments are validated before dispatch: an unknown parameter, a missing
-required parameter or a value of the wrong JSON type is refused with
-`INVALID_PARAMS` and never reaches the game. Deleting an asset requires
+required parameter, a value of the wrong JSON type, or a value outside the
+selected facade action's enum/bounds is refused with `INVALID_PARAMS` and never
+reaches the game. Deleting an asset requires
 `confirm=true`, and `exec_lua` with `mode="global"` requires both the
 environment opt-in and `confirm=true`; `null` is not accepted for a required
 argument.
@@ -295,9 +337,9 @@ manual acceptance steps, not part of `tools/check.sh`.
 
 ## Troubleshooting
 
-- **Port already in use** — the log reports bind attempts on
-  `MWRC_MCP_HOST:MWRC_MCP_PORT`. Stop the other process or choose another
-  port; the host process keeps running.
+- **Port already in use** — the log reports bind attempts on the configured
+  `host:port` (from `config.json` or `MINIWORLD_MCP_HOST`/`MINIWORLD_MCP_PORT`).
+  Stop the other process or choose another port; the host process keeps running.
 - **`INVALID_PARAMS`** — the call was refused before the game saw it: compare
   the argument names and types with `tools/list`, and pass `confirm=true` for a
   destructive tool.
@@ -306,7 +348,7 @@ manual acceptance steps, not part of `tools/check.sh`.
   `/cpm load miniworld-mcp`.
 - **`TOOL_UNAVAILABLE`** — the installed game build does not expose the
   official module behind that tool. Re-run `tools/gen_official_contract.py`
-  against a matching `MWRC_DUMPS` when the game updates.
+  against a matching `MINIWORLD_MCP_DUMPS` when the game updates.
 - **Stale bundle** — `python tools/build_client.py --check` exits 1 and names
   `client.lua`; run `python tools/build_client.py` to regenerate it.
 
@@ -321,5 +363,5 @@ manual acceptance steps, not part of `tools/check.sh`.
   quickstart.
 - [`contract/official_catalog.json`](contract/official_catalog.json) —
   vendored official tool catalog used to generate the bridged surface.
-- mwrc/docs/PLUGIN_API.md — the plugin
-  contract and `mwrc.api` facade the host exposes.
+- `PLUGIN_API.md` in the MWRC core checkout — the plugin contract and
+  `mwrc.api` facade the host exposes.

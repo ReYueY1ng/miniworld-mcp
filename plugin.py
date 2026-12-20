@@ -30,7 +30,6 @@ import contextlib
 import importlib.util
 import ipaddress
 import json
-import os
 import socket
 import threading
 import time
@@ -58,11 +57,11 @@ game client; with no client connected each call fails with CLIENT_DISCONNECTED.
 
 Results: a successful call returns {"success": true, "result": <payload>} in
 structuredContent; the text block is a readable rendering of that payload (set
-MWRC_MCP_TEXT=json for the raw envelope, summary to always summarize). A failed
+MINIWORLD_MCP_TEXT=json for the raw envelope, summary to always summarize). A failed
 call returns {"success": false, "result": <text>, "error": {code, message,
 outcome, retryable, upstream_code, upstream_message}}. Business rejections
-(INVALID_PARAMS, NOT_FOUND, CONFIRM_REQUIRED ...) are normal results; only
-transport/execution failures (CLIENT_DISCONNECTED, TIMEOUT, UPSTREAM_ERROR,
+(INVALID_PARAMS, NOT_FOUND, CONFIRM_REQUIRED, STALE_REF ...) are normal results;
+only transport/execution failures (CLIENT_DISCONNECTED, TIMEOUT, UPSTREAM_ERROR,
 INTERNAL_ERROR, RAW_LOADER_MISSING) set isError=true. outcome "unknown" means
 the game may still have applied the call, so retrying a mutating tool can
 duplicate work. INVALID_PARAMS means the call was refused before it reached the
@@ -71,11 +70,13 @@ game.
 Start with mcp_status (uin, owid, session state, open prefab, libs) and get_state
 (player and world). Prefab and Skill sessions start automatically on first use;
 init_session only forces a re-login. Deleting an asset needs confirm=true;
-exec_lua mode=global needs MWRC_MCP_ALLOW_GLOBAL_EXEC=1 and confirm=true.
+exec_lua mode=global needs MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1 and confirm=true.
 
-Documentation: mwrc://knowledge/<name>, index at mwrc://knowledge/index. It covers
-the tool design, the compatibility map, the UGC quickstart, components, events and
-triggers.
+Configuration lives in config.json next to manifest.json; MINIWORLD_MCP_*
+environment variables override it. Documentation: miniworld-mcp://knowledge/<name>,
+index at miniworld-mcp://knowledge/index (legacy mwrc:// URIs remain served). It
+covers the tool design, the compatibility map, the UGC quickstart, components,
+events and triggers.
 """
 
 
@@ -114,54 +115,19 @@ def _load_sibling(name: str) -> Any:
     return module
 
 
-
 # ---------------------------------------------------------------------------
-# fgui_shot inline: the capture is written by the game, so the file is read here
+# fgui_shot inline: the game client returns the PNG bytes in its response
 # ---------------------------------------------------------------------------
 
-SHOT_INLINE_TIMEOUT_S = 5.0
-SHOT_INLINE_STEP_S = 0.1
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 PNG_IEND = b"IEND\xaeB`\x82"
 
 
-def _wine_prefix() -> Path:
-    """Where the client's ``C:`` lives on this host.
-
-    ``fgui_shot`` returns a Windows path (``C:/users/.../data/http/x.png``) because
-    that is what the engine writes to.  The plugin runs on the host, so the same
-    file is ``$MW_WINE_PREFIX/...``.  Defaults to the usual wine layout.
-    """
-    configured = os.environ.get("MW_WINE_PREFIX")
-    if configured:
-        return Path(configured).expanduser()
-    return Path.home() / ".wine" / "drive_c"
-
-
-def _host_path(win_path: str) -> Path | None:
-    text = (win_path or "").replace("\\", "/")
-    if len(text) > 2 and text[1] == ":":
-        return _wine_prefix() / text[3:]
-    return None
-
-
-def _read_png(path: Path) -> bytes | None:
-    try:
-        data = path.read_bytes()
-    except OSError:
-        return None
-    if not data.startswith(PNG_MAGIC) or not data.endswith(PNG_IEND):
-        return None
-    return data
-
-
 async def _attach_inline(outcome: Any) -> Any:
-    """Return the captured PNG as an MCP image content block.
-
-    A dict with ``base64`` inside is just a wall of text to the client; the block
-    type is what makes a UI render the picture.
-    """
+    """Wrap the PNG bytes returned by Lua in an MCP image content block."""
     import base64
+    import binascii
+    import hashlib
     import json as _json
 
     from mcp.types import ImageContent, TextContent
@@ -171,45 +137,50 @@ async def _attach_inline(outcome: Any) -> Any:
     result = outcome.get("result")
     if not isinstance(result, dict):
         return outcome
-    raw_paths = (result.get("path") or "", result.get("fallback_path") or "")
-    targets = [path for path in (_host_path(str(raw)) for raw in raw_paths) if path is not None]
-    if not targets:
-        result["inline_error"] = f"capture path is not on the client C: drive: {raw_paths[0]!r}"
-        return outcome
-    prefix = _wine_prefix()
-    if not prefix.is_dir():
-        result["inline_error"] = f"wine prefix not found at {prefix}; set MW_WINE_PREFIX"
-        return outcome
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + SHOT_INLINE_TIMEOUT_S
-    payload = None
-    while True:
-        for target in targets:
-            payload = _read_png(target)
-            if payload is not None:
-                break
-        if payload is not None or loop.time() >= deadline:
-            break
-        await asyncio.sleep(SHOT_INLINE_STEP_S)
-    if payload is None:
-        existing = next((path for path in targets if path.is_file()), None)
-        if existing is None:
-            missing = ", ".join(str(path) for path in targets)
-            result["inline_error"] = f"capture not found: {missing}"
-        else:
-            result["inline_error"] = f"capture at {existing} is not a complete PNG"
-        return outcome
+
+    def failed(reason: str) -> Any:
+        cleaned = dict(result)
+        for key in ("image", "image_base64", "image_mime", "image_chunks"):
+            cleaned.pop(key, None)
+        cleaned["inline_error"] = reason
+        updated = dict(outcome)
+        updated["result"] = cleaned
+        return updated
+
+    encoded = result.get("image_base64")
+    mime = result.get("image_mime") or result.get("mime_type") or "image/png"
+    image = result.get("image")
+    if not encoded and isinstance(image, dict):
+        encoded = image.get("data") or image.get("base64")
+        mime = image.get("mime_type") or image.get("mimeType") or mime
+    elif not encoded and isinstance(image, str):
+        encoded = image
+    if not isinstance(encoded, str) or not encoded:
+        existing = result.get("inline_error")
+        if isinstance(existing, str) and existing:
+            return failed(existing)
+        return failed("lua client did not return image data; update client.lua")
+    try:
+        payload = base64.b64decode(encoded.strip(), validate=True)
+    except (ValueError, binascii.Error):
+        return failed("lua returned invalid base64 image data")
+    if not payload.startswith(PNG_MAGIC) or not payload.endswith(PNG_IEND):
+        return failed("lua image is not a complete PNG")
 
     summary = dict(result)
+    for key in ("image", "image_base64", "image_mime", "image_chunks"):
+        summary.pop(key, None)
+    summary["mime_type"] = str(mime)
     summary["bytes"] = len(payload)
     summary["pending"] = False
+    summary["sha256"] = hashlib.sha256(payload).hexdigest()
     text = _json.dumps({"success": True, "result": summary}, ensure_ascii=False)
     return [
         TextContent(type="text", text=text),
         ImageContent(
             type="image",
             data=base64.b64encode(payload).decode("ascii"),
-            mimeType="image/png",
+            mimeType=str(mime),
         ),
     ]
 
@@ -225,9 +196,9 @@ def _with_inline(handler: Any, selector: str | None = None, only: str | None = N
     @functools.wraps(handler)
     async def wrapped(**kwargs: Any) -> Any:
         wants = kwargs.get(selector) == only if selector is not None else True
-        inline = kwargs.pop("inline", None) if wants else None
+        inline = kwargs.get("inline") if wants else None
         outcome = await handler(**kwargs)
-        if wants and (inline is None or inline):
+        if wants and inline is not False:
             outcome = await _attach_inline(outcome)
         return outcome
 
@@ -276,42 +247,57 @@ def _register_tools(
         )
 
 
-def _register_docs(mcp: FastMCP, plugin_dir: Path) -> tuple[str, ...]:
-    """Expose README and knowledge/*.md as MCP resources.
+KNOWLEDGE_SCHEME = "miniworld-mcp"
+LEGACY_KNOWLEDGE_SCHEME = "mwrc"
 
-    The reference material used to exist only on disk, so a client that saw the
-    tool schemas had no way to learn the calling conventions behind them.
-    """
+
+def _register_docs(mcp: FastMCP, plugin_dir: Path) -> tuple[str, ...]:
+    """Expose README and every knowledge/*.md file as MCP resources."""
+    knowledge_dir = plugin_dir / "knowledge"
     docs: dict[str, Path] = {
-        path.stem: path for path in sorted((plugin_dir / "knowledge").glob("*.md"))
+        path.relative_to(knowledge_dir).with_suffix("").as_posix(): path
+        for path in sorted(knowledge_dir.rglob("*.md"))
     }
     docs["readme"] = plugin_dir / "README.md"
 
-    def reader(path: Path, name: str) -> Any:
+    def reader(path: Path, name: str, prefix: str) -> Any:
         def read() -> str:
             return path.read_text(encoding="utf-8")
 
-        read.__name__ = f"doc_{name.replace('-', '_')}"
+        safe = name.replace("/", "_").replace("-", "_")
+        read.__name__ = f"doc_{prefix}{safe}"
         return read
 
-    def index() -> str:
-        rows = [f"- mwrc://knowledge/{name}" for name in sorted(docs) if name != "readme"]
-        return "# Mini World MCP documentation\n\n" + "\n".join(rows) + "\n"
+    def make_index(scheme: str, prefix: str) -> Any:
+        def index() -> str:
+            rows = [f"- {scheme}://knowledge/{name}" for name in sorted(docs) if name != "readme"]
+            return "# Mini World MCP documentation\n\n" + "\n".join(rows) + "\n"
 
-    mcp.resource(
-        "mwrc://knowledge/index",
-        name="miniworld-mcp knowledge index",
-        description="Every documentation resource exposed by this server",
-        mime_type="text/markdown",
-    )(index)
+        index.__name__ = f"knowledge_index_{prefix or 'current'}"
+        return index
 
-    for name, path in sorted(docs.items()):
+    for scheme, prefix in (
+        (KNOWLEDGE_SCHEME, ""),
+        (LEGACY_KNOWLEDGE_SCHEME, "legacy_"),
+    ):
+        legacy = bool(prefix)
         mcp.resource(
-            f"mwrc://knowledge/{name}",
-            name=f"miniworld-mcp {name}",
-            description=f"Mini World MCP reference: {name}",
+            f"{scheme}://knowledge/index",
+            name=(
+                "miniworld-mcp knowledge index"
+                if not legacy
+                else "miniworld-mcp knowledge index (legacy)"
+            ),
+            description="Every documentation resource exposed by this server",
             mime_type="text/markdown",
-        )(reader(path, name))
+        )(make_index(scheme, prefix))
+        for name, path in sorted(docs.items()):
+            mcp.resource(
+                f"{scheme}://knowledge/{name}",
+                name=(f"miniworld-mcp {name}" if not legacy else f"miniworld-mcp {name} (legacy)"),
+                description=f"Mini World MCP reference: {name}",
+                mime_type="text/markdown",
+            )(reader(path, name, prefix))
     return tuple(sorted(docs))
 
 
@@ -420,19 +406,27 @@ def _is_loopback_host(host: str) -> bool:
         return False
 
 
-def _network_from_env() -> tuple[str, int, list[str] | None]:
-    """Read bind settings and the Host-header allowlist from the environment."""
-    host = os.environ.get("MWRC_MCP_HOST", "127.0.0.1")
-    port = int(os.environ.get("MWRC_MCP_PORT", "11460"))
-    raw_hosts = os.environ.get("MWRC_MCP_ALLOWED_HOSTS", "")
-    allowed = [item.strip() for item in raw_hosts.split(",") if item.strip()]
-    if not _is_loopback_host(host) and host not in {"0.0.0.0", "::"}:
+def _network_from_settings(settings: Any) -> tuple[str, int, list[str] | None]:
+    host = settings.host
+    allowed = list(settings.allowed_hosts)
+    if not _is_loopback_host(host) and host not in {"0.0.0.0", "::"} and host not in allowed:
         allowed.append(host)
-    return host, port, allowed or None
+    return host, int(settings.port), allowed or None
+
+
+def _network_from_env() -> tuple[str, int, list[str] | None]:
+    return _network_from_settings(_load_sibling("settings").load_settings())
+
+
+def _address_family(host: str) -> socket.AddressFamily:
+    try:
+        return socket.AF_INET6 if ipaddress.ip_address(host).version == 6 else socket.AF_INET
+    except ValueError:
+        return socket.AF_INET
 
 
 def _port_is_free(host: str, port: int) -> bool:
-    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe = socket.socket(_address_family(host), socket.SOCK_STREAM)
     probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         probe.bind((host, port))
@@ -452,7 +446,7 @@ def _bind_listener(host: str, port: int) -> socket.socket | None:
     """
     last_error: OSError | None = None
     for attempt in range(1, BIND_ATTEMPTS + 1):
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener = socket.socket(_address_family(host), socket.SOCK_STREAM)
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             listener.bind((host, port))
@@ -480,6 +474,12 @@ def _bind_listener(host: str, port: int) -> socket.socket | None:
 # ---------------------------------------------------------------------------
 
 
+def _make_auth(token: str) -> Any:
+    if not token:
+        return None
+    return StaticTokenVerifier(tokens={token: {"client_id": "miniworld-mcp", "scopes": []}})
+
+
 class MiniWorldMCPPlugin(api.BasePlugin):
     name = "miniworld-mcp"
     filename = __file__
@@ -488,22 +488,28 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         # BasePlugin initialises the subscription list ``mwrc.api.subscribe``
         # appends to; skipping it makes every subscribe raise AttributeError.
         super().__init__()
+        self._plugin_dir = Path(__file__).parent
+        settings_mod = _load_sibling("settings")
+        self._settings_error: str | None = None
+        try:
+            settings = settings_mod.load_settings(self._plugin_dir)
+        except Exception as exc:
+            self._settings_error = str(exc)
+            settings = settings_mod.Settings(
+                config_path=self._plugin_dir / settings_mod.CONFIG_NAME
+            )
+        self._settings = settings
+        self._token = settings.token
         # Keep the catalog's $defs/$ref exactly as generated: FastMCP's
         # default dereference middleware would rewrite the advertised schema.
         # A configured token is the only way to authenticate a non-loopback
         # bind; without one the server refuses to start (see on_enable).
-        self._token = os.environ.get("MWRC_MCP_TOKEN", "").strip()
-        auth = (
-            StaticTokenVerifier(tokens={self._token: {"client_id": "miniworld-mcp", "scopes": []}})
-            if self._token
-            else None
-        )
         self._mcp = FastMCP(
             "miniworld-mcp",
             version=PLUGIN_VERSION,
             instructions=INSTRUCTIONS,
             dereference_schemas=False,
-            auth=auth,
+            auth=_make_auth(self._token),
         )
 
         # MCP-owned loop/thread state.
@@ -513,8 +519,7 @@ class MiniWorldMCPPlugin(api.BasePlugin):
         self._uvicorn: Any = None
         self._listener: socket.socket | None = None
         self._ready = threading.Event()
-        self._host, self._port, self._allowed_hosts = _network_from_env()
-        self._plugin_dir = Path(__file__).parent
+        self._host, self._port, self._allowed_hosts = _network_from_settings(settings)
 
         # Public state read by the host and by tests.
         self.host_loop: asyncio.AbstractEventLoop | None = None
@@ -587,10 +592,21 @@ class MiniWorldMCPPlugin(api.BasePlugin):
                 "marshaled and will fail with INTERNAL_ERROR"
             )
 
-        self._host, self._port, self._allowed_hosts = _network_from_env()
+        settings_mod = _load_sibling("settings")
+        try:
+            settings = settings_mod.load_settings(self._plugin_dir)
+        except Exception as exc:
+            self.bind_error = f"invalid configuration: {exc}"
+            logger.error(f"{self.name}: {self.bind_error}")
+            return
+        self._settings = settings
+        self._settings_error = None
+        self._token = settings.token
+        self._mcp.auth = _make_auth(self._token)
+        self._host, self._port, self._allowed_hosts = _network_from_settings(settings)
         if not _is_loopback_host(self._host) and not self._token:
             self.bind_error = (
-                f"refusing to bind {self._host}:{self._port} without MWRC_MCP_TOKEN; "
+                f"refusing to bind {self._host}:{self._port} without MINIWORLD_MCP_TOKEN; "
                 "set a token or bind 127.0.0.1"
             )
             logger.error(f"{self.name}: {self.bind_error}")
@@ -604,7 +620,6 @@ class MiniWorldMCPPlugin(api.BasePlugin):
 
         self.bind_error = None
         self.server_running = False
-        self._host, self._port, self._allowed_hosts = _network_from_env()
         self._ready.clear()
         self._thread = threading.Thread(
             target=self._thread_main,

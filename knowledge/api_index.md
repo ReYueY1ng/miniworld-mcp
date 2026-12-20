@@ -1,6 +1,6 @@
 # 迷你世界 API 分类索引
 
-本文档提供 UGC 框架 API 分类索引。完整 API 面在 dump 的 `luascript/` 下：客户端入口是 `luascript/api_init.lua`，UGC 逻辑在 `luascript/ugc/`，服务实现在 `luascript/services/`。路径由 `MWRC_DUMPS` 指向。
+本文档提供 UGC 框架 API 分类索引。完整 API 面在 dump 的 `luascript/` 下：客户端入口是 `luascript/api_init.lua`，UGC 逻辑在 `luascript/ugc/`，服务实现在 `luascript/services/`。路径由 `MINIWORLD_MCP_DUMPS`（兼容旧名 `MWRC_DUMPS`）指向。
 
 ## 与 2.0 工具面的关系
 

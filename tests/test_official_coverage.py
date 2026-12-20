@@ -2,8 +2,8 @@
 
 The plan's measured partition is 118 official tools: 36 exact-name native,
 14 folded into 8 published plugin tools, 68 bridged (57 missing + 11 UI tools
-re-pointed), 8 plugin-only tools, and 120 advertised tools in total.  These
-tests pin that partition and the per-entry integrity of the committed JSON.
+re-pointed), 8 plugin-only tools, behind the 41 advertised tools.  These tests
+pin that partition and the per-entry integrity of the committed JSON.
 """
 
 from __future__ import annotations
@@ -105,15 +105,6 @@ def test_official_surface_parity(catalog: dict[str, Any], tools: list[dict[str, 
     assert len(_surface_names(tools, "implicit")) == 0
 
 
-
-
-
-
-
-
-
-
-
 def test_native_tools_accept_every_official_parameter(
     tools: list[dict[str, Any]], plugin_defs: dict[str, Any]
 ) -> None:
@@ -137,14 +128,6 @@ def test_native_tools_accept_every_official_parameter(
             f"{entry['name']} requires parameters the official tool does not: "
             f"{sorted(native_required - official_required)}"
         )
-
-
-
-
-
-
-
-
 
 
 def test_timeout_classes_are_honest(

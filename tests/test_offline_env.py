@@ -88,6 +88,7 @@ def test_fake_engine_prefab_node_factory(lua_runtime: Any, fake_engine: Any) -> 
 
 def test_mwrc_dumps_has_no_implicit_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(harness.DUMPS_ENV, raising=False)
+    monkeypatch.delenv(harness.LEGACY_DUMPS_ENV, raising=False)
     with pytest.raises(pytest.skip.Exception):
         harness.resolve_mwrc_dumps()
 
@@ -96,5 +97,15 @@ def test_mwrc_dumps_reads_environment(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
 ) -> None:
+    monkeypatch.delenv(harness.LEGACY_DUMPS_ENV, raising=False)
     monkeypatch.setenv(harness.DUMPS_ENV, str(tmp_path))
+    assert harness.resolve_mwrc_dumps() == tmp_path
+
+
+def test_legacy_mwrc_dumps_env_is_still_read(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    monkeypatch.delenv(harness.DUMPS_ENV, raising=False)
+    monkeypatch.setenv(harness.LEGACY_DUMPS_ENV, str(tmp_path))
     assert harness.resolve_mwrc_dumps() == tmp_path

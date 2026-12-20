@@ -21,7 +21,7 @@ client.lua (Game Client, built from src/lua/)
 
 **不通过游戏内置 MCP 的 HTTP 端口 (localhost:7800) 通信。** 原生逻辑在 `client.lua` 里直接调用引擎 API；官方工具在游戏进程内通过桥接层调用模块的 `run(args)`。端口和生命周期不受游戏内 MCP 服务影响，错误和超时也能统一到同一套 `isError` 语义。
 
-工具结果以 `structuredContent` 的 `{"success": true, "result": ...}` 为权威数据；模型直接读到的文本块是它的可读渲染（小结果美化 JSON，大结果摘要加预览）。`MWRC_MCP_TEXT=json` 可恢复旧的一行紧凑信封。
+工具结果以 `structuredContent` 的 `{"success": true, "result": ...}` 为权威数据；模型直接读到的文本块是它的可读渲染（小结果美化 JSON，大结果摘要加预览）。`MINIWORLD_MCP_TEXT=json` 可恢复旧的一行紧凑信封。
 
 ## 核心设计原则
 
@@ -32,7 +32,7 @@ client.lua (Game Client, built from src/lua/)
 
 ## dump 路径
 
-文档里的 dump 引用都相对 `MWRC_DUMPS` 指向的根目录。下面的参考实现路径都以 `luascript/ugc/mcp/tools/` 开头，不再保留仓库内的 dump 副本。没有设置 `MWRC_DUMPS` 时，`tools/check_docs.py` 会跳过这些引用，仓库路径仍然校验。
+文档里的 dump 引用都相对 `MINIWORLD_MCP_DUMPS`（兼容旧名 `MWRC_DUMPS`）指向的根目录。下面的参考实现路径都以 `luascript/ugc/mcp/tools/` 开头，不再保留仓库内的 dump 副本。没有设置 dump 环境变量时，`tools/check_docs.py` 会跳过这些引用，仓库路径仍然校验。
 
 ## 参考实现
 

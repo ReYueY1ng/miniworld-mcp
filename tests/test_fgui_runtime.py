@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -152,9 +154,7 @@ def test_fgui_facade_key_action_routes_each_via_to_the_bridge() -> None:
         rm = _RM([{"success": True, "result": {"via": via}}])
         handler = merged_tools.make_handler(facade, rm, _finish)
 
-        result = asyncio.run(
-            handler(action="key", keys=["BackSpace", "1"], text="80", via=via)
-        )
+        result = asyncio.run(handler(action="key", keys=["BackSpace", "1"], text="80", via=via))
 
         assert rm.calls == [
             (
@@ -210,31 +210,35 @@ def test_fgui_facade_key_action_passes_bridge_failure_through() -> None:
     assert envelope["result"] == "TOOL_UNAVAILABLE: user32.dll unavailable"
 
 
-def _with_inline() -> Any:
+def _png_result(**extra: Any) -> dict[str, Any]:
+    result = {
+        "path": "C:/" + PRIMARY_REL,
+        "fallback_path": "C:/" + FALLBACK_REL,
+        "pending": True,
+        "image_mime": "image/png",
+        "image_base64": base64.b64encode(PNG).decode("ascii"),
+    }
+    result.update(extra)
+    return {"success": True, "result": result}
+
+
+def _with_inline(outcome: dict[str, Any] | None = None) -> tuple[Any, dict[str, Any]]:
+    seen: dict[str, Any] = {}
+
     async def handler(**kwargs: Any) -> dict[str, Any]:
-        return {
-            "success": True,
-            "result": {
-                "path": "C:/" + PRIMARY_REL,
-                "fallback_path": "C:/" + FALLBACK_REL,
-                "pending": True,
-            },
-        }
+        seen.update(kwargs)
+        return outcome if outcome is not None else _png_result()
 
-    return plugin_mod._with_inline(handler, selector="action", only="shot")
+    return plugin_mod._with_inline(handler, selector="action", only="shot"), seen
 
 
-def _shot(tmp_path: Any, **kwargs: Any) -> Any:
-    return asyncio.run(_with_inline()(action="shot", **kwargs))
+def _shot(outcome: dict[str, Any] | None = None, **kwargs: Any) -> Any:
+    wrapper, _ = _with_inline(outcome)
+    return asyncio.run(wrapper(action="shot", **kwargs))
 
 
-def test_shot_inlines_the_capture_by_default(tmp_path: Any, monkeypatch: Any) -> None:
-    monkeypatch.setenv("MW_WINE_PREFIX", str(tmp_path))
-    target = tmp_path / PRIMARY_REL
-    target.parent.mkdir(parents=True)
-    target.write_bytes(PNG)
-
-    blocks = _shot(tmp_path)
+def test_shot_inlines_the_png_returned_by_lua() -> None:
+    blocks = _shot()
 
     assert isinstance(blocks, list)
     assert isinstance(blocks[0], TextContent)
@@ -245,61 +249,308 @@ def test_shot_inlines_the_capture_by_default(tmp_path: Any, monkeypatch: Any) ->
     summary = json.loads(blocks[0].text)["result"]
     assert summary["bytes"] == len(PNG)
     assert summary["pending"] is False
+    assert summary["sha256"] == hashlib.sha256(PNG).hexdigest()
+    assert "image_base64" not in summary
+    assert base64.b64encode(PNG).decode("ascii") not in blocks[0].text
 
 
-def test_shot_falls_back_to_the_secondary_path(tmp_path: Any, monkeypatch: Any) -> None:
-    monkeypatch.setenv("MW_WINE_PREFIX", str(tmp_path))
-    target = tmp_path / FALLBACK_REL
-    target.parent.mkdir(parents=True)
-    target.write_bytes(PNG)
+def test_shot_accepts_nested_image_object() -> None:
+    outcome = {
+        "success": True,
+        "result": {
+            "image": {"data": base64.b64encode(PNG).decode("ascii"), "mime_type": "image/png"}
+        },
+    }
 
-    blocks = _shot(tmp_path)
+    blocks = _shot(outcome)
 
     assert isinstance(blocks, list)
     assert isinstance(blocks[1], ImageContent)
+    assert base64.b64decode(blocks[1].data) == PNG
 
 
-def test_shot_inline_false_keeps_the_path_envelope(tmp_path: Any, monkeypatch: Any) -> None:
-    monkeypatch.setenv("MW_WINE_PREFIX", str(tmp_path))
-    target = tmp_path / PRIMARY_REL
-    target.parent.mkdir(parents=True)
-    target.write_bytes(PNG)
+def test_shot_inline_false_is_forwarded_to_lua() -> None:
+    wrapper, seen = _with_inline({"success": True, "result": {"path": "C:/x.png", "pending": True}})
 
-    outcome = _shot(tmp_path, inline=False)
+    outcome = asyncio.run(wrapper(action="shot", inline=False))
 
+    assert seen["inline"] is False
     assert isinstance(outcome, dict)
+    assert outcome["result"]["pending"] is True
     assert "inline_error" not in outcome["result"]
 
 
-def test_shot_missing_capture_reports_inline_error(tmp_path: Any, monkeypatch: Any) -> None:
-    monkeypatch.setenv("MW_WINE_PREFIX", str(tmp_path))
-    monkeypatch.setattr(plugin_mod, "SHOT_INLINE_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(plugin_mod, "SHOT_INLINE_STEP_S", 0.01)
-
-    outcome = _shot(tmp_path)
-
-    assert isinstance(outcome, dict)
-    assert "capture not found" in outcome["result"]["inline_error"]
-
-
-def test_shot_partial_png_reports_inline_error(tmp_path: Any, monkeypatch: Any) -> None:
-    monkeypatch.setenv("MW_WINE_PREFIX", str(tmp_path))
-    monkeypatch.setattr(plugin_mod, "SHOT_INLINE_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(plugin_mod, "SHOT_INLINE_STEP_S", 0.01)
-    target = tmp_path / PRIMARY_REL
-    target.parent.mkdir(parents=True)
-    target.write_bytes(PNG[:8])
-
-    outcome = _shot(tmp_path)
-
-    assert isinstance(outcome, dict)
-    assert "not a complete PNG" in outcome["result"]["inline_error"]
+def test_shot_missing_or_invalid_lua_image_reports_inline_error() -> None:
+    cases = [
+        ({"success": True, "result": {"pending": True}}, "did not return image data"),
+        (
+            {"success": True, "result": {"pending": True, "inline_error": "capture timed out"}},
+            "capture timed out",
+        ),
+        (_png_result(image_base64="not base64!!!"), "invalid base64"),
+        (_png_result(image_base64=base64.b64encode(b"not a png").decode()), "complete PNG"),
+    ]
+    for outcome, expected in cases:
+        result = _shot(outcome)
+        assert isinstance(result, dict)
+        assert expected in result["result"]["inline_error"]
+        assert "image_base64" not in result["result"]
 
 
-def test_shot_missing_wine_prefix_fails_fast(tmp_path: Any, monkeypatch: Any) -> None:
-    monkeypatch.setenv("MW_WINE_PREFIX", str(tmp_path / "absent"))
+def _install_shot_runtime(lua: Any, tmp_path: Path, png: bytes | None) -> None:
+    lua.globals().TEST_ROOT = str(tmp_path)
 
-    outcome = _shot(tmp_path)
+    def write_capture(path: str) -> None:
+        if png is None:
+            return
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(png)
 
-    assert isinstance(outcome, dict)
-    assert "wine prefix not found" in outcome["result"]["inline_error"]
+    def delete_capture(path: str) -> None:
+        Path(path).unlink(missing_ok=True)
+
+    lua.globals().TEST_WRITE = write_capture
+    lua.globals().TEST_DELETE = delete_capture
+    lua.execute(
+        """
+        local root = TEST_ROOT .. "/"
+        LuaInterface = { getStdioRoot = function() return root end }
+        gFunc_deleteStdioFile = function(path) TEST_DELETE(path) end
+        PENDING = {}
+        threadpool = {
+            delayed = {},
+            work = function(self, fn)
+                local co = coroutine.create(fn)
+                table.insert(PENDING, co)
+                local ok, err = coroutine.resume(co)
+                if not ok then error(err) end
+                return true
+            end,
+            wait = function(self, seconds)
+                coroutine.yield()
+            end,
+            delay = function(self, seconds, fn)
+                table.insert(self.delayed, fn)
+            end,
+        }
+        Snapshot = {
+            doSnapshotWithCompress = function(self, relative)
+                TEST_WRITE(root .. relative)
+            end,
+        }
+        function TEST_PUMP()
+            local delayed = threadpool.delayed
+            threadpool.delayed = {}
+            for _, fn in ipairs(delayed) do fn() end
+            local co = table.remove(PENDING, 1)
+            if co ~= nil then
+                local ok, err = coroutine.resume(co)
+                if not ok then error(err) end
+                if coroutine.status(co) ~= "dead" then
+                    table.insert(PENDING, co)
+                end
+            end
+        end
+        """,
+    )
+
+
+def _run_deferred(client: SimpleNamespace, marker: Any, max_pumps: int = 160) -> Any:
+    replies: list[Any] = []
+    marker["__deferred"](lambda reply: replies.append(reply))
+    for _ in range(max_pumps):
+        if replies:
+            break
+        client.lua.execute("TEST_PUMP()")
+    assert replies, "deferred fgui_shot never replied"
+    return replies[0]
+
+
+def test_lua_fgui_shot_returns_png_base64_in_deferred_reply(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) + b"IEND\xaeB`\x82"
+    _install_shot_runtime(client.lua, tmp_path, png)
+
+    marker = _dispatch(client, "fgui_shot", {"scope": "ui"})
+    assert marker["__deferred"] is not None
+    reply = _run_deferred(client, marker)
+
+    assert reply["success"] is True
+    result = reply["result"]
+    assert result["pending"] is False
+    assert result["bytes"] == len(png)
+    assert result["image_mime"] == "image/png"
+    assert result["cleaned"] is True
+    assert not Path(result["path"]).exists()
+    assert base64.b64decode(result["image_base64"]) == png
+
+
+def test_lua_fgui_shot_inline_false_keeps_path_envelope(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    _install_shot_runtime(client.lua, tmp_path, PNG)
+
+    result = _dispatch(client, "fgui_shot", {"scope": "ui", "inline": False})
+    for _ in range(3):
+        client.lua.execute("TEST_PUMP()")
+
+    assert result["success"] is True
+    assert result["result"]["pending"] is True
+    assert result["result"]["image_base64"] is None
+    assert result["result"]["path"] is not None
+    assert Path(result["result"]["path"]).exists()
+
+
+def test_lua_fgui_shot_timeout_reports_inline_error(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    _install_shot_runtime(client.lua, tmp_path, None)
+
+    marker = _dispatch(client, "fgui_shot", {"scope": "ui"})
+    reply = _run_deferred(client, marker)
+
+    assert reply["success"] is True
+    assert reply["result"]["pending"] is True
+    assert "capture timed out" in reply["result"]["inline_error"]
+    assert reply["result"]["image_base64"] is None
+
+
+def test_registry_sends_the_deferred_shot_response_with_its_tag(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    _install_shot_runtime(client.lua, tmp_path, PNG)
+    client.lua.globals().MW_UNDER_TEST = client.mw
+    client.lua.execute(
+        """
+        SENT = {}
+        local handlers = {}
+        MWRCClient = {
+            eventMgr = {
+                addEvent = function(self, event, fn)
+                    handlers[event] = fn
+                    return { event = event }
+                end,
+                removeEvent = function() end,
+            },
+            sendRemoteEvent = function(self, event, result)
+                table.insert(SENT, {
+                    event = event,
+                    tag = result.tag,
+                    success = result.success,
+                    image = result.result and result.result.image_base64,
+                })
+            end,
+        }
+        MWRCWebSocket = { sendPrintWithTag = function() end }
+        threadpool.env = { dumptable = tostring }
+        MW_UNDER_TEST:OnEnable()
+        REQUEST_HANDLER = handlers["miniworld_mcp_request"]
+        REQUEST_HANDLER({ tag = "tag-1", mcp_type = "fgui_shot", data = { scope = "ui" } })
+        """
+    )
+    assert client.lua.eval("#SENT") == 0
+
+    for _ in range(10):
+        client.lua.execute("TEST_PUMP()")
+        if client.lua.eval("#SENT") > 0:
+            break
+
+    assert client.lua.eval("#SENT") == 1
+    assert client.lua.eval("SENT[1].event") == "miniworld_mcp_response"
+    assert client.lua.eval("SENT[1].tag") == "tag-1"
+    assert client.lua.eval("SENT[1].success") is True
+    assert base64.b64decode(client.lua.eval("SENT[1].image")) == PNG
+
+
+def test_lua_fgui_shot_chunks_large_images_before_the_response(
+    client: SimpleNamespace, tmp_path: Path
+) -> None:
+    large_png = b"\x89PNG\r\n\x1a\n" + b"x" * 250_000 + b"IEND\xaeB`\x82"
+    _install_shot_runtime(client.lua, tmp_path, large_png)
+    client.lua.execute(
+        """
+        CHUNKS = {}
+        MWRCClient = {
+            sendRemoteEvent = function(self, event, data)
+                table.insert(CHUNKS, {
+                    event = event,
+                    tag = data.tag,
+                    index = data.index,
+                    total = data.total,
+                    data = data.data,
+                })
+                return true
+            end,
+        }
+        """
+    )
+    marker = _dispatch(client, "fgui_shot", {"scope": "ui"})
+    replies: list[Any] = []
+    marker["__deferred"](lambda reply: replies.append(reply), "tag-big")
+    for _ in range(10):
+        if replies:
+            break
+        client.lua.execute("TEST_PUMP()")
+
+    assert len(replies) == 1
+    result = replies[0]["result"]
+    assert result["image_chunks"] == 2
+    assert result["image_base64"] is None
+    assert result["cleaned"] is True
+    assert not Path(result["path"]).exists()
+    assert client.lua.eval("#CHUNKS") == 2
+    combined = "".join(client.lua.eval(f"CHUNKS[{index}].data") for index in (1, 2))
+    assert base64.b64decode(combined) == large_png
+    assert client.lua.eval("CHUNKS[1].event") == "miniworld_mcp_image_chunk"
+    assert client.lua.eval("CHUNKS[1].tag") == "tag-big"
+
+
+def test_request_manager_reassembles_image_chunks(app_context: Any) -> None:
+    import request_manager
+
+    app_context.active_client = object()
+    rm = request_manager.RequestManager()
+    rm.init()
+
+    async def fake_send(event: str, payload: dict) -> None:
+        tag = payload["tag"]
+        rm._on_image_chunk({"tag": tag, "index": 1, "total": 2, "data": "QUFB"})
+        rm._on_image_chunk({"tag": tag, "index": 2, "total": 2, "data": "QkJC"})
+        rm._on_response(
+            {
+                "tag": tag,
+                "success": True,
+                "result": {"pending": False, "image_chunks": 2, "bytes": 6},
+            }
+        )
+
+    rm._send_on_host_loop = fake_send  # type: ignore[method-assign]
+    reply = asyncio.run(rm.send_event("fgui_shot", {}))
+
+    assert reply["success"] is True
+    assert reply["result"]["image_base64"] == "QUFBQkJC"
+    assert "image_chunks" not in reply["result"]
+
+
+def test_request_manager_reports_incomplete_image_chunks(app_context: Any) -> None:
+    import request_manager
+
+    app_context.active_client = object()
+    rm = request_manager.RequestManager()
+    rm.init()
+
+    async def fake_send(event: str, payload: dict) -> None:
+        tag = payload["tag"]
+        rm._on_image_chunk({"tag": tag, "index": 1, "total": 2, "data": "QUFB"})
+        rm._on_response(
+            {"tag": tag, "success": True, "result": {"pending": False, "image_chunks": 2}}
+        )
+
+    rm._send_on_host_loop = fake_send  # type: ignore[method-assign]
+    reply = asyncio.run(rm.send_event("fgui_shot", {}))
+
+    assert reply["success"] is True
+    assert "image transfer incomplete" in reply["result"]["inline_error"]
+    assert "image_base64" not in reply["result"]

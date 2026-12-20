@@ -4,8 +4,9 @@
 Inline code spans in ``knowledge/*.md`` and ``README.md`` are treated as path
 citations when they look like a file or directory. A citation must resolve
 against the repository (or the plugin directory), or against the decompiled
-game dump selected by ``MWRC_DUMPS``. Dump citations skip explicitly when the
-variable is unset, so an offline checkout still verifies repository paths.
+game dump selected by ``MINIWORLD_MCP_DUMPS`` (legacy ``MWRC_DUMPS`` is also
+accepted). Dump citations skip explicitly when the variable is unset, so an
+offline checkout still verifies repository paths.
 
 Absolute paths, ``~``, globs, spaces and parent-directory escapes are rejected
 outright: documentation must cite paths relative to the repository or the dump
@@ -34,7 +35,8 @@ PLUGIN_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = PLUGIN_DIR.parent
 CATALOG_PATH = PLUGIN_DIR / "contract" / "official_catalog.json"
 TOOL_DEFS_PATH = PLUGIN_DIR / "tool_defs.py"
-DUMP_ENV = "MWRC_DUMPS"
+DUMP_ENV = "MINIWORLD_MCP_DUMPS"
+LEGACY_DUMP_ENV = "MWRC_DUMPS"
 
 DOC_PATHS = (PLUGIN_DIR / "README.md", *sorted((PLUGIN_DIR / "knowledge").glob("*.md")))
 COUNT_DOCS = frozenset({"README.md", "knowledge/api_index.md", "knowledge/refactor-migration.md"})
@@ -85,6 +87,11 @@ COUNT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
         ("native", r"(?P<n>\d+)\s*个(?:原生|核心)(?:插件)?工具"),
         ("native", r"\bTOOL_DEFS\s*\((?P<n>\d+)\)"),
+        ("facades", r"(?P<n>\d+)\s+facades?\b"),
+        ("facades", r"(?P<n>\d+)\s*个(?:[A-Za-z/]+\s*)?门面(?![\/\uff0f])"),
+        ("handlers", r"(?P<n>\d+)-handler\b"),
+        ("handlers", r"(?P<n>\d+)\s+(?:registered\s+)?handlers?\b"),
+        ("handlers", r"(?:底层\s*)?handler\s*共\s*(?P<n>\d+)\s*个"),
         ("native", r"工具列表\s*[\uff08(]\s*(?P<n>\d+)\s*个"),
         ("native", r"原生工具(?:总计|合计)\s*[\uff1a:=]?\s*\|?\s*(?P<n>\d+)"),
         (
@@ -108,9 +115,10 @@ TOTAL_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
         r"(?P<n>\d+)\s*(?:个)?\s*(?:advertised\s+|MCP\s+|public\s+|plugin\s+)*tools?\b",
+        r"(?P<n>\d+)-tool\b",
         r"(?P<n>\d+)\s*个(?:MCP\s*)?工具",
-        r"(?:工具总数|工具数量|tool count|total tools|总计|合计)"
-        r"\s*[\uff1a:=]?\s*\|?\s*(?P<n>\d+)",
+        r"(?:工具总数|工具数量|tool count|total tools)\s*[\uff1a:=]\s*\|?\s*(?P<n>\d+)",
+        r"(?:总计|合计)\s*[\uff1a:=]?\s*\|?\s*(?P<n>\d+)",
     )
 )
 
@@ -137,7 +145,7 @@ class CountClaim:
 
 
 class DumpIndex:
-    """Path index for the decompiled dump, built once when ``MWRC_DUMPS`` is set."""
+    """Path index for the decompiled dump, built once when the dump env is set."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -209,7 +217,9 @@ def load_registry() -> dict[str, int]:
         "advertised": advertised,
         "bridged": bridged,
         "catalog": len(rows),
+        "facades": len(merged.FACADES),
         "folded": by_surface.get("folded", 0),
+        "handlers": native + bridged,
         "native": native,
         "native_exact": len(native_names & catalog_names),
         "total": advertised,
@@ -330,6 +340,34 @@ def _find_count_claims(line: str) -> tuple[CountClaim, ...]:
     return tuple(claimed)
 
 
+def _iter_count_blocks(text: str) -> tuple[tuple[int, str], ...]:
+    blocks: list[tuple[int, str]] = []
+    start: int | None = None
+    parts: list[str] = []
+
+    def flush() -> None:
+        nonlocal start, parts
+        if start is not None:
+            blocks.append((start, " ".join(parts)))
+        start = None
+        parts = []
+
+    for number, raw in enumerate(text.splitlines(), 1):
+        stripped = raw.strip()
+        if not stripped:
+            flush()
+            continue
+        if stripped.startswith(("|", "- ", "* ", "#")):
+            flush()
+            blocks.append((number, stripped))
+            continue
+        if start is None:
+            start = number
+        parts.append(stripped)
+    flush()
+    return tuple(blocks)
+
+
 def check_document(
     path: Path,
     *,
@@ -352,9 +390,12 @@ def check_document(
             violations.append(Violation(path, number, failure))
 
     claims = 0
-    for number, line in enumerate(text.splitlines(), 1):
-        for claim in _find_count_claims(line):
+    has_total = False
+    for number, block in _iter_count_blocks(text):
+        for claim in _find_count_claims(block):
             claims += 1
+            if claim.category == "total":
+                has_total = True
             expected = registry.get(claim.category)
             if expected is None:
                 violations.append(
@@ -371,11 +412,7 @@ def check_document(
                 )
 
     relative = path.relative_to(PLUGIN_DIR).as_posix()
-    if relative in COUNT_DOCS and not any(
-        claim.category == "total"
-        for line in text.splitlines()
-        for claim in _find_count_claims(line)
-    ):
+    if relative in COUNT_DOCS and not has_total:
         violations.append(Violation(path, 1, "missing a total tool-count claim"))
     return violations, citations, claims
 
@@ -388,12 +425,16 @@ def main() -> int:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
 
-    raw_dump = os.environ.get(DUMP_ENV, "").strip()
+    dump_name = next(
+        (name for name in (DUMP_ENV, LEGACY_DUMP_ENV) if os.environ.get(name, "").strip()),
+        DUMP_ENV,
+    )
+    raw_dump = os.environ.get(dump_name, "").strip()
     dump: DumpIndex | None = None
     if raw_dump:
         dump_path = Path(raw_dump).expanduser()
         if not dump_path.is_dir():
-            print(f"ERROR: {DUMP_ENV}={raw_dump!r} is not a directory", file=sys.stderr)
+            print(f"ERROR: {dump_name}={raw_dump!r} is not a directory", file=sys.stderr)
             return 2
         dump = DumpIndex(dump_path)
 

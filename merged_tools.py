@@ -1,11 +1,11 @@
 """Merged MCP surface: one advertised tool per entity + lifecycle.
 
-The underlying registry keeps its 52 native and 68 bridged handlers, so the Lua
-dispatcher and the official-parity tests still see every original tool.  This
-module only decides what an MCP client can *see*: a facade tool selects an
-underlying target through an ``action``/``kind``/``section`` value, validates
-the call against that target's own schema, and forwards the request through the
-request manager.
+The underlying registry keeps its 62 native and 68 bridged handlers (130 in
+total), so the Lua dispatcher and the official-parity tests still see every
+original tool.  This module only decides what an MCP client can *see*: a facade
+tool selects an underlying target through an ``action``/``kind``/``section``
+value, validates the call against that target's own schema, and forwards the
+request through the request manager.
 
 Schema generation is derived from the target definitions; there is no second
 hand-written copy of each parameter.  A facade advertises the union of its
@@ -14,8 +14,8 @@ chosen target does not accept, so a bridged target never sees an unknown key.
 """
 
 import copy
+import importlib.util
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,23 @@ from typing import Any
 from loguru import logger
 
 CATALOG_PATH = Path(__file__).with_name("contract") / "official_catalog.json"
-GLOBAL_EXEC_ENV = "MWRC_MCP_ALLOW_GLOBAL_EXEC"
+GLOBAL_EXEC_ENV = "MINIWORLD_MCP_ALLOW_GLOBAL_EXEC"
+
+_settings_cache: Any = None
+_key_input_cache: Any = None
+
+
+def _settings() -> Any:
+    global _settings_cache
+    if _settings_cache is None:
+        path = Path(__file__).with_name("settings.py")
+        spec = importlib.util.spec_from_file_location("miniworld_mcp_settings", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _settings_cache = module
+    return _settings_cache
 
 
 @dataclass(frozen=True)
@@ -408,7 +424,7 @@ FACADES: tuple[Facade, ...] = (
         description=(
             "Execute Lua. mode=ugc runs inside the UGC sandbox; mode=global runs in _G with "
             "io/os/debug available (equivalent to a shell on the game host) and is disabled "
-            "unless MWRC_MCP_ALLOW_GLOBAL_EXEC=1; it also requires confirm=true."
+            "unless MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1; it also requires confirm=true."
         ),
         selector="mode",
         extra=(
@@ -476,8 +492,7 @@ FACADES: tuple[Facade, ...] = (
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        "action=key: ordered keys/chords to tap, "
-                        "e.g. ['BackSpace','1','8','0']."
+                        "action=key: ordered keys/chords to tap, e.g. ['BackSpace','1','8','0']."
                     ),
                 },
             ),
@@ -579,7 +594,10 @@ def _merge_property(left: dict, right: dict) -> dict:
 
 def global_exec_enabled() -> bool:
     """Whether mode=global Lua execution is explicitly allowed."""
-    return os.environ.get(GLOBAL_EXEC_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+    try:
+        return bool(_settings().global_exec_enabled())
+    except Exception:
+        return False
 
 
 def _build_parameters(
@@ -770,15 +788,136 @@ def _refuse(finish: Any, rm: Any, facade: Facade, payload: dict, message: str) -
 
 def _key_input() -> Any:
     """Load the host-side keyboard input module next to this file."""
-    import importlib.util
+    global _key_input_cache
+    if _key_input_cache is None:
+        path = Path(__file__).with_name("key_input.py")
+        spec = importlib.util.spec_from_file_location("miniworld_mcp_key_input", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _key_input_cache = module
+    return _key_input_cache
 
-    path = Path(__file__).with_name("key_input.py")
-    spec = importlib.util.spec_from_file_location("miniworld_mcp_key_input", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+
+def _json_kind(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, (list, tuple)):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    return type(value).__name__
+
+
+def _matches_type(expected: str, value: Any) -> bool:
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "array":
+        return isinstance(value, (list, tuple))
+    if expected == "object":
+        return isinstance(value, dict)
+    return True
+
+
+def _validate_value(value: Any, spec: Any, label: str, problems: list[str]) -> None:
+    if not isinstance(spec, dict):
+        return
+    for keyword in ("anyOf", "oneOf"):
+        options = spec.get(keyword)
+        if isinstance(options, list) and options:
+            errors = []
+            for option in options:
+                candidate: list[str] = []
+                _validate_value(value, option, label, candidate)
+                errors.append(candidate)
+            if not any(not candidate for candidate in errors):
+                first = next((candidate for candidate in errors if candidate), [])
+                problems.extend(first[:1] or [f"{label} must match one of the allowed shapes"])
+            return
+    expected = spec.get("type")
+    if isinstance(expected, str):
+        if not _matches_type(expected, value):
+            problems.append(f"{label} must be a {expected} (got {_json_kind(value)})")
+            return
+    elif (
+        isinstance(expected, list)
+        and expected
+        and not any(isinstance(item, str) and _matches_type(item, value) for item in expected)
+    ):
+        problems.append(f"{label} has an unexpected type ({_json_kind(value)})")
+        return
+    enum = spec.get("enum")
+    if isinstance(enum, list) and enum:
+        matched = any(
+            value == option and isinstance(value, bool) == isinstance(option, bool)
+            for option in enum
+        )
+        if not matched:
+            allowed = ", ".join(str(option) for option in enum)
+            problems.append(f"{label} must be one of: {allowed}")
+    if isinstance(value, str):
+        minimum = spec.get("minLength")
+        maximum = spec.get("maxLength")
+        if isinstance(minimum, int) and len(value) < minimum:
+            problems.append(f"{label} must be at least {minimum} characters")
+        if isinstance(maximum, int) and len(value) > maximum:
+            problems.append(f"{label} must be at most {maximum} characters")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        minimum = spec.get("minimum")
+        maximum = spec.get("maximum")
+        if isinstance(minimum, (int, float)) and value < minimum:
+            problems.append(f"{label} must be >= {minimum}")
+        if isinstance(maximum, (int, float)) and value > maximum:
+            problems.append(f"{label} must be <= {maximum}")
+    if isinstance(value, (list, tuple)):
+        minimum = spec.get("minItems")
+        maximum = spec.get("maxItems")
+        if isinstance(minimum, int) and len(value) < minimum:
+            problems.append(f"{label} must contain at least {minimum} item(s)")
+        if isinstance(maximum, int) and len(value) > maximum:
+            problems.append(f"{label} must contain at most {maximum} item(s)")
+        items = spec.get("items")
+        if isinstance(items, dict):
+            for index, item in enumerate(value):
+                _validate_value(item, items, f"{label}[{index}]", problems)
+    if isinstance(value, dict):
+        required = spec.get("required")
+        if isinstance(required, list):
+            for name in required:
+                if name not in value:
+                    problems.append(f"{label}.{name} required")
+        properties = spec.get("properties")
+        if isinstance(properties, dict):
+            for name, item in value.items():
+                if name in properties:
+                    _validate_value(item, properties[name], f"{label}.{name}", problems)
+
+
+def _validate_target_payload(entry: dict[str, Any], payload: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    properties = entry.get("properties") or {}
+    for name, value in payload.items():
+        if value is None:
+            continue
+        spec = properties.get(name)
+        if spec is not None:
+            _validate_value(value, spec, name, problems)
+    return problems
 
 
 def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
@@ -894,6 +1033,16 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             default = spec.get("default") if isinstance(spec, dict) else None
             if default is not None:
                 payload[name] = copy.deepcopy(default)
+
+        problems = _validate_target_payload(entry, payload)
+        if problems:
+            return _refuse(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "; ".join(problems),
+            )
 
         if facade.name == "exec_lua" and selector == "global":
             if not global_exec_enabled():

@@ -35,7 +35,7 @@ def app_context(tmp_path: Path) -> Iterator[Any]:
 
 @pytest.fixture(scope="session")
 def mwrc_dumps() -> Path:
-    """Decompiled dump directory; skips when MWRC_DUMPS is unset."""
+    """Decompiled dump directory; skips when MINIWORLD_MCP_DUMPS is unset."""
     return harness.resolve_mwrc_dumps()
 
 

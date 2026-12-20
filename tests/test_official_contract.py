@@ -95,6 +95,7 @@ def _run_generator(
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     run_env = os.environ.copy()
+    run_env.pop("MINIWORLD_MCP_DUMPS", None)
     run_env.pop("MWRC_DUMPS", None)
     if env:
         run_env.update(env)
@@ -178,12 +179,6 @@ def test_generated_lua_is_a_pure_rederivation_of_the_json() -> None:
     assert generator.render_lua(catalog, catalog_bytes) == LUA_PATH.read_bytes()
 
 
-
-
-
-
-
-
 def test_check_rejects_an_edited_json(tmp_path: Path) -> None:
     edited_catalog = tmp_path / "official_catalog.json"
     lua_copy = tmp_path / "21_tool_contract.lua"
@@ -222,10 +217,6 @@ def test_check_rejects_an_edited_lua(tmp_path: Path) -> None:
     assert "stale or was edited" in result.stderr
 
 
-
-
-
-
 def test_malformed_module_reports_file_and_tool_without_writing(
     tmp_path: Path, synthetic_dump: Path
 ) -> None:
@@ -246,18 +237,6 @@ def test_malformed_module_reports_file_and_tool_without_writing(
     assert catalog_path.read_bytes() == b"SENTINEL-JSON"
     assert lua_path.read_bytes() == b"SENTINEL-LUA"
     assert list(output.glob(".*.tmp")) == []
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_real_dump_reproduces_the_committed_catalog(mwrc_dumps: Path) -> None:

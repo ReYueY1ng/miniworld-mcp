@@ -57,22 +57,42 @@ function MiniWorldMCP:OnRequest(data)
     return self.dispatch(tool_name, args)
 end
 
+local function send_response(data, result)
+    if type(result) ~= "table" then
+        result = make_error("handler returned no result table", "INTERNAL_ERROR")
+    end
+    if type(data) == "table" then
+        result['tag'] = data['tag']
+    end
+    local ok, ret = pcall(MWRCClient.sendRemoteEvent, MWRCClient, 'miniworld_mcp_response', result)
+    if not ok then
+        MWRCWebSocket:sendPrintWithTag('miniworld-mcp', 'Failed to encode json: ' .. ret)
+        result['result'] = threadpool.env.dumptable(result['result'], false, true)
+        MWRCClient:sendRemoteEvent('miniworld_mcp_response', result)
+    end
+end
+
 function MiniWorldMCP:OnEnable()
     self.eventID = MWRCClient.eventMgr:addEvent('miniworld_mcp_request', function(data)
         local reqok, result = pcall(self.OnRequest, self, data)
         if not reqok then
-            result = make_error(tostring(result), "INTERNAL_ERROR")
-            result['tag'] = data['tag']
-            MWRCClient:sendRemoteEvent('miniworld_mcp_response', result)
+            send_response(data, make_error(tostring(result), "INTERNAL_ERROR"))
             return
         end
-        result['tag'] = data['tag']
-        local ok, ret = pcall(MWRCClient.sendRemoteEvent, MWRCClient, 'miniworld_mcp_response', result)
-        if not ok then
-            MWRCWebSocket:sendPrintWithTag('miniworld-mcp', 'Failed to encode json: ' .. ret)
-            result['result'] = threadpool.env.dumptable(result['result'], false, true)
-            MWRCClient:sendRemoteEvent('miniworld_mcp_response', result)
+        if type(result) == "table" and type(result.__deferred) == "function" then
+            local replied = false
+            local function reply(final_result)
+                if replied then return end
+                replied = true
+                send_response(data, final_result)
+            end
+            local ok, err = pcall(result.__deferred, reply, type(data) == "table" and data.tag or nil)
+            if not ok then
+                reply(make_error(tostring(err), "INTERNAL_ERROR"))
+            end
+            return
         end
+        send_response(data, result)
     end)
 end
 

@@ -27,9 +27,10 @@ Usage:
     python tools/gen_official_contract.py --check    # verify, never write
 
 ``--check`` always verifies that the Lua file is a pure re-derivation of the
-committed JSON.  When ``MWRC_DUMPS`` points at the decompiled client dump it
-also re-extracts the JSON and compares bytes; when it is unset the dump check
-is skipped explicitly, so an offline checkout can still verify the pair.
+committed JSON.  When ``MINIWORLD_MCP_DUMPS`` (or legacy ``MWRC_DUMPS``) points
+at the decompiled client dump it also re-extracts the JSON and compares bytes;
+when it is unset the dump check is skipped explicitly, so an offline checkout
+can still verify the pair.
 """
 
 from __future__ import annotations
@@ -54,7 +55,8 @@ CATALOG_PATH = PLUGIN_DIR / "contract" / "official_catalog.json"
 LUA_OUTPUT_PATH = PLUGIN_DIR / "src" / "lua" / "21_tool_contract.lua"
 TOOL_DEFS_PATH = PLUGIN_DIR / "tool_defs.py"
 
-DUMP_ENV = "MWRC_DUMPS"
+DUMP_ENV = "MINIWORLD_MCP_DUMPS"
+LEGACY_DUMP_ENV = "MWRC_DUMPS"
 SOURCE_MANIFEST = "luascript/ugc/mcp/mcpserver.lua"
 EXTRACTION_DATE = "2026-10-31"
 CATALOG_SCHEMA_VERSION = 1
@@ -625,8 +627,9 @@ def build_catalog(dump: Path, tool_defs_path: Path = TOOL_DEFS_PATH) -> dict[str
             ),
             "schema_encoding": SCHEMA_ENCODING_NOTE,
             "source_dump": (
-                "Mini World decompiled client Lua dump, resolved from MWRC_DUMPS "
-                "at extraction time (the absolute path is never committed)"
+                "Mini World decompiled client Lua dump, resolved from "
+                "MINIWORLD_MCP_DUMPS at extraction time (formerly MWRC_DUMPS; "
+                "the absolute path is never committed)"
             ),
             "source_manifest": SOURCE_MANIFEST,
             "source_registration_lines": [
@@ -778,13 +781,21 @@ def _validate_catalog(catalog: Any) -> None:
 
 
 def _env_dump(explicit: str | None) -> Path | None:
-    raw = explicit if explicit is not None else os.environ.get(DUMP_ENV, "")
+    name = next(
+        (
+            candidate
+            for candidate in (DUMP_ENV, LEGACY_DUMP_ENV)
+            if os.environ.get(candidate, "").strip()
+        ),
+        DUMP_ENV,
+    )
+    raw = explicit if explicit is not None else os.environ.get(name, "")
     raw = raw.strip()
     if not raw:
         return None
     path = Path(raw).expanduser()
     if not path.is_dir():
-        raise ContractError(f"{DUMP_ENV} does not point at a directory: {path}")
+        raise ContractError(f"{name} does not point at a directory: {path}")
     return path
 
 
@@ -870,7 +881,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="verify without writing; also re-extract when MWRC_DUMPS is set",
+        help="verify without writing; also re-extract when the dump env is set",
     )
     parser.add_argument(
         "--dump",

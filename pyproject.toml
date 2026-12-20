@@ -8,31 +8,22 @@ dependencies = [
     "lupa==2.8",
     "loguru==0.7.3",
     "mcp==1.30.0",
-    "mwrc-console",
     "websockets==17.4",
     "watchdog==6.0.0",
-    # Test harness pins: uv sync installs project dependencies, so the
-    # offline check harness must not depend on optional extras being enabled.
-    "pytest==9.2.0",
-    "pytest-asyncio==1.4.1",
-    "ruff==0.17.3",
-]
-
-[project.optional-dependencies]
-dev = [
-    "pytest==9.2.0",
-    "pytest-asyncio==1.4.1",
-    "ruff==0.17.3",
 ]
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "ruff"]
+dev = [
+    "mwrc-console",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.4.1",
+    "ruff==0.17.3",
+]
 
 [tool.uv.sources]
-# uv sources do not inherit from the plugins-repo root; without this line
-# `cd miniworld-mcp && uv sync` resolves mwrc-console from PyPI and fails.
-mwrc-console = { path = "../mwrc", editable = true }
-# mwrc-console = { git = "https://github.com/ReYueY1ng/mwrc", rev = "<sha>" }
+# mwrc-console is the host package; the plugin itself only imports it through
+# mwrc.api at runtime, while tests need it in the development environment.
+mwrc-console = { git = "https://github.com/ReYueY1ng/mwrc", rev = "06fcf57a06b46b0d1696380d5cef6ae441baf223" }
 
 [tool.ruff]
 line-length = 100

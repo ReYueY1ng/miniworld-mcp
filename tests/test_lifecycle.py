@@ -46,8 +46,8 @@ def _free_port() -> int:
 @pytest.fixture
 def port(monkeypatch: pytest.MonkeyPatch) -> int:
     chosen = _free_port()
-    monkeypatch.setenv("MWRC_MCP_HOST", HOST)
-    monkeypatch.setenv("MWRC_MCP_PORT", str(chosen))
+    monkeypatch.setenv("MINIWORLD_MCP_HOST", HOST)
+    monkeypatch.setenv("MINIWORLD_MCP_PORT", str(chosen))
     return chosen
 
 

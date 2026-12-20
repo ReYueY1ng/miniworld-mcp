@@ -1,11 +1,12 @@
 """Declarative tool definitions for the Mini World MCP server.
 
-``TOOL_DEFS`` holds the 52 native tools; each maps 1:1 to an entry in
+``TOOL_DEFS`` holds the 62 native tools; each maps 1:1 to an entry in
 ``tests/tool_snapshot.json``.  The 68 bridged tools are read verbatim from
 ``contract/official_catalog.json`` by ``load_bridged_tool_defs`` so their
 official ``inputSchema`` is the only source for their parameters.  Together
-they are the 120 advertised tools.  The 14 folded official names are adapter
-rows in ``knowledge/compat-map.md`` and are never advertised.
+they are 130 registered handlers behind the 41 advertised tools.  The 14
+folded official names are adapter rows in ``knowledge/compat-map.md`` and are
+never advertised.
 
 The test ``tests/test_tool_snapshot.py`` validates name/event/params/required/
 schema hash/annotations/timeout/surface/aliases for the whole registry.
@@ -135,7 +136,7 @@ CATALOG_PATH = Path(__file__).with_name("contract") / "official_catalog.json"
 
 
 # ---------------------------------------------------------------------------
-# TOOL_DEFS — 52 native tools, one entry per snapshot key
+# TOOL_DEFS — 62 native tools, one entry per snapshot key
 # ---------------------------------------------------------------------------
 
 TOOL_DEFS: tuple[ToolDef, ...] = (
@@ -1666,12 +1667,29 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="fgui_snapshot",
         description="Snapshot the live FairyGUI tree with ref/path/name/cls/text/rect per node plus an epoch; mode=diff returns only what changed.",
         params=(
-            Param("ref", "dict", default=_UNSET, description="Node selector used as the subtree root."),
+            Param(
+                "ref", "dict", default=_UNSET, description="Node selector used as the subtree root."
+            ),
             Param("max_depth", "int", default=_UNSET, description="Depth limit, default 6."),
             Param("max_nodes", "int", default=_UNSET, description="Node budget, default 250."),
-            Param("filter", "str", default=_UNSET, description="interactive restricts to touchable/text nodes."),
-            Param("mode", "str", default=_UNSET, description="diff compares against the previous snapshot."),
-            Param("root", "str", default=_UNSET, description="all walks every FGUI root and prefixes paths with the root name."),
+            Param(
+                "filter",
+                "str",
+                default=_UNSET,
+                description="interactive restricts to touchable/text nodes.",
+            ),
+            Param(
+                "mode",
+                "str",
+                default=_UNSET,
+                description="diff compares against the previous snapshot.",
+            ),
+            Param(
+                "root",
+                "str",
+                default=_UNSET,
+                description="all walks every FGUI root and prefixes paths with the root name.",
+            ),
         ),
     ),
     ToolDef(
@@ -1688,10 +1706,20 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("id", "str", default=_UNSET, description="id substring."),
             Param("text", "str", default=_UNSET, description="Text substring."),
             Param("cls", "str", default=_UNSET, description="Class substring, e.g. GButton."),
-            Param("ref", "dict", default=_UNSET, description="Node selector to search inside instead of the whole root."),
+            Param(
+                "ref",
+                "dict",
+                default=_UNSET,
+                description="Node selector to search inside instead of the whole root.",
+            ),
             Param("limit", "int", default=_UNSET, description="Maximum matches, default 200."),
             Param("depth", "int", default=_UNSET, description="Search depth limit, default 16."),
-            Param("max_nodes", "int", default=_UNSET, description="Visited-node budget, default max(20000, limit*100)."),
+            Param(
+                "max_nodes",
+                "int",
+                default=_UNSET,
+                description="Visited-node budget, default max(20000, limit*100).",
+            ),
         ),
     ),
     ToolDef(
@@ -1718,16 +1746,61 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="fgui_act",
         description="Act on a node: op=click|set|focus|scroll|back (default click). set focuses the node, writes the text and fires the change event. Guarded words (购买/充值/支付/删除/发布/退出/分享/解散/举报/清空) need confirm=true. op=set only writes the widget's own text: scene-editor numeric fields (*_input_txt) do not commit from setText; drive their keypad (click *_input_mask, digits, then numberInputMask) or the +/- step buttons (width_add_btn etc).",
         params=(
-            Param("target", "dict", default=_UNSET, description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves."),
-            Param("op", "str", default=_UNSET, description="click|set|focus|scroll|back|invoke|emit; default click. (action is the facade selector.)"),
-            Param("text", "str", default=_UNSET, description="Value for op=set, or ASCII characters to tap as keys for action=key."),
+            Param(
+                "target",
+                "dict",
+                default=_UNSET,
+                description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves.",
+            ),
+            Param(
+                "op",
+                "str",
+                default=_UNSET,
+                description="click|set|focus|scroll|back|invoke|emit; default click. (action is the facade selector.)",
+            ),
+            Param(
+                "text",
+                "str",
+                default=_UNSET,
+                description="Value for op=set, or ASCII characters to tap as keys for action=key.",
+            ),
             Param("confirm", "bool", default=_UNSET, description="Required for guarded actions."),
-            Param("notify", "bool", default=_UNSET, description="op=set only: also fire the UIEventType_TextChange and LostFocus callbacks registered through MiniUIEventDispatcher."),
-            Param("blur", "bool", default=_UNSET, description="op=set: also focus the widget, then blur it settle_ms later (through the game's scheduler, after this call returns). Rarely needed: notify already dispatches TextChange and LostFocus. Use it only when the widget's behaviour depends on real focus (engine input buffer, soft keyboard, IME)."),
-            Param("settle_ms", "int", default=_UNSET, description="op=set + blur: how long to hold focus before blurring; default 200. The engine drops an immediate focus-out."),
-            Param("method", "str", default=_UNSET, description="op=invoke: method name to call on the target node; op=set sends the value through it as the first argument."),
-            Param("event", "str", default=_UNSET, description="op=emit: event type, either a UIEventType_* name (Click, LostFocus, TextChange) or its numeric id."),
-            Param("data", "any", default=_UNSET, description="op=emit: optional second dispatchEvent argument (fgui data, usually a cc.Ref)."),
+            Param(
+                "notify",
+                "bool",
+                default=_UNSET,
+                description="op=set only: also fire the UIEventType_TextChange and LostFocus callbacks registered through MiniUIEventDispatcher.",
+            ),
+            Param(
+                "blur",
+                "bool",
+                default=_UNSET,
+                description="op=set: also focus the widget, then blur it settle_ms later (through the game's scheduler, after this call returns). Rarely needed: notify already dispatches TextChange and LostFocus. Use it only when the widget's behaviour depends on real focus (engine input buffer, soft keyboard, IME).",
+            ),
+            Param(
+                "settle_ms",
+                "int",
+                default=_UNSET,
+                description="op=set + blur: how long to hold focus before blurring; default 200. The engine drops an immediate focus-out.",
+            ),
+            Param(
+                "method",
+                "str",
+                default=_UNSET,
+                description="op=invoke: method name to call on the target node; op=set sends the value through it as the first argument.",
+            ),
+            Param(
+                "event",
+                "str",
+                default=_UNSET,
+                description="op=emit: event type, either a UIEventType_* name (Click, LostFocus, TextChange) or its numeric id.",
+            ),
+            Param(
+                "data",
+                "any",
+                default=_UNSET,
+                description="op=emit: optional second dispatchEvent argument (fgui data, usually a cc.Ref).",
+            ),
             Param("x", "int", default=_UNSET, description="Screen x for a raw click."),
             Param("y", "int", default=_UNSET, description="Screen y for a raw click."),
         ),
@@ -1742,8 +1815,18 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="fgui_wait",
         description="Wait for a node condition (exists|visible|gone|text) up to timeout_ms. Pass the fresh {ref, path} object from snapshot/find.",
         params=(
-            Param("target", "dict", default=_UNSET, description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves."),
-            Param("condition", "str", default=_UNSET, description="exists|visible|gone|text; default exists."),
+            Param(
+                "target",
+                "dict",
+                default=_UNSET,
+                description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves.",
+            ),
+            Param(
+                "condition",
+                "str",
+                default=_UNSET,
+                description="exists|visible|gone|text; default exists.",
+            ),
             Param("text", "str", default=_UNSET, description="Expected text for condition=text."),
             Param("timeout_ms", "int", default=_UNSET, description="Deadline, default 2000."),
         ),
@@ -1756,15 +1839,40 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         idempotent=False,
         open_world=False,
         event="fgui_shot",
-        description="Capture a PNG. scope=ui is the composited frame (what the player sees), scope=screen drops the UI only when hide_ui=true, scope=node rasterises one node. overlay=true draws numbered boxes on the FGUI layer before capturing. inline defaults to true and returns the capture as an MCP image block (host polls the path, then fallback_path, up to 5s; the text envelope reports pending=false once attached); pass inline=false for the path-only envelope.",
+        description="Capture a PNG. scope=ui is the composited frame (what the player sees), scope=screen drops the UI only when hide_ui=true, scope=node rasterises one node. overlay=true draws numbered boxes on the FGUI layer before capturing. inline defaults to true: the Lua client waits for the async writer and returns the PNG bytes in the same response, which the host wraps as an MCP image block (the text envelope reports pending=false, bytes and sha256); pass inline=false for the path-only two-phase envelope.",
         params=(
             Param("scope", "str", default=_UNSET, description="ui|screen|node; default ui."),
             Param("target", "dict", default=_UNSET, description="Node selector for scope=node."),
-            Param("overlay", "bool", default=_UNSET, description="Draw numbered node boxes before capturing."),
-            Param("hide_ui", "bool", default=_UNSET, description="scope=screen only: true captures the world frame without FGUI."),
-            Param("inline", "bool", default=True, description="Embed the PNG as an MCP image block (default true; read from the client's C: drive on this host)."),
-            Param("width", "int", default=_UNSET, description="Capture width, defaults to the root size."),
-            Param("height", "int", default=_UNSET, description="Capture height, defaults to the root size."),
+            Param(
+                "overlay",
+                "bool",
+                default=_UNSET,
+                description="Draw numbered node boxes before capturing.",
+            ),
+            Param(
+                "hide_ui",
+                "bool",
+                default=_UNSET,
+                description="scope=screen only: true captures the world frame without FGUI.",
+            ),
+            Param(
+                "inline",
+                "bool",
+                default=True,
+                description="Embed the PNG as an MCP image block (default true; the PNG is returned from the Lua client in the response, the host does not read capture files).",
+            ),
+            Param(
+                "width",
+                "int",
+                default=_UNSET,
+                description="Capture width, defaults to the root size.",
+            ),
+            Param(
+                "height",
+                "int",
+                default=_UNSET,
+                description="Capture height, defaults to the root size.",
+            ),
         ),
     ),
     ToolDef(
@@ -1777,7 +1885,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="fgui_events",
         description="Read, clear or subscribe to the UI event ring buffer (clicks observed on the FGUI layer).",
         params=(
-            Param("op", "str", default=_UNSET, description="poll (default)|clear|subscribe|unsubscribe. (action is the facade selector.)"),
+            Param(
+                "op",
+                "str",
+                default=_UNSET,
+                description="poll (default)|clear|subscribe|unsubscribe. (action is the facade selector.)",
+            ),
         ),
     ),
     ToolDef(
@@ -1790,8 +1903,15 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="fgui_screen",
         description="List the FGUI strata/screen roots with refs, rects and child counts, or open/close/show/hide a miniui screen by name (op=open needs pkgpath and classlua).",
         params=(
-            Param("op", "str", default=_UNSET, description="list (default)|open|close|show|hide. (action is the facade selector.)"),
-            Param("name", "str", default=_UNSET, description="UI name for op=open|close|show|hide."),
+            Param(
+                "op",
+                "str",
+                default=_UNSET,
+                description="list (default)|open|close|show|hide. (action is the facade selector.)",
+            ),
+            Param(
+                "name", "str", default=_UNSET, description="UI name for op=open|close|show|hide."
+            ),
             Param("pkgpath", "str", default=_UNSET, description="Package path for op=open."),
             Param("classlua", "str", default=_UNSET, description="Class lua for op=open."),
             Param("param", "dict", default=_UNSET, description="Open parameters for op=open."),
@@ -1807,7 +1927,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="fgui_probe",
         description="Probe one node condition without waiting (exists|visible|gone|text); used as a health check.",
         params=(
-            Param("target", "dict", default=_UNSET, description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves."),
+            Param(
+                "target",
+                "dict",
+                default=_UNSET,
+                description="Node selector: the {ref, path} object from snapshot/find; a fresh ref alone also resolves.",
+            ),
             Param("condition", "str", default=_UNSET, description="exists|visible|gone|text."),
         ),
     ),

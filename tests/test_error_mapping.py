@@ -221,6 +221,9 @@ def test_error_contract_matches_the_python_constants() -> None:
         "TIMEOUT",
         "CONFIRM_REQUIRED",
         "NOT_FOUND",
+        "STALE_REF",
+        "NOT_SUPPORTED",
+        "XPCALL_FAILED",
         "REVISION_MISMATCH",
         "VALIDATION_FAILED",
         "EXEC_FAILED",
@@ -254,6 +257,26 @@ def test_untrusted_upstream_messages_map_into_the_closed_set(
     assert error["upstream_code"] == upstream_code
     assert error["outcome"] == "failed"
     assert error["retryable"] is False
+
+
+def test_fgui_business_codes_stay_business_results() -> None:
+    for code in ("STALE_REF", "NOT_SUPPORTED", "XPCALL_FAILED"):
+        envelope = {
+            "success": False,
+            "result": f"{code}: example",
+            "error": {
+                "code": code,
+                "message": "example",
+                "outcome": "failed",
+                "retryable": False,
+            },
+        }
+        error = build_error(envelope)
+        assert error["code"] == code
+        result, _ = handler_factory._failure_result(envelope)
+        assert result.is_error is False
+        assert result.structured_content is not None
+        assert result.structured_content["error"]["code"] == code
 
 
 def test_transport_error_keeps_outcome_and_gains_upstream_fields() -> None:

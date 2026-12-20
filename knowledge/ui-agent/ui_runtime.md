@@ -3,8 +3,8 @@
 All tools return `{success: true, result: ...}` or
 `{success: false, result: "<message>", error: {code, message}}`.
 Codes used: `STALE_REF`, `CONFIRM_REQUIRED`, `INVALID_PARAMS`,
-`NOT_SUPPORTED`, `XPCALL_FAILED`, `TIMEOUT`, `CLIENT_DISCONNECTED`, `SHOT_TIMEOUT`,
-`SHOT_INVALID`.
+`NOT_SUPPORTED`, `XPCALL_FAILED`, `TOOL_UNAVAILABLE`, `NOT_FOUND`, `TIMEOUT`,
+`CLIENT_DISCONNECTED`.
 
 ## ref
 
@@ -79,11 +79,18 @@ the deadline and marks `timed_out`.
 The PNG lands at
 `<LuaInterface:getStdioRoot()>data/http/uiagent_<ts>_<n>.png`. With `overlay`
 the game draws numbered `GGraph` boxes on the root, waits two frames, captures,
-then removes them. `inline` defaults to true: the host waits up to 5s for the
-file (`path`, then `fallback_path`), checks that it is a complete PNG, and
-returns `path`, `bytes`, `sha256` plus an MCP image block (the text envelope
-reports `pending=false`). `inline=false` skips the wait and returns the path
-envelope only (`pending=true`). When the poll misses, the envelope carries
+then removes them. `inline` defaults to true: the Lua client schedules the
+capture, waits for the complete PNG (up to 5s, `path` then `fallback_path`) and
+returns the PNG bytes as base64 in the same response (`image_base64`,
+`image_mime`, `bytes`, `pending=false`). The host validates the PNG, strips the
+base64 from the text summary and returns an MCP image block with `bytes` and
+`sha256`; it never reads capture files from disk. Large images are sent as
+`miniworld_mcp_image_chunk` events before the final response and reassembled by
+the host, so they stay below the server's per-frame message limit. After the
+PNG has been read the Lua client deletes the temporary capture files and sets
+`cleaned=true`; a late fallback capture is suppressed.
+`inline=false` skips the wait, returns the path envelope (`pending=true`) and
+leaves the files for polling. When capture times out, the envelope carries
 `inline_error` instead of an image.
 
 ## ui_events

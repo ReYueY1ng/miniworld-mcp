@@ -118,7 +118,35 @@ def test_facade_description_states_per_action_requirements() -> None:
     assert delete.annotations()["destructiveHint"] is True
 
     exec_lua = _facade("exec_lua")
-    assert "MWRC_MCP_ALLOW_GLOBAL_EXEC" in exec_lua.description
+    assert "MINIWORLD_MCP_ALLOW_GLOBAL_EXEC" in exec_lua.description
+
+
+def test_facade_dispatch_validates_the_selected_target_schema() -> None:
+    cases = [
+        ("create_prefab", {"source": "empty", "classType": 123}, "classType must be a string"),
+        (
+            "list_editor_catalog",
+            {"section": "ai_node", "category": "bogus"},
+            "category must be one of",
+        ),
+        (
+            "timeline_node",
+            {"action": "schema", "node_type": "x" * 65},
+            "node_type must be at most 64 characters",
+        ),
+    ]
+    for name, arguments, expected in cases:
+        rm = _RM()
+        result = _call(_facade(name), rm, **arguments)
+        envelope = _envelope(result)
+        assert envelope["error"]["code"] == "INVALID_PARAMS"
+        assert expected in envelope["error"]["message"]
+        assert rm.calls == []
+
+    rm = _RM()
+    result = _call(_facade("create_prefab"), rm, source="empty", classType="Entity")
+    assert _envelope(result)["success"] is True
+    assert rm.calls[0][0] == "create_prefab"
 
 
 def test_missing_target_disables_one_selector_only() -> None:

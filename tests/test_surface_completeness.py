@@ -1,10 +1,10 @@
-"""Release gate for the published 2.0 MCP surface.
+"""Release gate for the published MCP surface.
 
 This test ties the three surface documents together:
 
-* ``tools/list`` must be exactly the 120-tool registry (52 native + 68
-  bridged) and ``initialize`` must report the version stored in
-  ``manifest.json``;
+* ``tools/list`` must be exactly the 41 advertised tools (29 facades + 12
+  standalone) over 130 registered handlers (62 native + 68 bridged), and
+  ``initialize`` must report the version stored in ``manifest.json``;
 * ``tests/tool_snapshot.json`` must describe that same live surface;
 * ``knowledge/compat-map.md`` must document every folded official name, the
   ``success=false`` -> ``isError=true`` change and the full error-code set,
@@ -126,8 +126,6 @@ def advertised(plugin: Any) -> tuple[Any, list[Any]]:
     return asyncio.run(_collect())
 
 
-
-
 def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any]]) -> None:
     initialize, _ = advertised
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
@@ -136,8 +134,6 @@ def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any
     assert manifest["version"] == "3.2.0"
     assert pyproject["project"]["version"] == "3.2.0"
     assert initialize.serverInfo.version == manifest["version"]
-
-
 
 
 def test_compat_map_documents_every_fold(
@@ -183,8 +179,6 @@ def test_compat_map_documents_every_fold(
         )
 
 
-
-
 def test_error_codes_match_the_documented_set(compat_text: str) -> None:
     rows = _table_with_header(compat_text, ("Code", "Meaning"))
     codes = {row[0] for row in rows if re.fullmatch(r"[A-Z][A-Z0-9_]*", row[0])}
@@ -197,5 +191,3 @@ def test_error_codes_match_the_documented_set(compat_text: str) -> None:
     for row in rows:
         if row[0] in codes:
             assert len(row) >= 2 and row[1], f"{row[0]} has no documented meaning"
-
-

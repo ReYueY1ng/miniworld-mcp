@@ -123,7 +123,8 @@ class RequestManager:
 
     def __init__(self) -> None:
         self._pending: dict[str, asyncio.Future] = {}
-        self._sub: object | None = None
+        self._chunks: dict[str, dict[str, Any]] = {}
+        self._subs: list[object] = []
         self._host_loop: Optional[asyncio.AbstractEventLoop] = None
         # ``_pending`` is written from the MCP loop (send_event) and from the
         # host loop (the response callback), so every mutation is guarded by
@@ -142,12 +143,15 @@ class RequestManager:
         self._closing.clear()
         if host_loop is not None:
             self.set_host_loop(host_loop)
-        self._sub = subscribe("miniworld_mcp_response", self._on_response)
+        self._subs = [
+            subscribe("miniworld_mcp_response", self._on_response),
+            subscribe("miniworld_mcp_image_chunk", self._on_image_chunk),
+        ]
         logger.debug("RequestManager: subscribed to event bus")
 
     def _unsubscribe(self) -> None:
-        sub, self._sub = self._sub, None
-        if sub is not None:
+        subs, self._subs = self._subs, []
+        for sub in subs:
             unsubscribe(sub)
 
     def set_host_loop(self, host_loop: asyncio.AbstractEventLoop) -> None:
@@ -174,6 +178,7 @@ class RequestManager:
         with self._lock:
             pending = list(self._pending.values())
             self._pending.clear()
+            self._chunks.clear()
         for fut in pending:
             if fut.done():
                 continue
@@ -240,6 +245,7 @@ class RequestManager:
         except ClientNotConnectedError as exc:
             with self._lock:
                 self._pending.pop(tag, None)
+                self._chunks.pop(tag, None)
             future.cancel()
             logger.warning("RequestManager: client left before {} was sent", event_type)
             return _error(
@@ -251,6 +257,7 @@ class RequestManager:
         except Exception as exc:
             with self._lock:
                 self._pending.pop(tag, None)
+                self._chunks.pop(tag, None)
             future.cancel()
             logger.error("RequestManager: send failed for {}: {}", event_type, exc)
             return _error(
@@ -275,6 +282,7 @@ class RequestManager:
                     if not client_connected():
                         with self._lock:
                             self._pending.pop(tag, None)
+                            self._chunks.pop(tag, None)
                         future.cancel()
                         logger.warning(
                             "RequestManager: client disconnected during {}",
@@ -292,6 +300,7 @@ class RequestManager:
         except asyncio.CancelledError:
             with self._lock:
                 self._pending.pop(tag, None)
+                self._chunks.pop(tag, None)
             if not future.done():
                 future.cancel()
             if not self._closing.is_set():
@@ -308,6 +317,7 @@ class RequestManager:
         except asyncio.TimeoutError:
             with self._lock:
                 self._pending.pop(tag, None)
+                self._chunks.pop(tag, None)
             future.cancel()
             message = (
                 f"Request timed out after {timeout}s ({event_type}); the game may still complete it"
@@ -335,6 +345,54 @@ class RequestManager:
         )
         await asyncio.wrap_future(scheduled)
 
+    def _on_image_chunk(self, data: dict) -> None:
+        tag = data.get("tag")
+        index = data.get("index")
+        total = data.get("total")
+        chunk = data.get("data")
+        if (
+            not isinstance(tag, str)
+            or not isinstance(index, int)
+            or isinstance(index, bool)
+            or not isinstance(total, int)
+            or isinstance(total, bool)
+            or not isinstance(chunk, str)
+            or total < 1
+            or index < 1
+            or index > total
+        ):
+            return
+        with self._lock:
+            if tag not in self._pending:
+                return
+            state = self._chunks.get(tag)
+            if not isinstance(state, dict) or state.get("total") != total:
+                state = {"total": total, "parts": {}}
+                self._chunks[tag] = state
+            state["parts"][index] = chunk
+
+    def _assemble_chunks(self, result: dict[str, Any], chunks: Any) -> dict[str, Any]:
+        total = result.get("image_chunks")
+        if not isinstance(total, int) or isinstance(total, bool) or total < 1:
+            return result
+        parts = chunks.get("parts") if isinstance(chunks, dict) else None
+        if (
+            not isinstance(chunks, dict)
+            or chunks.get("total") != total
+            or not isinstance(parts, dict)
+            or len(parts) != total
+            or any(index not in parts for index in range(1, total + 1))
+        ):
+            merged = dict(result)
+            merged["inline_error"] = (
+                "image transfer incomplete: missing chunks from the game client"
+            )
+            return merged
+        merged = dict(result)
+        merged["image_base64"] = "".join(str(parts[index]) for index in range(1, total + 1))
+        merged.pop("image_chunks", None)
+        return merged
+
     def _on_response(self, data: dict) -> None:
         """Resolve the matching MCP-side future on its own loop."""
         tag = data.get("tag")
@@ -342,10 +400,13 @@ class RequestManager:
             return
         with self._lock:
             future = self._pending.pop(tag, None)
+            chunks = self._chunks.pop(tag, None)
         if future is None or future.done():
             return
         success = data.get("success", False)
         result = data.get("result")
+        if isinstance(result, dict):
+            result = self._assemble_chunks(result, chunks)
         payload = {"success": success, "result": result}
         error = data.get("error")
         if isinstance(error, dict):

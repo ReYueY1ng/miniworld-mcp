@@ -16,7 +16,7 @@
 
 - **以前**：绑定 `0.0.0.0:11460`，局域网或远程客户端可以直接连接。
 - **现在**：默认绑定 `127.0.0.1:11460`，只监听本机。
-- **恢复远程访问**：设置环境变量 `MWRC_MCP_HOST=0.0.0.0`，端口用 `MWRC_MCP_PORT=11460` 覆盖。
+- **恢复远程访问**：在 `config.json` 设置 `host`/`port`，或用环境变量 `MINIWORLD_MCP_HOST=0.0.0.0`、`MINIWORLD_MCP_PORT=11460` 覆盖（旧名 `MWRC_MCP_HOST`/`MWRC_MCP_PORT` 仍兼容）。
 
 > 这个插件暴露 `exec_code` / `exec_ugc_code` 任意代码执行能力，默认收口到回环地址是有意的安全改进。确实需要远程使用时，请先确认网络环境可信。
 
@@ -36,7 +36,7 @@
 - 字符串结果（例如组件源码）原样返回，不再加 JSON 引号；
 - 失败结果仍保持 `CODE: message` 文本和 `isError: true`。
 
-需要旧格式的客户端可以设置 `MWRC_MCP_TEXT=json`；`summary` 则强制所有成功结果都走摘要。渲染只发生在 MCP 传输层，游戏和 `client.lua` 的返回值不变。
+需要旧格式的客户端可以设置 `MINIWORLD_MCP_TEXT=json`（旧名 `MWRC_MCP_TEXT` 兼容）；`summary` 则强制所有成功结果都走摘要。渲染只发生在 MCP 传输层，游戏和 `client.lua` 的返回值不变。
 
 ### 3. 折叠工具名不再注册
 
@@ -112,7 +112,7 @@ python tools/gen_official_contract.py          # 重新生成 JSON 和 Lua 数�
 python tools/gen_official_contract.py --check  # 只校验，不写文件
 ```
 
-`--check` 始终验证 Lua 表是否由 JSON 纯派生。设置了 `MWRC_DUMPS` 时，它还会从 dump 重新提取并逐字节比较；没设置时跳过 dump 部分，离线仓库仍可校验这一对文件。
+`--check` 始终验证 Lua 表是否由 JSON 纯派生。设置了 `MINIWORLD_MCP_DUMPS`（旧名 `MWRC_DUMPS` 兼容）时，它还会从 dump 重新提取并逐字节比较；没设置时跳过 dump 部分，离线仓库仍可校验这一对文件。
 
 ### 文档检查
 
@@ -125,7 +125,7 @@ bash tools/check.sh
 
 ## dump 布局
 
-`MWRC_DUMPS` 指向反编译客户端 dump 的根目录。仓库里不记录机器相关的绝对路径，也不保留 dump 副本或硬链接。
+`MINIWORLD_MCP_DUMPS`（兼容旧名 `MWRC_DUMPS`）指向反编译客户端 dump 的根目录。仓库里不记录机器相关的绝对路径，也不保留 dump 副本或硬链接。
 
 文档里的 dump 路径都相对这个根目录：
 
@@ -137,7 +137,7 @@ bash tools/check.sh
 
 旧版文档提到的扁平函数表 genv.txt 不在当前 dump 中，已从路径列表移除。
 
-没有设置 `MWRC_DUMPS` 时，依赖 dump 的测试和 `tools/check_docs.py` 会明确跳过 dump 引用，仓库内的路径仍然照常校验。这样离线 checkout 不会因为缺 dump 而误报。
+没有设置 `MINIWORLD_MCP_DUMPS`（旧名 `MWRC_DUMPS` 兼容）时，依赖 dump 的测试和 `tools/check_docs.py` 会明确跳过 dump 引用，仓库内的路径仍然照常校验。这样离线 checkout 不会因为缺 dump 而误报。
 
 ## 工具数量口径
 
@@ -184,9 +184,9 @@ bash tools/check.sh
 - 14 个官方折叠名现在可调用：Lua 分发注册别名（`array_*` 注入对应
   `action`），MCP 中间件把旧名改写为门面/独立工具；`tools/list` 仍只有
   41 个工具。
-- 安全：`MWRC_MCP_TOKEN` 启用 Bearer 鉴权；Host/Origin 防护默认开启；
+- 安全：`MINIWORLD_MCP_TOKEN` 启用 Bearer 鉴权（旧名 `MWRC_MCP_TOKEN` 兼容）；Host/Origin 防护默认开启；
   非回环绑定无 token 时拒绝启动。`exec_lua mode=global` 默认关闭，需
-  `MWRC_MCP_ALLOW_GLOBAL_EXEC=1` 且 `confirm=true`，注解改为
+  `MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1`（旧名 `MWRC_MCP_ALLOW_GLOBAL_EXEC` 兼容）且 `confirm=true`，注解改为
   `openWorldHint=true`。
 - 门面行为：`prefab_session open` 只在探测明确报告 `memory_ready=false`
   时返回 `NOT_FOUND`，传输失败继续调用 `open_prefab`；移除 `ai_tree` 的

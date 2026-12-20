@@ -21,7 +21,8 @@ REPO_ROOT = PLUGIN_ROOT.parent.parent
 LUA_DIR = Path(__file__).resolve().parent / "lua"
 FAKE_ENGINE_PATH = LUA_DIR / "fake_engine.lua"
 
-DUMPS_ENV = "MWRC_DUMPS"
+DUMPS_ENV = "MINIWORLD_MCP_DUMPS"
+LEGACY_DUMPS_ENV = "MWRC_DUMPS"
 
 # Builders in tools/ regenerate these from the Lua contract; dispatch must
 # never rewrite them as a side effect of serving a call.
@@ -48,19 +49,27 @@ def generated_artifacts_unchanged(
     assert not changed, f"dispatch rewrote generated artifacts: {changed}"
 
 
+def dump_env_name() -> str:
+    for name in (DUMPS_ENV, LEGACY_DUMPS_ENV):
+        if os.environ.get(name, "").strip():
+            return name
+    return DUMPS_ENV
+
+
 def resolve_mwrc_dumps() -> Path:
-    """Return the decompiled dump directory from ``MWRC_DUMPS``.
+    """Return the decompiled dump directory from ``MINIWORLD_MCP_DUMPS``.
 
     There is deliberately no machine-specific default: tests that need the
     dump skip cleanly when the variable is unset or does not point at a
-    directory.
+    directory.  The legacy ``MWRC_DUMPS`` name is still accepted.
     """
-    raw = os.environ.get(DUMPS_ENV, "").strip()
+    name = dump_env_name()
+    raw = os.environ.get(name, "").strip()
     if not raw:
         pytest.skip(f"{DUMPS_ENV} is unset; tests needing the game dump are skipped")
     path = Path(raw).expanduser()
     if not path.is_dir():
-        pytest.skip(f"{DUMPS_ENV}={raw!r} is not a directory")
+        pytest.skip(f"{name}={raw!r} is not a directory")
     return path
 
 

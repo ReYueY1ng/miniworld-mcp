@@ -5,7 +5,7 @@
     "generator": "tools/gen_official_contract.py",
     "private_repo_note": "Private repository: official schemas extracted from the decompiled Mini World client are committed in full; source and extraction date are recorded here.",
     "schema_encoding": "JSON Schema is copied verbatim from the official Lua tables except for unresolvable nodes: an empty anyOf/oneOf/allOf matches no value, so it is dropped and the node keeps the permissive object shape the Lua dispatcher actually accepts; $defs entries nothing references are dropped. Remaining empty required/enum arrays are encoded as [].",
-    "source_dump": "Mini World decompiled client Lua dump, resolved from MWRC_DUMPS at extraction time (the absolute path is never committed)",
+    "source_dump": "Mini World decompiled client Lua dump, resolved from MINIWORLD_MCP_DUMPS at extraction time (formerly MWRC_DUMPS; the absolute path is never committed)",
     "source_manifest": "luascript/ugc/mcp/mcpserver.lua",
     "source_registration_lines": [
       120,
