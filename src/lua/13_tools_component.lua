@@ -18,16 +18,16 @@ MiniWorldMCP.register('add_component', with_session(function(args)
     if err then return make_error(err) end
 
     if not args.component_name or args.component_name == "" then
-        return make_error("Missing component_name")
+        return make_error("Missing component_name", "INVALID_PARAMS")
     end
 
     if node:GetComponentByName(args.component_name) then
-        return make_error("Component already exists on node: " .. args.component_name)
+        return make_error("Component already exists on node: " .. args.component_name, "INVALID_PARAMS")
     end
 
     local comp = node:CreateComponent(args.component_name)
     if not comp then
-        return make_error("CreateComponent failed; check that component name is valid")
+        return make_error("CreateComponent failed; check that component name is valid", "INVALID_PARAMS")
     end
 
     return make_success({ component = Resolver.ComponentMeta(comp) })
@@ -42,16 +42,16 @@ MiniWorldMCP.register('remove_component', with_session(function(args)
     if err then return make_error(err) end
 
     if not args.component_name or args.component_name == "" then
-        return make_error("Missing component_name")
+        return make_error("Missing component_name", "INVALID_PARAMS")
     end
 
     if not node:GetComponentByName(args.component_name) then
-        return make_error("Component not found on node: " .. args.component_name)
+        return make_error("Component not found on node: " .. args.component_name, "NOT_FOUND")
     end
 
     local ok = node:DeleteComponentByName(args.component_name)
     if not ok then
-        return make_error("DeleteComponentByName returned false")
+        return make_error("DeleteComponentByName returned false", "EXEC_FAILED")
     end
 
     return make_success({
@@ -235,7 +235,7 @@ local function ArrayMeta(property, includeCustomDef)
     return meta
 end
 
-local function ValidateArrayIndex(index, required, maxIndex)
+local function ValidateArrayIndex(index, required, maxIndex, displayLength)
     if index == nil then
         if required then return nil, "index required" end
         return nil
@@ -244,7 +244,8 @@ local function ValidateArrayIndex(index, required, maxIndex)
         return nil, "index must be a 1-based positive integer"
     end
     if maxIndex ~= nil and index > maxIndex then
-        return nil, string.format("index %d out of range (array length %d)", index, maxIndex)
+        local length = displayLength ~= nil and displayLength or maxIndex
+        return nil, string.format("index %d out of range (array length %d)", index, length)
     end
     return index
 end
@@ -553,7 +554,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
     if action == "add" then
         local beforeItems = ArrayItems(property)
         local beforeCount = #beforeItems
-        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1)
+        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1, beforeCount)
         if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         local ok, itemOrErr = pcall(function()
@@ -609,6 +610,14 @@ MiniWorldMCP.register('array_op', with_session(function(args)
 
         if not args.member_name or args.member_name == "" then
             return make_error("member_name required", "INVALID_PARAMS")
+        end
+
+        local item = ArrayItems(property)[index]
+        local valueTable = type(item) == "table" and type(item.value) == "table" and item.value or nil
+        if valueTable ~= nil and next(valueTable) ~= nil
+            and valueTable[args.member_name] == nil then
+            return make_error("unknown member_name for array item: " .. tostring(args.member_name),
+                "INVALID_PARAMS")
         end
 
         local ok, result = pcall(function()

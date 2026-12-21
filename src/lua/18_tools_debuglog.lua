@@ -224,6 +224,19 @@ end
 MiniWorldMCP.register('read_debug_log', function(args)
     args = args or {}
 
+    local scriptType = args.script_type or args.head_title or "all"
+    if type(scriptType) ~= "string"
+        or (scriptType ~= "all" and scriptType ~= "script" and scriptType ~= "trigger") then
+        return make_error("script_type must be one of: all, script, trigger", "INVALID_PARAMS")
+    end
+    if args.level ~= nil then
+        local levelValue = tonumber(args.level)
+        if not levelValue or levelValue ~= math.floor(levelValue)
+            or levelValue < 1 or levelValue > 3 then
+            return make_error("level must be an integer 1-3", "INVALID_PARAMS")
+        end
+    end
+
     local ScriptLog, uerr = safe_instance("ScriptLog",
         "ScriptLog not available (UGC runtime not initialized)")
     if not ScriptLog then return tool_unavailable(uerr) end
@@ -268,7 +281,6 @@ MiniWorldMCP.register('read_debug_log', function(args)
     end
     end
 
-    local scriptType = args.script_type or args.head_title or "all"
     local entries = FlattenDebugCache(cache, scriptType)
 
     -- Filter by level

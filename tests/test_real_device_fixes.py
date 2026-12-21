@@ -165,6 +165,7 @@ def test_array_add_rejects_out_of_range_index(client: SimpleNamespace) -> None:
     assert result.success is False
     assert result.error.code == "INVALID_PARAMS"
     assert "out of range" in result.error.message
+    assert "array length 0" in result.error.message
     assert client.lua.globals().ARRAY_CALLS.create is None
     assert prop.GetItems(prop)[1] is None
 
@@ -276,6 +277,89 @@ def test_array_custom_def_is_opt_in_and_unknown_action_is_invalid_params(
     assert included.result.array.customDef.large is not None
     assert unknown.success is False
     assert unknown.error.code == "INVALID_PARAMS"
+
+
+def test_array_set_member_rejects_unknown_member_name(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        """
+        ARRAY_CALLS = {}
+        local prop = {
+            name = "items", __type__ = "Array", itemtype = 28,
+            value = { { __type__ = "CustomData", value = { fieldA = "", fieldB = 0 } } },
+        }
+        function prop:GetItems() return self.value end
+        function prop:GetItemtype() return self.itemtype end
+        function prop:SetItemMemberValue(index, key, value)
+            ARRAY_CALLS.set_member = true
+            self.value[index].value[key] = value
+            return true
+        end
+        ARRAY_PROP = prop
+        """
+    )
+    _install_resource_prefab(client, client.lua.globals().ARRAY_PROP)
+
+    result = _dispatch(
+        client,
+        "array_op",
+        {
+            "prefab_uuid": "p-arr",
+            "node_uuid": "n-root",
+            "component_name": "Script",
+            "property_name": "items",
+            "action": "set_member",
+            "index": 1,
+            "member_name": "nope",
+            "value": 1,
+        },
+    )
+
+    assert result.success is False
+    assert result.error.code == "INVALID_PARAMS"
+    assert "unknown member_name" in result.error.message
+    assert client.lua.globals().ARRAY_CALLS.set_member is None
+
+
+def test_read_debug_log_rejects_invalid_script_type_and_level(client: SimpleNamespace) -> None:
+    bad_type = _dispatch(client, "read_debug_log", {"script_type": "bogus"})
+    assert bad_type.success is False
+    assert bad_type.error.code == "INVALID_PARAMS"
+    assert "script_type" in bad_type.error.message
+
+    bad_level = _dispatch(client, "read_debug_log", {"level": 999})
+    assert bad_level.success is False
+    assert bad_level.error.code == "INVALID_PARAMS"
+    assert "level" in bad_level.error.message
+
+
+def test_asset_and_component_argument_errors_are_invalid_params(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "UGCResourceDef = { MaterialType = { object = 3 } }; UGCGetInst = function(name) return nil end"
+    )
+    material = _dispatch(client, "create_material_asset", {"material_kind": "bogus"})
+    assert material.success is False
+    assert material.error.code == "INVALID_PARAMS"
+    assert "unknown material_kind" in material.error.message
+
+    config = _dispatch(client, "create_config_asset", {"asset_kind": "bogus"})
+    assert config.success is False
+    assert config.error.code == "INVALID_PARAMS"
+    assert "unknown asset_kind" in config.error.message
+
+    trigger = _dispatch(client, "create_trigger_component", {"name": "t", "open_editor": False})
+    assert trigger.success is False
+    assert trigger.error.code == "INVALID_PARAMS"
+
+    client.lua.execute("DUMMY_PROP = { name = 'dummy', __type__ = 'Number', value = 0 }")
+    _install_resource_prefab(client, client.lua.globals().DUMMY_PROP)
+    client.lua.execute("ARRAY_PREFAB.root.CreateComponent = function() return nil end")
+    component = _dispatch(
+        client,
+        "add_component",
+        {"prefab_uuid": "p-arr", "node_uuid": "n-root", "component_name": "NoSuch"},
+    )
+    assert component.success is False
+    assert component.error.code == "INVALID_PARAMS"
 
 
 def test_set_property_enum_accepts_names_and_rejects_out_of_range(client: SimpleNamespace) -> None:

@@ -2251,16 +2251,16 @@ MiniWorldMCP.register('add_component', with_session(function(args)
     if err then return make_error(err) end
 
     if not args.component_name or args.component_name == "" then
-        return make_error("Missing component_name")
+        return make_error("Missing component_name", "INVALID_PARAMS")
     end
 
     if node:GetComponentByName(args.component_name) then
-        return make_error("Component already exists on node: " .. args.component_name)
+        return make_error("Component already exists on node: " .. args.component_name, "INVALID_PARAMS")
     end
 
     local comp = node:CreateComponent(args.component_name)
     if not comp then
-        return make_error("CreateComponent failed; check that component name is valid")
+        return make_error("CreateComponent failed; check that component name is valid", "INVALID_PARAMS")
     end
 
     return make_success({ component = Resolver.ComponentMeta(comp) })
@@ -2275,16 +2275,16 @@ MiniWorldMCP.register('remove_component', with_session(function(args)
     if err then return make_error(err) end
 
     if not args.component_name or args.component_name == "" then
-        return make_error("Missing component_name")
+        return make_error("Missing component_name", "INVALID_PARAMS")
     end
 
     if not node:GetComponentByName(args.component_name) then
-        return make_error("Component not found on node: " .. args.component_name)
+        return make_error("Component not found on node: " .. args.component_name, "NOT_FOUND")
     end
 
     local ok = node:DeleteComponentByName(args.component_name)
     if not ok then
-        return make_error("DeleteComponentByName returned false")
+        return make_error("DeleteComponentByName returned false", "EXEC_FAILED")
     end
 
     return make_success({
@@ -2468,7 +2468,7 @@ local function ArrayMeta(property, includeCustomDef)
     return meta
 end
 
-local function ValidateArrayIndex(index, required, maxIndex)
+local function ValidateArrayIndex(index, required, maxIndex, displayLength)
     if index == nil then
         if required then return nil, "index required" end
         return nil
@@ -2477,7 +2477,8 @@ local function ValidateArrayIndex(index, required, maxIndex)
         return nil, "index must be a 1-based positive integer"
     end
     if maxIndex ~= nil and index > maxIndex then
-        return nil, string.format("index %d out of range (array length %d)", index, maxIndex)
+        local length = displayLength ~= nil and displayLength or maxIndex
+        return nil, string.format("index %d out of range (array length %d)", index, length)
     end
     return index
 end
@@ -2786,7 +2787,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
     if action == "add" then
         local beforeItems = ArrayItems(property)
         local beforeCount = #beforeItems
-        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1)
+        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1, beforeCount)
         if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         local ok, itemOrErr = pcall(function()
@@ -2842,6 +2843,14 @@ MiniWorldMCP.register('array_op', with_session(function(args)
 
         if not args.member_name or args.member_name == "" then
             return make_error("member_name required", "INVALID_PARAMS")
+        end
+
+        local item = ArrayItems(property)[index]
+        local valueTable = type(item) == "table" and type(item.value) == "table" and item.value or nil
+        if valueTable ~= nil and next(valueTable) ~= nil
+            and valueTable[args.member_name] == nil then
+            return make_error("unknown member_name for array item: " .. tostring(args.member_name),
+                "INVALID_PARAMS")
         end
 
         local ok, result = pcall(function()
@@ -3487,12 +3496,12 @@ MiniWorldMCP.register('create_config_asset', with_session(function(args)
 
     local kind = args.asset_kind
     if not kind or kind == "" then
-        return make_error("asset_kind required")
+        return make_error("asset_kind required", "INVALID_PARAMS")
     end
 
     local assetTypeId, assetTypeName, defaultFolderIdx = AssetTypeId(kind)
     if not assetTypeId then
-        return make_error(assetTypeName)
+        return make_error(assetTypeName, "INVALID_PARAMS")
     end
 
     local data, buildErr, buildErrCode = BuildAssetData(kind, args)
@@ -3554,7 +3563,7 @@ MiniWorldMCP.register('create_material_asset', with_session(function(args)
     if not assetTypeId then return make_error(assetTypeName) end
 
     local materialType, materialErr = ResolveMaterialType(args.material_kind)
-    if not materialType then return make_error(materialErr) end
+    if not materialType then return make_error(materialErr, "INVALID_PARAMS") end
 
     local server, serverErr = GetResourceServerV3()
     if not server then return make_error(serverErr) end
@@ -3782,7 +3791,7 @@ end))
 MiniWorldMCP.register('create_trigger_component', with_session(function(args)
     args = args or {}
     if args.open_editor ~= true then
-        return make_error("create_trigger_component requires open_editor=true because trigger resources need a VisualCode project/content file")
+        return make_error("create_trigger_component requires open_editor=true because trigger resources need a VisualCode project/content file", "INVALID_PARAMS")
     end
 
     EnsureGlobals()
@@ -6721,6 +6730,19 @@ end
 MiniWorldMCP.register('read_debug_log', function(args)
     args = args or {}
 
+    local scriptType = args.script_type or args.head_title or "all"
+    if type(scriptType) ~= "string"
+        or (scriptType ~= "all" and scriptType ~= "script" and scriptType ~= "trigger") then
+        return make_error("script_type must be one of: all, script, trigger", "INVALID_PARAMS")
+    end
+    if args.level ~= nil then
+        local levelValue = tonumber(args.level)
+        if not levelValue or levelValue ~= math.floor(levelValue)
+            or levelValue < 1 or levelValue > 3 then
+            return make_error("level must be an integer 1-3", "INVALID_PARAMS")
+        end
+    end
+
     local ScriptLog, uerr = safe_instance("ScriptLog",
         "ScriptLog not available (UGC runtime not initialized)")
     if not ScriptLog then return tool_unavailable(uerr) end
@@ -6765,7 +6787,6 @@ MiniWorldMCP.register('read_debug_log', function(args)
     end
     end
 
-    local scriptType = args.script_type or args.head_title or "all"
     local entries = FlattenDebugCache(cache, scriptType)
 
     -- Filter by level

@@ -570,12 +570,12 @@ MiniWorldMCP.register('create_config_asset', with_session(function(args)
 
     local kind = args.asset_kind
     if not kind or kind == "" then
-        return make_error("asset_kind required")
+        return make_error("asset_kind required", "INVALID_PARAMS")
     end
 
     local assetTypeId, assetTypeName, defaultFolderIdx = AssetTypeId(kind)
     if not assetTypeId then
-        return make_error(assetTypeName)
+        return make_error(assetTypeName, "INVALID_PARAMS")
     end
 
     local data, buildErr, buildErrCode = BuildAssetData(kind, args)
@@ -637,7 +637,7 @@ MiniWorldMCP.register('create_material_asset', with_session(function(args)
     if not assetTypeId then return make_error(assetTypeName) end
 
     local materialType, materialErr = ResolveMaterialType(args.material_kind)
-    if not materialType then return make_error(materialErr) end
+    if not materialType then return make_error(materialErr, "INVALID_PARAMS") end
 
     local server, serverErr = GetResourceServerV3()
     if not server then return make_error(serverErr) end
