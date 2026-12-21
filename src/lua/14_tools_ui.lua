@@ -11,6 +11,7 @@ local with_session = M.with_session
 local get_current_owid = M.get_current_owid
 local ReloadResource = M.ReloadResource
 local safe_instance = M.safe_instance
+local JsonArray = M.JsonArray
 
 -- Tools: create_ui_project
 ---------------------------------------------------------------------------
@@ -416,5 +417,98 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
         },
         opened = true,
         resource_found = resource ~= nil,
+    })
+end))
+
+local function UiTreeNodeCount(root)
+    if type(root) ~= "table" then return 0 end
+    local count = 1
+    for _, child in ipairs(root.children or {}) do
+        count = count + UiTreeNodeCount(child)
+    end
+    return count
+end
+
+MiniWorldMCP.register('list_ui_projects', with_session(function(args)
+    args = args or {}
+    local mgr, mgrErr = GetUIModelManager()
+    if not mgr then return make_error(mgrErr or "UIEditorModelManager not available", "TOOL_UNAVAILABLE") end
+
+    local libTypes = (UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE) or {}
+    local typeNames = {}
+    for name, value in pairs(libTypes) do typeNames[value] = name end
+    local records = type(mgr.data) == "table" and mgr.data.record or {}
+    local currentOpen = type(mgr.data) == "table" and mgr.data.currentOpenUiid or nil
+    local dev = rawget(_G, "g_developerUI")
+    local view = type(dev) == "table" and dev.uiEditorNode or nil
+    local canvasModel = view and view.editCtr and view.editCtr.model or nil
+    local hasView = type(view) == "table" and view._exited ~= true
+
+    local list = {}
+    local seen = {}
+    for recordType, models in pairs(records) do
+        local typeName = tostring(typeNames[recordType] or recordType)
+        local lower = string.lower(typeName)
+        local include = true
+        if args.include_templates ~= true
+            and (lower:find("template", 1, true) or lower:find("official", 1, true)) then
+            include = false
+        end
+        if include and type(models) == "table" then
+            for _, model in ipairs(models) do
+                if type(model) == "table" then
+                    local okId, uiid = pcall(function() return model.getUiid and model:getUiid() end)
+                    if not okId or uiid == nil then
+                        uiid = type(model.data) == "table" and model.data.uiid or nil
+                    end
+                    if uiid ~= nil and uiid ~= "" then
+                        local key = tostring(uiid) .. "|" .. typeName
+                        if not seen[key] then
+                            seen[key] = true
+                            local name = nil
+                            if type(model.getName) == "function" then
+                                local okName, value = pcall(function() return model:getName() end)
+                                if okName then name = value end
+                            end
+                            if name == nil and type(model.data) == "table" then
+                                name = model.data.name
+                            end
+                            local record = nil
+                            if type(model.getUINodeData) == "function" then
+                                local okTree, tree = pcall(function() return model:getUINodeData() end)
+                                if okTree then record = tree end
+                            end
+                            local nodeCount = UiTreeNodeCount(record)
+                            local opened = hasView and (canvasModel == model
+                                or (currentOpen ~= nil and tostring(currentOpen) == tostring(uiid)
+                                    and (type(model.data) == "table" and model.data.uiid == uiid)))
+                            list[#list + 1] = {
+                                uiid = tostring(uiid),
+                                uuid = tostring(uiid),
+                                name = name,
+                                record = typeName,
+                                nodecount = nodeCount,
+                                has_tree = record ~= nil,
+                                current_open = currentOpen ~= nil
+                                    and tostring(currentOpen) == tostring(uiid) or false,
+                                opened_in_ui = opened == true,
+                            }
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    table.sort(list, function(a, b)
+        if a.record ~= b.record then return a.record < b.record end
+        return a.uiid < b.uiid
+    end)
+
+    return make_success({
+        projects = JsonArray(list),
+        total = #list,
+        current_open_uiid = currentOpen,
+        editor_open = hasView,
     })
 end))

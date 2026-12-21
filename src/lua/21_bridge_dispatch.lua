@@ -745,6 +745,29 @@ local function LocalizeAiNodeEntry(entry)
     if entry.description ~= nil then
         entry.description = LocalizeAiText(entry.description)
     end
+    local descText = entry.description
+    local descIsZero = descText == nil or descText == 0 or descText == "0"
+        or (type(descText) == "string" and descText:match("^%s*$"))
+    if descIsZero then
+        local cfg = AiNodeCfg(entry.node_type_id)
+        local candidate = nil
+        if type(cfg) == "table" then
+            for _, key in ipairs({ "Notes", "Desc", "description", "SimpleDisplay" }) do
+                local value = cfg[key]
+                if type(value) == "string" and value ~= "" and value ~= "0" then
+                    candidate = value
+                    break
+                end
+            end
+        end
+        if candidate ~= nil then
+            entry.description = LocalizeAiText(candidate)
+        elseif type(entry.name) == "string" and entry.name ~= "" then
+            entry.description = "AI 节点：" .. entry.name
+        else
+            entry.description = "AI 节点"
+        end
+    end
     if type(entry.parameters) == "table" then
         for _, parameter in ipairs(entry.parameters) do
             if type(parameter) == "table" then
@@ -1255,6 +1278,119 @@ local function ui_close_pending()
     return mgr.isWaitingClose == true or mgr._pendingProjectClose ~= nil
 end
 
+local function ui_tree_node_count(node)
+    if type(node) ~= "table" then return 0 end
+    local count = 1
+    for _, child in ipairs(node.children or {}) do
+        count = count + ui_tree_node_count(child)
+    end
+    return count
+end
+
+local function ui_resolve_editor_model(uiid)
+    if type(uiid) ~= "string" or uiid == "" then return nil end
+    local okResolver, resolver = pcall(require, "luascript.ugc.mcp.tools.UIEditorResolver")
+    if okResolver and type(resolver) == "table" and type(resolver.ResolveModel) == "function" then
+        local ok, model = pcall(resolver.ResolveModel, uiid)
+        if ok and type(model) == "table" then return model end
+    end
+    local mgr = ui_model_manager()
+    if mgr and type(mgr.getEditorModel) == "function" then
+        local ok, model = pcall(mgr.getEditorModel, mgr, uiid)
+        if ok and type(model) == "table" then return model end
+    end
+    local view = ui_editor_view()
+    if view and type(view.editCtr) == "table" and type(view.editCtr.model) == "table" then
+        return view.editCtr.model
+    end
+    return nil
+end
+
+local function ui_exit_component_tree(compNode)
+    if type(compNode) ~= "table" then return end
+    local nodeData = compNode.nodeData
+    if nodeData and type(nodeData.children) == "table" then
+        for _, childData in ipairs(nodeData.children) do
+            if childData and childData.pComponentNode then
+                ui_exit_component_tree(childData.pComponentNode)
+            end
+        end
+    end
+    if type(compNode.baseOnExit) == "function" then
+        pcall(compNode.baseOnExit, compNode)
+    elseif type(compNode.OnExit) == "function" then
+        pcall(compNode.OnExit, compNode)
+    end
+end
+
+-- Rebuild the open UI editor canvas from the authoritative model data so MCP
+-- mutations show up immediately instead of waiting for save/close/open.
+local function ui_refresh_canvas(uiid)
+    local view = ui_editor_view()
+    if view == nil then
+        return { refreshed = false, reason = "editor_not_open" }
+    end
+    local targetUiid = uiid or view.uiid
+    if targetUiid ~= nil and view.uiid ~= nil
+        and tostring(view.uiid) ~= tostring(targetUiid) then
+        return { refreshed = false, reason = "different_project" }
+    end
+    local model = ui_resolve_editor_model(tostring(targetUiid or ""))
+    if model == nil then
+        return { refreshed = false, reason = "no_model" }
+    end
+    if type(view.editCtr) == "table" then view.editCtr.model = model end
+    for _, field in ipairs({ "bg", "quickBtns", "setNodes" }) do
+        local child = view[field]
+        if type(child) == "table" and child.model ~= nil then child.model = model end
+    end
+    local rootData = nil
+    if type(model.getUINodeData) == "function" then
+        local okRoot, value = pcall(model.getUINodeData, model)
+        if okRoot then rootData = value end
+    end
+    if type(rootData) ~= "table" then
+        return { refreshed = false, reason = "no_tree" }
+    end
+    local old = view.comNodes
+    if old ~= nil then
+        if type(old.baseOnExit) == "function" or type(old.OnExit) == "function" then
+            ui_exit_component_tree(old)
+        end
+        if type(old.rootNode) == "table" and type(old.rootNode.removeFromParent) == "function" then
+            pcall(function() old.rootNode:removeFromParent() end)
+        end
+    end
+    local count = ui_tree_node_count(rootData)
+    local okNew, newNodes = pcall(function()
+        return ClassList.UIEditorComponentNode.new({
+            parent = view.uiRoot,
+            nodeData = rootData,
+        })
+    end)
+    if okNew and type(newNodes) == "table" then
+        view.comNodes = newNodes
+        if type(newNodes.CalGlobalRect) == "function" then
+            pcall(function() newNodes:CalGlobalRect() end)
+        end
+    elseif old ~= nil and type(old.ReSetRootNodeData) == "function" then
+        pcall(function() old:ReSetRootNodeData() end)
+    end
+    if type(model.data) == "table" then model.data.nodeCount = count end
+    return { refreshed = okNew == true, node_count = count }
+end
+
+local function ui_sync_model_nodecount(uiid, treeRoot)
+    if type(uiid) ~= "string" or uiid == "" then return nil end
+    local count = ui_tree_node_count(treeRoot)
+    if count <= 0 then return nil end
+    local model = ui_resolve_editor_model(uiid)
+    if type(model) == "table" and type(model.data) == "table" then
+        model.data.nodeCount = count
+    end
+    return count
+end
+
 local function validate_ui_parent(args)
     if type(args.parent_id) ~= "string" or args.parent_id == "" then
         return true
@@ -1473,6 +1609,24 @@ local function make_handler(name, entry)
         end
         if name == "get_ui_tree" and type(result) == "table" and result.__rpc_error == nil then
             NormalizeUiTreeResult(result)
+            local count = ui_sync_model_nodecount(args.uiid, result.root)
+            if count ~= nil then result.nodecount = count end
+        end
+        if entry.module == UI_TOOL_MODULE and UI_MUTATION_TOOLS[name]
+            and type(result) == "table" and result.__rpc_error == nil then
+            local canvas = ui_refresh_canvas(args.uiid)
+            result.editor_canvas = canvas
+            if type(canvas) == "table" and canvas.node_count ~= nil then
+                result.nodecount = canvas.node_count
+            end
+        end
+        if name == "accept_ai_tree" and type(result) == "table" and result.__rpc_error == nil
+            and result.accepted == false and result.reason == "project_is_dirty" then
+            if result.next_action == nil then result.next_action = "finalize" end
+            if result.hint == nil then
+                result.hint = "The AI tree has unsaved changes; call ai_tree action=finalize "
+                    .. "(save=true) first, then accept again."
+            end
         end
 
         if name == "close_ui_project" and type(result) == "table" and result.__rpc_error == nil

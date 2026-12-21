@@ -109,14 +109,17 @@ def test_only_genuinely_untyped_properties_stay_untyped() -> None:
 
 def test_facade_description_states_per_action_requirements() -> None:
     node = _facade("prefab_node")
-    assert "- update: prefab_uuid, node_uuid" in node.description
+    assert "- update: prefab_uuid" in node.description
     assert "- list: prefab_uuid" in node.description
+    assert "- get: prefab_uuid, node_uuid" in node.description
+    assert "node_uuid" not in node.parameters.get("required", [])
+    assert "node_path" in node.parameters["properties"]
     assert "remove" not in node.parameters["properties"][node.selector]["enum"]
     assert node.annotations()["destructiveHint"] is False
 
     delete = _facade("delete_asset")
-    assert "- node: prefab_uuid, node_uuid, confirm" in delete.description
-    assert "- component: prefab_uuid, node_uuid, component_name, confirm" in delete.description
+    assert "- node: prefab_uuid, confirm" in delete.description
+    assert "- component: prefab_uuid, component_name, confirm" in delete.description
     assert "- ui_node: uiid, node_id, confirm" in delete.description
     assert delete.annotations()["destructiveHint"] is True
 

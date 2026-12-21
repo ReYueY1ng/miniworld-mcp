@@ -268,10 +268,13 @@
     "event": "array_op",
     "params": [
       "prefab_uuid",
-      "node_uuid",
       "component_name",
       "property_name",
       "action",
+      "node_uuid",
+      "node_path",
+      "node_index",
+      "node_name",
       "owid",
       "libdir",
       "index",
@@ -286,7 +289,10 @@
       true,
       true,
       true,
-      true,
+      false,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -308,6 +314,9 @@
       null,
       null,
       null,
+      null,
+      null,
+      null,
       false,
       false
     ],
@@ -316,6 +325,9 @@
       "str",
       "str",
       "str",
+      "str",
+      "str",
+      "int",
       "str",
       "int",
       "str",
@@ -335,7 +347,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "4e9f1d4287b2b2dc550f862d977c85e9c7ab6bcfd32c1f7233d8c6471460e3c8"
+    "schema_sha256": "e66601cfe801be22e8cb49906d161c83e5877eca5b6d21cd94e65b9957329a50"
   },
   "component_code": {
     "name": "component_code",
@@ -577,6 +589,7 @@
       "skill": "delete_skill_bundle",
       "timeline": "delete_timeline_asset",
       "ai_tree": "delete_resource",
+      "ui_project": "delete_resource",
       "ui_template": "delete_resource",
       "table_var": "delete_resource",
       "node": "remove_node",
@@ -599,12 +612,18 @@
       "timeline_id",
       "prefab_uuid",
       "node_uuid",
+      "node_path",
+      "node_index",
+      "node_name",
       "component_name",
       "node_id",
       "uiid"
     ],
     "required": [
       true,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -631,7 +650,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "adbdbda74a23588da0037004f9a855cd44fe4bca074b555cbdb2ab36bb3cee73"
+    "schema_sha256": "e02c058217b8825c69cccd1d8b167b4cd5d2b632dd515f446bc13eb8f537cc9b"
   },
   "exec_lua": {
     "name": "exec_lua",
@@ -714,6 +733,7 @@
       "method",
       "event",
       "data",
+      "times",
       "condition",
       "timeout_ms",
       "scope",
@@ -722,12 +742,15 @@
       "inline",
       "width",
       "height",
+      "since",
       "pkgpath",
       "classlua",
       "param"
     ],
     "required": [
       true,
+      false,
+      false,
       false,
       false,
       false,
@@ -774,7 +797,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "eefea881952c06aea7930ed6ea8122ce2801e5755b35886e0bbb1f0987a98c41"
+    "schema_sha256": "58baf9d9c691ee2e0be3312b08e3d31efac297b9a09115e98b4ea88d7d32cef6"
   },
   "get_cur_map_mods": {
     "name": "get_cur_map_mods",
@@ -1062,9 +1085,11 @@
     "params": [
       "owid",
       "libdir",
+      "include_unsaved",
       "limit"
     ],
     "required": [
+      false,
       false,
       false,
       false
@@ -1072,11 +1097,13 @@
     "defaults": [
       null,
       null,
+      false,
       200
     ],
     "types": [
       "int",
       "str",
+      "bool",
       "int"
     ],
     "handler": null,
@@ -1088,7 +1115,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "089e270fffecc5a6795276c54768288ca8830ee77d657fa18d284f8ce29df23c"
+    "schema_sha256": "638c65391c883ef4df05a4e1f1f721c30667582354dbf250a50834fd93713090"
   },
   "list_resources": {
     "name": "list_resources",
@@ -1184,8 +1211,11 @@
     "params": [
       "action",
       "prefab_uuid",
-      "node_uuid",
       "component_name",
+      "node_uuid",
+      "node_path",
+      "node_index",
+      "node_name",
       "owid",
       "libdir",
       "component_id",
@@ -1195,6 +1225,9 @@
     ],
     "required": [
       true,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -1213,7 +1246,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "ada18aaf551665299bdeed3647a1f3e914d8c718eac0fadce75f22df3403301e"
+    "schema_sha256": "a54d2f824530e0d1cd2a42899ba802504c08b268e48314137bd9c3ea9be2fb17"
   },
   "ping": {
     "name": "ping",
@@ -1336,7 +1369,13 @@
       "name",
       "node_type",
       "parent_uuid",
+      "parent_path",
+      "parent_index",
+      "parent_name",
       "node_uuid",
+      "node_path",
+      "node_index",
+      "node_name",
       "active",
       "position",
       "rotation",
@@ -1344,6 +1383,12 @@
     ],
     "required": [
       true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -1364,7 +1409,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "cbd10002bee91389d8815dd41c864965b89f43efefc8ae563355235f46a87b8d"
+    "schema_sha256": "225fd1e16adee048cb994a18154e733446aded4eccc22447d321f7d1fa775774"
   },
   "prefab_refer": {
     "name": "prefab_refer",
@@ -1380,13 +1425,19 @@
     "params": [
       "action",
       "prefab_uuid",
-      "node_uuid",
       "target_prefab_uuid",
+      "node_uuid",
+      "node_path",
+      "node_index",
+      "node_name",
       "owid",
       "libdir"
     ],
     "required": [
       true,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -1401,7 +1452,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "a5e088bd64c25fa454f098f49eb27786ba262dd984e436a9c283b818ff5d0df6"
+    "schema_sha256": "48586665f6832db1643047df4fd01b406b1e47d700d1a143cbe7e3e39f2eb57e"
   },
   "prefab_session": {
     "name": "prefab_session",
@@ -1411,7 +1462,10 @@
     "targets": {
       "open": "open_prefab",
       "save": "save_prefab",
-      "close": "close_prefab"
+      "close": "close_prefab",
+      "refresh": "refresh_prefab_lib",
+      "sync": "refresh_prefab_lib",
+      "open_editor": "open_prefab_editor"
     },
     "params": [
       "action",
@@ -1428,12 +1482,12 @@
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false,
-      "idempotentHint": true,
+      "idempotentHint": false,
       "openWorldHint": false
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "5c52eb9291f89977d2cb91a91d22f18c677ab191be30b25f909d6d05a183a507"
+    "schema_sha256": "ada307a85f6346a566bff832fec4654754c91efae8370168bbd4683e25688db1"
   },
   "preset": {
     "name": "preset",
@@ -1818,6 +1872,8 @@
     "targets": {
       "create": "create_ui_project",
       "open": "open_ui_project",
+      "open_editor": "open_ui_project",
+      "list": "list_ui_projects",
       "save": "save_ui_project",
       "close": "close_ui_project",
       "save_template": "create_ui_template_from_node"
@@ -1835,10 +1891,12 @@
       "keep_open",
       "template",
       "uiid",
+      "include_templates",
       "node_id"
     ],
     "required": [
       true,
+      false,
       false,
       false,
       false,
@@ -1860,7 +1918,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "2d94ce96246dcf4116afd790910c95d8942142495a6a85db01e44677922bad3e"
+    "schema_sha256": "39f1600a8988a939556dc3c43f74f3a3b1e032c1e50ba8cf0d120a16723a0e4e"
   },
   "ui_set": {
     "name": "ui_set",

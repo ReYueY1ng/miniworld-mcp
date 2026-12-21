@@ -319,7 +319,18 @@ local function DeletePrefabCascade(uuid, aliases, args, prefabHint)
         prefab_memory_deleted = false,
         libdir = args and args.libdir or nil,
         disk_cleaned = false,
+        editor_detached = false,
+        project_lib_cleaned = false,
+        async_save_cancelled = false,
     }
+    if type(M.DetachPrefabEditor) == "function" then
+        local detachOk, detach = pcall(M.DetachPrefabEditor, uuid, args and args.libdir or nil)
+        if detachOk and type(detach) == "table" then
+            result.editor_detached = detach.editor_detached == true
+            result.project_lib_cleaned = detach.project_lib_cleaned == true
+            result.async_save_cancelled = detach.async_save_cancelled == true
+        end
+    end
     local mgr = safe_instance("ScenePrefabMgr", "ScenePrefabMgr not available")
     local target = uuid ~= nil and tostring(uuid) or ""
     if mgr and type(mgr.LibDB) == "table" then
@@ -360,12 +371,63 @@ local function DeletePrefabCascade(uuid, aliases, args, prefabHint)
 end
 
 local function DeleteUiProjectCascade(uuid, args)
-    local result = { ui_project_cleaned = false, disk_cleaned = false, deleted_paths = {} }
+    local result = {
+        ui_project_cleaned = false,
+        disk_cleaned = false,
+        deleted_paths = {},
+        editor_detached = false,
+    }
     if uuid == nil then return result end
     local uiid = tostring(uuid)
 
     local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
     if modelMgr then
+        local dev = rawget(_G, "g_developerUI")
+        local view = type(dev) == "table" and dev.uiEditorNode or nil
+        local openUiid = type(modelMgr.data) == "table" and modelMgr.data.currentOpenUiid or nil
+        local viewMatches = type(view) == "table" and view._exited ~= true
+            and tostring(view.uiid or "") == uiid
+        if viewMatches or (openUiid ~= nil and tostring(openUiid) == uiid) then
+            if type(modelMgr.data) == "table" then modelMgr.data.currentOpenUiid = nil end
+            if type(modelMgr.data) == "table" and type(modelMgr.data.record) == "table"
+                and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+                local editorType = UIEditorDef.UIEDITOR_LIB_TYPE.EDITOR
+                local editorRecord = modelMgr.data.record[editorType]
+                if type(editorRecord) == "table" then
+                    local kept = {}
+                    for _, model in ipairs(editorRecord) do
+                        local mid = type(model) == "table" and model.getUiid
+                            and model:getUiid() or nil
+                        if tostring(mid) ~= uiid then kept[#kept + 1] = model end
+                    end
+                    modelMgr.data.record[editorType] = kept
+                end
+            end
+            if type(view) == "table" and viewMatches then
+                pcall(function()
+                    if type(view.cancelSaveWait) == "function" then view:cancelSaveWait() end
+                end)
+                pcall(function()
+                    if type(view.OnExit) == "function" then view:OnExit() end
+                end)
+                pcall(function()
+                    if type(view.removeFromParent) == "function" then view:removeFromParent() end
+                end)
+                result.editor_detached = true
+            end
+            pcall(function()
+                if type(dev) == "table" and type(dev.uiEditorNode) == "table"
+                    and tostring(dev.uiEditorNode.uiid or "") == uiid then
+                    dev.uiEditorNode = nil
+                end
+            end)
+            pcall(function()
+                local uiEditorMgr = rawget(_G, "UIEditorMgr")
+                if uiEditorMgr and type(uiEditorMgr.CloseProject) == "function" then
+                    uiEditorMgr:CloseProject()
+                end
+            end)
+        end
         local ok1 = pcall(function()
             if modelMgr.delModOrMapModel then modelMgr:delModOrMapModel(uiid) end
         end)
@@ -460,6 +522,7 @@ local function NormalizeAssetKind(raw)
     if raw == nil or raw == "" then return nil end
     local key = string.lower(string.gsub(tostring(raw), "[%s_%-]", ""))
     if key == "aitree" or key == "ai" or key == "aiproject" then return "ai_tree" end
+    if key == "uiproject" then return "ui_project" end
     if key == "uitemplate" or key == "template" or key == "usertemplate" then return "ui_template" end
     if key == "tablevar" or key == "var" or key == "variable" then return "table_var" end
     if key == "resource" or key == "auto" then return "resource" end
@@ -605,9 +668,11 @@ local function DeleteResourceCascade(args, data, meta, extra)
 
     local assetTypeId = meta.assetTypeId or (data and (data.assetType or data.Type)) or nil
     local requestedKind = extra.kind or "resource"
-    local isPrefab = extra.prefab ~= nil or (UgcAssetType and assetTypeId == UgcAssetType.PREFAB)
     local isUiTemplate = requestedKind == "ui_template"
-    local isUi = not isUiTemplate and (IsUiResource(meta) or IsUiResource(data or {}))
+    local isUi = not isUiTemplate and (requestedKind == "ui_project"
+        or IsUiResource(meta) or IsUiResource(data or {}))
+    local isPrefab = not isUi
+        and (extra.prefab ~= nil or (UgcAssetType and assetTypeId == UgcAssetType.PREFAB))
     local isAi = requestedKind == "ai_tree"
         or (UgcAssetType and assetTypeId == UgcAssetType.AI)
 
@@ -618,6 +683,9 @@ local function DeleteResourceCascade(args, data, meta, extra)
         map_cleaned = false,
         prefab_deleted = false,
         prefab_memory_deleted = false,
+        editor_detached = false,
+        project_lib_cleaned = false,
+        async_save_cancelled = false,
         ui_project_cleaned = false,
         ui_template_cleaned = false,
         ai_project_cleaned = false,
@@ -630,6 +698,9 @@ local function DeleteResourceCascade(args, data, meta, extra)
         local prefabResult = DeletePrefabCascade(uuid, aliases, args, extra)
         result.prefab_deleted = prefabResult.prefab_deleted
         result.prefab_memory_deleted = prefabResult.prefab_memory_deleted
+        result.editor_detached = prefabResult.editor_detached == true
+        result.project_lib_cleaned = prefabResult.project_lib_cleaned == true
+        result.async_save_cancelled = prefabResult.async_save_cancelled == true
         result.disk_cleaned = result.disk_cleaned or prefabResult.disk_cleaned
         result.libdir = result.libdir or prefabResult.libdir
         if prefabResult.prefab_deleted then result.resource_cleaned = true end
@@ -644,6 +715,7 @@ local function DeleteResourceCascade(args, data, meta, extra)
     elseif isUi then
         local uiResult = DeleteUiProjectCascade(uuid, args)
         result.ui_project_cleaned = uiResult.ui_project_cleaned
+        result.editor_detached = uiResult.editor_detached == true
         result.disk_cleaned = result.disk_cleaned or uiResult.disk_cleaned
         result.deleted_paths = uiResult.deleted_paths
     end
@@ -955,11 +1027,14 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     local data, source = FindResourceByIdLocal(uuid)
     local meta = data and ToResourceMeta(data, source) or nil
     local is_prefab = meta ~= nil and UgcAssetType ~= nil and meta.assetTypeId == UgcAssetType.PREFAB
+    local is_ui_project = data ~= nil
+        and (IsUiResource(meta or {}) or IsUiResource(data))
     -- Internal guard for the delete_asset kind=prefab fallback: that path may
     -- only ever touch a real PREFAB resource, never another resource type that
-    -- happens to share the uuid argument.
+    -- happens to share the uuid argument (including UI projects backed by a
+    -- PREFAB asset row).
     if args._prefab_only == true then
-        if not meta or not is_prefab then
+        if not meta or not is_prefab or is_ui_project then
             return make_error("resource is not a PREFAB: " .. tostring(uuid), "NOT_FOUND")
         end
     end
@@ -986,6 +1061,13 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
         ai_info = FindAiProjectInfo(uuid)
     elseif resolved_kind == "ui_template" then
         template_info = FindUiTemplateInfo(uuid)
+        if not template_info and is_ui_project then
+            resolved_kind = "ui_project"
+        end
+    elseif resolved_kind == "ui_project" then
+        if not is_ui_project then
+            return make_error("UI project not found: " .. tostring(uuid), "NOT_FOUND")
+        end
     elseif resolved_kind == "table_var" then
         var_info = FindTableVarInfo(uuid)
     end
@@ -994,7 +1076,8 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
         return make_error("AI tree not found: " .. tostring(uuid), "NOT_FOUND")
     end
     if resolved_kind == "ui_template" and not template_info then
-        return make_error("UI template not found: " .. tostring(uuid), "NOT_FOUND")
+        return make_error("UI template not found: " .. tostring(uuid)
+            .. " (for a UI project use delete_asset kind=ui_project)", "NOT_FOUND")
     end
     if resolved_kind == "table_var" and not var_info then
         return make_error("table variable not found: " .. tostring(uuid), "NOT_FOUND")
@@ -1041,6 +1124,9 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
             map_cleaned = false,
             prefab_deleted = false,
             prefab_memory_deleted = false,
+            editor_detached = false,
+            project_lib_cleaned = false,
+            async_save_cancelled = false,
             ui_project_cleaned = false,
             ui_template_cleaned = false,
             ai_project_cleaned = false,
@@ -1073,6 +1159,9 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
         resource = meta,
         prefab_deleted = cascade.prefab_deleted,
         prefab_memory_deleted = cascade.prefab_memory_deleted,
+        editor_detached = cascade.editor_detached == true,
+        project_lib_cleaned = cascade.project_lib_cleaned == true,
+        async_save_cancelled = cascade.async_save_cancelled == true,
         map_cleaned = cascade.map_cleaned,
         resource_cleaned = cascade.resource_cleaned,
         resource_rows_deleted = cascade.resource_rows_deleted or 0,

@@ -151,7 +151,9 @@ async def test_one_line_per_call_not_one_per_sink_or_per_attempt(
 
     records = _audit_records(audit_lines)
     assert len(records) == 3
-    assert [record["args"] for record in records] == [{"owid": 1001, "limit": 200}] * 3
+    assert [record["args"] for record in records] == [
+        {"owid": 1001, "limit": 200, "include_unsaved": False}
+    ] * 3
 
 
 async def test_unexpected_handler_exception_still_writes_one_audit_line(

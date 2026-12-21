@@ -3,7 +3,7 @@
 This test ties the three surface documents together:
 
 * ``tools/list`` must be exactly the 41 advertised tools (29 facades + 12
-  standalone) over 130 registered handlers (62 native + 68 bridged), and
+  standalone) over 134 registered handlers (66 native + 68 bridged), and
   ``initialize`` must report the version stored in ``manifest.json``;
 * ``tests/tool_snapshot.json`` must describe that same live surface;
 * ``knowledge/compat-map.md`` must document every folded official name, the

@@ -176,12 +176,12 @@ Environment variables (override the file):
 | action | what it does |
 |---|---|
 | `session` | capability probe: which FGUI capture/wait paths exist; no control/observe gate |
-| `snapshot` / `find` / `hit` | tree, by-name lookup, and the topmost node at a screen point |
-| `act` | click / set text / focus / scroll / back (guarded words need `confirm=true`; set writes the widget text, numeric scene-editor fields commit via keypad or +/- steps; `op=back` only pops FGUI history, not the ESC key) |
+| `snapshot` / `find` / `hit` | tree, by-name lookup across every root (adds `click_ref`/`click_target` for the nearest clickable ancestor), and the topmost visible interactive node at a screen point |
+| `act` | click / set text / focus / scroll / back (guarded words need `confirm=true`; set writes the widget text, numeric scene-editor fields commit via keypad or +/- steps; `op=back` runs the game ESC shortcut, accepts `times=1-5`, and falls back to closing UI-editor creator popups) |
 | `probe` | one non-blocking exists / visible / gone / text check; accepts the same `text` parameter as `wait`, and stale refs return the standard `STALE_REF` error envelope |
 | `wait` | wait for exists / visible / gone / text; stale refs return `STALE_REF`; `condition=gone` reports `value=false` while the node still exists |
 | `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first. `inline` defaults to true and returns an image block; `inline=false` keeps the path envelope with `stdio_root`/`path_note` (the path is game-side) |
-| `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer, and `op=list|open|close|show|hide`; `list` returns `MiniUIManager` managed screens plus raw GRoot strata, and mutate ops return `NOT_FOUND` for unknown screens |
+| `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer (monotonic `seq`; `poll` accepts `since`/`limit`), and `op=list|open|close|show|hide`; `list` returns `MiniUIManager` managed screens plus raw GRoot strata, and mutate ops return `NOT_FOUND` for unknown screens |
 | `key` | in-game keyboard input: `key`/`keys`/`text`, `via=engine|win_post_message|lua` (default `engine`: synthetic `Rainbow::InputEvent` -> `ClientCurGame:OnInputEvent`; `win_post_message`: `PostMessageA` WM_KEYDOWN/UP on Windows/Wine; `lua`: manually fire the Lua UI key listeners); `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
 
 With `inline` on by default the Lua client waits for the async writer, base64-encodes
@@ -206,8 +206,8 @@ Details: `knowledge/ui-agent/`, served over MCP as
 ## Tool surface
 
 The live registry advertises **41 tools**. Under them sit the same
-**63 native** plugin handlers plus **68 tools bridged** from the official Mini
-World MCP catalog; those 131 handlers remain registered in the game for
+**66 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 134 handlers remain registered in the game for
 dispatch, while an MCP client sees one facade per entity and lifecycle. No
 name is registered twice. The 14 folded official names are never advertised,
 but a call using the old name is routed to its replacement (for example
@@ -215,9 +215,9 @@ but a call using the old name is routed to its replacement (for example
 keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
-(63) and `BRIDGED_TOOL_DEFS` (68, loaded from
+(66) and `BRIDGED_TOOL_DEFS` (68, loaded from
 `contract/official_catalog.json`); `merged_tools.py` defines the 29 facades and
-the retired names. `tests/test_contract.py` asserts the 131-handler union,
+the retired names. `tests/test_contract.py` asserts the 134-handler union,
 `tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
 the 41-tool advertised surface.
 
@@ -227,10 +227,17 @@ result echoes `action` and `target_tool` so a caller can confirm which
 operation ran. Examples:
 
 - `create_prefab(source=block|item|object|template|official|empty, ...)`
-- `prefab_node(action=add|update|list|get, ...)`
+- `prefab_session(action=open|save|close|refresh|sync|open_editor, ...)`
+  (`refresh`/`sync` rescan disk and merge the live in-game editor objects)
+- `prefab_node(action=add|update|list|get, ...)`; node tools accept `node_uuid`
+  or the stable `node_path`/`node_index`/`node_name` selectors, and
+  `prefab_node add` accepts `parent_path`/`parent_index`/`parent_name`.
+  `list_prefabs` reports `libdir`, `saved`, `source`, `dirty` and
+  `opened_in_ui`, hiding unsaved memory-only entries unless `include_unsaved=true`.
 - `node_component(action=add|list|info|schema|set, ...)`
-- `delete_asset(kind=prefab|resource|skill|timeline|ai_tree|ui_template|table_var|node|component|ui_node, confirm=true)`
-- `ui_project(action=create|open|save|close|save_template)` / `ui_node` / `ui_set`,
+- `delete_asset(kind=prefab|resource|skill|timeline|ai_tree|ui_project|ui_template|table_var|node|component|ui_node, confirm=true)`
+- `ui_project(action=create|open|open_editor|list|save|close|save_template)`
+  (`list` enumerates known UI projects; `open_editor` opens one in the editor) / `ui_node` / `ui_set`,
   `ai_tree` / `ai_node` / `ai_node_param` / `ai_blackboard`, `skill`, `timeline`,
   `timeline_node`
 - `validate(target=...)` and `accept(target=...)`

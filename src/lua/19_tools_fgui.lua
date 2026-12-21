@@ -34,7 +34,19 @@ MiniWorldMCP.register("fgui_hit", function(args)
     if node == nil then
         return make_success({ hit = false })
     end
-    return make_success({ hit = true, node = M.ui.make(node) })
+    local made = M.ui.make(node)
+    local clickable = M.ui.clickable_target(node)
+    if clickable ~= nil then
+        made.click_ref = clickable.ref
+        made.click_path = clickable.path
+        made.click_target = {
+            ref = clickable.ref,
+            path = clickable.path,
+            name = clickable.name,
+            cls = clickable.cls,
+        }
+    end
+    return make_success({ hit = true, node = made })
 end)
 
 MiniWorldMCP.register("fgui_find", function(args)

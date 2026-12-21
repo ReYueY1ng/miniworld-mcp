@@ -57,7 +57,7 @@ MiniWorldMCP.register('remove_component', with_session(function(args)
     return make_success({
         removed = true,
         component_name = args.component_name,
-        node_uuid = args.node_uuid,
+        node_uuid = node.uuid or args.node_uuid,
     })
 end))
 
@@ -73,7 +73,9 @@ MiniWorldMCP.register('list_node_components', with_session(function(args)
     end
 
     return make_success({
-        node_uuid = args.node_uuid,
+        node_uuid = node.uuid or args.node_uuid,
+        node_path = Resolver.NodePath(node),
+        node_index = node.index,
         components = list,
         total = #list,
     })

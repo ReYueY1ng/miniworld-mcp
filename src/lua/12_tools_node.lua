@@ -21,16 +21,27 @@ MiniWorldMCP.register('add_node', with_session(function(args)
     if not prefab then return make_error(err, error_code_for(err)) end
 
     local parent = nil
+    local parentSelector = args.parent_uuid or args.parent_path or args.parent_index or args.parent_name
     if prefab.root then
-        if not args.parent_uuid or args.parent_uuid == "" then
-            return make_error("prefab already has a root; parent_uuid required", "INVALID_PARAMS")
+        if parentSelector == nil or parentSelector == "" then
+            return make_error(
+                "prefab already has a root; parent_uuid/parent_path/parent_index/parent_name required",
+                "INVALID_PARAMS")
         end
-        parent = Resolver.FindNodeByUUID(prefab, args.parent_uuid)
+        local parentArgs = {
+            node_uuid = args.parent_uuid,
+            node_path = args.parent_path,
+            node_index = args.parent_index,
+            node_name = args.parent_name,
+        }
+        local parentErr
+        parent, parentErr = Resolver.ResolveNodeSelector(prefab, parentArgs)
         if not parent then
-            return make_error("parent_uuid not found in prefab: " .. tostring(args.parent_uuid), "NOT_FOUND")
+            return make_error(parentErr or ("parent not found in prefab: " .. tostring(parentSelector)),
+                "NOT_FOUND")
         end
-    elseif args.parent_uuid and args.parent_uuid ~= "" then
-        return make_error("prefab has no root yet; omit parent_uuid to create the root node", "INVALID_PARAMS")
+    elseif parentSelector ~= nil and parentSelector ~= "" then
+        return make_error("prefab has no root yet; omit parent selectors to create the root node", "INVALID_PARAMS")
     end
 
     local nodeType = args.node_type or "emptynode"
@@ -57,9 +68,9 @@ MiniWorldMCP.register('remove_node', with_session(function(args)
     local prefab, err = Resolver.ResolvePrefab(args)
     if not prefab then return make_error(err, error_code_for(err)) end
 
-    local node = Resolver.FindNodeByUUID(prefab, args.node_uuid)
+    local node, nodeErr = Resolver.ResolveNodeSelector(prefab, args)
     if not node then
-        return make_error("node_uuid not found: " .. tostring(args.node_uuid), "NOT_FOUND")
+        return make_error(nodeErr or ("node not found: " .. tostring(args.node_uuid)), "NOT_FOUND")
     end
 
     local wasRoot = prefab.root == node
@@ -75,7 +86,7 @@ MiniWorldMCP.register('remove_node', with_session(function(args)
     return make_success({
         removed = true,
         was_root = wasRoot,
-        node_uuid = args.node_uuid,
+        node_uuid = node.uuid or args.node_uuid,
     })
 end))
 
@@ -101,9 +112,9 @@ MiniWorldMCP.register('update_node', with_session(function(args)
     local prefab, err = Resolver.ResolvePrefab(args)
     if not prefab then return make_error(err, error_code_for(err)) end
 
-    local node = Resolver.FindNodeByUUID(prefab, args.node_uuid)
+    local node, nodeErr = Resolver.ResolveNodeSelector(prefab, args)
     if not node then
-        return make_error("node_uuid not found: " .. tostring(args.node_uuid), "NOT_FOUND")
+        return make_error(nodeErr or ("node not found: " .. tostring(args.node_uuid)), "NOT_FOUND")
     end
 
     local applied = {}

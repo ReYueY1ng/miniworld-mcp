@@ -249,11 +249,79 @@ function M.ui_act_run(args)
         if manager == nil or type(manager.OnAccelKey_Escape) ~= "function" then
             return M.make_error("MiniUIManager:OnAccelKey_Escape unavailable", "NOT_SUPPORTED")
         end
-        local ok = pcall(manager.OnAccelKey_Escape, manager)
-        if not ok then
-            return M.make_error("OnAccelKey_Escape failed", "XPCALL_FAILED")
+        local times = tonumber(args.times) or 1
+        if times < 1 then times = 1 end
+        if times > 5 then times = 5 end
+        local handled = false
+        for _ = 1, times do
+            local ok, value = pcall(manager.OnAccelKey_Escape, manager)
+            if not ok then
+                return M.make_error("OnAccelKey_Escape failed: " .. tostring(value), "XPCALL_FAILED")
+            end
+            if value == true then handled = true end
         end
-        return M.make_success({ action = "back", via = "MiniUIManager:OnAccelKey_Escape" })
+        local creatorClosed = false
+        local popupHidden = false
+        if not handled then
+            -- UI-editor creator popups (labelCreator/textureCreator/...) are
+            -- FGUI children, not tracked FGUI screens, so Escape ignores them.
+            local popupNames = { labelCreator = true, textureCreator = true,
+                uitemplateCreator = true, inputCreator = true }
+            local foundPopup = false
+            for _, entry in ipairs(ui.roots()) do
+                local stack = { entry.node }
+                local budget = 4000
+                while #stack > 0 and budget > 0 and not foundPopup do
+                    budget = budget - 1
+                    local node = table.remove(stack)
+                    if ui.call(node, "isVisible") ~= false then
+                        if popupNames[ui.name(node)] then
+                            foundPopup = true
+                            break
+                        end
+                        local count = ui.call(node, "numChildren") or 0
+                        for index = 0, math.min(count, 100) - 1 do
+                            local child = ui.call(node, "getChildAt", index)
+                            if child ~= nil then stack[#stack + 1] = child end
+                        end
+                    end
+                end
+                if foundPopup then break end
+            end
+            if foundPopup then
+                local editorMsg = rawget(_G, "UIEditorMsg")
+                local ugcMsg = type(getInst) == "function" and select(2, pcall(getInst, "UgcMsgHandler")) or nil
+                local handler = type(ugcMsg) == "table" and type(ugcMsg.GetUIEditor) == "function"
+                    and select(2, pcall(ugcMsg.GetUIEditor, ugcMsg)) or nil
+                if type(editorMsg) == "table" and type(editorMsg.UIEDITOR_MSG) == "table"
+                    and type(handler) == "table" and type(handler.dispatcher) == "function" then
+                    local ok = pcall(function()
+                        handler:dispatcher(editorMsg.UIEDITOR_MSG.ui_close_creator_node)
+                    end)
+                    creatorClosed = ok == true
+                    handled = creatorClosed
+                end
+            end
+            if not creatorClosed then
+                local groot = ui.groot()
+                if groot ~= nil and type(groot.hasAnyPopup) == "function" then
+                    local hasOk, hasPopup = pcall(function() return groot:hasAnyPopup() end)
+                    if hasOk and hasPopup == true then
+                        local hideOk = pcall(function() groot:hidePopup() end)
+                        popupHidden = hideOk == true
+                        handled = popupHidden or handled
+                    end
+                end
+            end
+        end
+        return M.make_success({
+            action = "back",
+            via = "MiniUIManager:OnAccelKey_Escape",
+            times = times,
+            handled = handled,
+            creator_closed = creatorClosed,
+            popup_hidden = popupHidden,
+        })
     end
 
     local node, err = ui.resolve(args.target)

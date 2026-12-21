@@ -417,8 +417,10 @@ def test_list_prefabs_honors_limit_and_reports_the_library_size(client) -> None:
     manager = client.lua.globals().GetInst("ScenePrefabMgr")
     manager.LibDB = client.lua.table_from({"lib": client.lua.table_from(bucket)})
 
-    page = _dispatch(client, "list_prefabs", {"libdir": "lib", "limit": 2})
-    complete = _dispatch(client, "list_prefabs", {"libdir": "lib", "limit": 3})
+    page = _dispatch(client, "list_prefabs", {"libdir": "lib", "limit": 2, "include_unsaved": True})
+    complete = _dispatch(
+        client, "list_prefabs", {"libdir": "lib", "limit": 3, "include_unsaved": True}
+    )
 
     assert page["success"] is True
     assert page["result"]["total"] == 3

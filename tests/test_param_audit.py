@@ -70,6 +70,13 @@ def _load_tool_defs(path: Path = TOOL_DEFS_PATH) -> dict[str, list[str]]:
                         and isinstance(elt.args[0], ast.Constant)
                     ):
                         params.append(str(elt.args[0].value))
+                    elif (
+                        isinstance(elt, ast.Starred)
+                        and isinstance(elt.value, ast.Call)
+                        and isinstance(elt.value.func, ast.Name)
+                        and elt.value.func.id == "_node_selector_params"
+                    ):
+                        params.extend(["node_uuid", "node_path", "node_index", "node_name"])
         if name:
             tools[name] = params
     return tools

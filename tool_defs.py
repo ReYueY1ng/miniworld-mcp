@@ -1,10 +1,10 @@
 """Declarative tool definitions for the Mini World MCP server.
 
-``TOOL_DEFS`` holds the 63 native tools; each maps 1:1 to an entry in
+``TOOL_DEFS`` holds the 66 native tools; each maps 1:1 to an entry in
 ``tests/tool_snapshot.json``.  The 68 bridged tools are read verbatim from
 ``contract/official_catalog.json`` by ``load_bridged_tool_defs`` so their
 official ``inputSchema`` is the only source for their parameters.  Together
-they are 131 registered handlers behind the 41 advertised tools.  The 14
+they are 134 registered handlers behind the 41 advertised tools.  The 14
 folded official names are adapter rows in ``knowledge/compat-map.md`` and are
 never advertised.
 
@@ -98,6 +98,43 @@ class ToolDef:
         }
 
 
+def _node_selector_params(uuid_desc: str = "Target node UUID.") -> tuple[Param, ...]:
+    """Shared node addressing: node_uuid plus stable path/index/name fallbacks."""
+    return (
+        Param(
+            "node_uuid",
+            "str",
+            default=_UNSET,
+            description=(f"{uuid_desc} Optional when node_path/node_index/node_name is supplied."),
+        ),
+        Param(
+            "node_path",
+            "str",
+            default=_UNSET,
+            description=(
+                "Stable tree path from prefab_node list (root=0, children 0-based, e.g. 0/1/0)."
+            ),
+        ),
+        Param(
+            "node_index",
+            "int",
+            default=_UNSET,
+            description="Stable node index from prefab_node list.",
+        ),
+        Param(
+            "node_name",
+            "str",
+            default=_UNSET,
+            description="Node name fallback; first depth-first exact match.",
+        ),
+    )
+
+
+def _node_selector_fields() -> list[Param]:
+    """Mutable list variant for splicing into an existing param block."""
+    return list(_node_selector_params())
+
+
 @dataclass(frozen=True)
 class BridgedToolDef:
     """One official tool dispatched through its module and symbol.
@@ -136,7 +173,7 @@ CATALOG_PATH = Path(__file__).with_name("contract") / "official_catalog.json"
 
 
 # ---------------------------------------------------------------------------
-# TOOL_DEFS — 63 native tools, one entry per snapshot key
+# TOOL_DEFS — 66 native tools, one entry per snapshot key
 # ---------------------------------------------------------------------------
 
 TOOL_DEFS: tuple[ToolDef, ...] = (
@@ -409,10 +446,11 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         open_world=False,
         event="list_prefabs",
         description=(
-            "List the prefabs currently loaded in the map's default lib for "
-            "the given owid. Returns UUID, name, classType and node count per "
-            "prefab, plus total and truncated so a large library can be paged "
-            "by raising limit. If owid is omitted the current world id is used."
+            "List the prefabs in the map's default lib for the given owid. "
+            "Each entry carries uuid, name, classType, nodecount, libdir, "
+            "saved, source(project|disk|memory), dirty and opened_in_ui. "
+            "Unsaved memory-only entries are hidden unless include_unsaved=true. "
+            "If owid is omitted the current world id is used."
         ),
         params=(
             Param(
@@ -423,6 +461,15 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "str",
                 default=_UNSET,
                 description="Explicit lib directory; overrides owid.",
+            ),
+            Param(
+                "include_unsaved",
+                "bool",
+                default=False,
+                description=(
+                    "Include memory-only prefabs that are not saved to disk/resource "
+                    "index (default false)."
+                ),
             ),
             Param(
                 "limit",
@@ -518,6 +565,42 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
     ),
+    # ── 15b. refresh_prefab_lib ─────────────────────────────────────────────
+    ToolDef(
+        name="refresh_prefab_lib",
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="refresh_prefab_lib",
+        description=(
+            "Refresh the prefab library for the current world by rescanning disk "
+            "resources and merging the in-game SceneProjectMgr live objects. "
+            "Reports how many prefabs were added/kept and saved vs unsaved."
+        ),
+        params=(
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    # ── 15c. open_prefab_editor ─────────────────────────────────────────────
+    ToolDef(
+        name="open_prefab_editor",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="open_prefab_editor",
+        description=(
+            "Open a prefab in the in-game prefab/scene-tree editor so a human can "
+            "inspect or continue editing it. Mirrors the resource panel edit entry."
+        ),
+        params=(
+            Param("uuid", "str", required=True, description="Prefab UUID to open."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
     # ── 16. get_prefab_tree ─────────────────────────────────────────────────
     ToolDef(
         name="get_prefab_tree",
@@ -566,8 +649,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="add_node",
         description=(
             "Add a node to a prefab. If the prefab has no root yet, omit "
-            "parent_uuid and the new node becomes the root. Otherwise "
-            "parent_uuid is required. Default node_type is 'emptynode'."
+            "parent selectors and the new node becomes the root. Otherwise "
+            "address the parent with parent_uuid, parent_path, parent_index "
+            "or parent_name. Default node_type is 'emptynode'."
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
@@ -580,6 +664,14 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param(
                 "parent_uuid", "str", default=_UNSET, description="Parent node UUID; omit for root."
             ),
+            Param(
+                "parent_path",
+                "str",
+                default=_UNSET,
+                description="Parent stable tree path (root=0, e.g. 0/1).",
+            ),
+            Param("parent_index", "int", default=_UNSET, description="Parent stable node index."),
+            Param("parent_name", "str", default=_UNSET, description="Parent node name fallback."),
         ),
     ),
     # ── 19. remove_node ─────────────────────────────────────────────────────
@@ -597,8 +689,8 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Node UUID to remove."),
             Param("confirm", "bool", required=True, description="Must be true to proceed."),
+            *_node_selector_params("Node UUID to remove."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -638,7 +730,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            *_node_selector_params("Target node UUID."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
             Param("name", "str", default=_UNSET, description="New node name."),
@@ -663,8 +755,8 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Target node UUID."),
             Param("component_name", "str", required=True, description="Component type name."),
+            *_node_selector_params("Target node UUID."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -683,11 +775,11 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Target node UUID."),
             Param(
                 "component_name", "str", required=True, description="Component type name to remove."
             ),
             Param("confirm", "bool", required=True, description="Must be true to proceed."),
+            *_node_selector_params("Target node UUID."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -706,7 +798,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Target node UUID."),
+            *_node_selector_params("Target node UUID."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -727,7 +819,6 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Target node UUID."),
             Param("component_name", "str", required=True, description="Component type name."),
             Param("property_name", "str", required=True, description="Property name to set."),
             Param(
@@ -736,6 +827,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 required=True,
                 description="New value (type depends on SceneData type).",
             ),
+            *_node_selector_params("Target node UUID."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -755,8 +847,8 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Target node UUID."),
             Param("component_name", "str", required=True, description="Component type name."),
+            *_node_selector_params("Target node UUID."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -779,7 +871,6 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Target node UUID."),
             Param("component_name", "str", required=True, description="Component type name."),
             Param("property_name", "str", required=True, description="Array property name."),
             Param(
@@ -788,6 +879,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 required=True,
                 description="Action: add/set_member/remove/clear/list.",
             ),
+            *_node_selector_params("Target node UUID."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
             Param("index", "int", default=_UNSET, description="1-based array index."),
@@ -838,8 +930,8 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Source prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Node to attach refer on."),
             Param("target_prefab_uuid", "str", required=True, description="Target prefab UUID."),
+            *_node_selector_params("Node to attach refer on."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -858,7 +950,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Node with the refer."),
+            *_node_selector_params("Node with the refer."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -879,7 +971,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         ),
         params=(
             Param("prefab_uuid", "str", required=True, description="Target prefab UUID."),
-            Param("node_uuid", "str", required=True, description="Node to inspect."),
+            *_node_selector_params("Node to inspect."),
             Param("owid", "int", default=_UNSET, description="Owner world id."),
             Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
         ),
@@ -1198,6 +1290,29 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("name", "str", default=_UNSET, description="Optional display name."),
         ),
     ),
+    # ── 38b. list_ui_projects ───────────────────────────────────────────────
+    ToolDef(
+        name="list_ui_projects",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_ui_projects",
+        description=(
+            "List UI projects known to UIEditorModelManager across map/mod/editor/"
+            "template/total libraries, including name, node count and whether the "
+            "project is currently open in the UI editor."
+        ),
+        params=(
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param(
+                "include_templates",
+                "bool",
+                default=False,
+                description="Include template/official library entries in the list.",
+            ),
+        ),
+    ),
     # ── 39. create_ai_tree ──────────────────────────────────────────────────
     ToolDef(
         name="create_ai_tree",
@@ -1333,7 +1448,8 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "str",
                 default=_UNSET,
                 description=(
-                    "Optional project-asset class (resource/ai_tree/ui_template/table_var); "
+                    "Optional project-asset class "
+                    "(resource/ai_tree/ui_project/ui_template/table_var); "
                     "delete_asset injects this from its kind selector."
                 ),
             ),
@@ -1772,7 +1888,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         idempotent=True,
         open_world=False,
         event="fgui_find",
-        description="Find live UI nodes by name/id/text/cls substring; returns refs usable by fgui_act and fgui_shot.",
+        description="Find live UI nodes by name/id/text/cls substring; returns refs usable by fgui_act and fgui_shot, plus click_ref/click_path/click_target for the nearest clickable ancestor.",
         params=(
             Param("name", "str", default=_UNSET, description="Name substring."),
             Param("id", "str", default=_UNSET, description="id substring."),
@@ -1802,7 +1918,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         idempotent=True,
         open_world=False,
         event="fgui_hit",
-        description="Hit-test a screen point and return the topmost node a real touch would land on.",
+        description="Hit-test a screen point across every FGUI root and return the topmost visible interactive node a real touch would land on (plus click_target).",
         params=(
             Param("x", "int", required=True, description="Screen x."),
             Param("y", "int", required=True, description="Screen y."),
@@ -1875,6 +1991,15 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
             Param("x", "int", default=_UNSET, description="Screen x for a raw click."),
             Param("y", "int", default=_UNSET, description="Screen y for a raw click."),
+            Param(
+                "times",
+                "int",
+                default=1,
+                description=(
+                    "op=back: how many Escape steps to apply (1-5); use 2 to close a "
+                    "dialog plus an orphan full-screen mask."
+                ),
+            ),
         ),
     ),
     ToolDef(
@@ -1955,13 +2080,25 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         idempotent=False,
         open_world=False,
         event="fgui_events",
-        description="Read, clear or subscribe to the UI event ring buffer (clicks observed on the FGUI layer).",
+        description="Read, clear or subscribe to the UI event ring buffer (clicks observed on the FGUI layer). Each event has a monotonic seq; poll accepts since/limit to return only events after a seq.",
         params=(
             Param(
                 "op",
                 "str",
                 default=_UNSET,
                 description="poll (default)|clear|subscribe|unsubscribe. (action is the facade selector.)",
+            ),
+            Param(
+                "since",
+                "int",
+                default=_UNSET,
+                description="poll: only return events with seq > since and drop older ones.",
+            ),
+            Param(
+                "limit",
+                "int",
+                default=_UNSET,
+                description="poll: maximum events to return (1-64, default 64).",
             ),
         ),
     ),

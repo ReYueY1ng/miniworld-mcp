@@ -48,7 +48,7 @@ class Target:
 
     tool: str
     required: tuple[str, ...] = ()
-    inject: tuple[tuple[str, str], ...] = ()
+    inject: tuple[tuple[str, Any], ...] = ()
     drop: tuple[str, ...] = ()
 
 
@@ -168,14 +168,19 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="prefab_session",
         description=(
-            "Prefab lifecycle: action=open|save|close. open and close refuse a missing uuid "
-            "with NOT_FOUND before the official tool runs."
+            "Prefab lifecycle: action=open|save|close|refresh|sync|open_editor. "
+            "open and close refuse a missing uuid with NOT_FOUND before the official "
+            "tool runs. refresh/sync rescan disk and merge the live in-game editor "
+            "objects; open_editor opens the prefab in the in-game editor."
         ),
         selector="action",
         targets=(
             ("open", Target("open_prefab")),
             ("save", Target("save_prefab")),
             ("close", Target("close_prefab", drop=("uuid",))),
+            ("refresh", Target("refresh_prefab_lib")),
+            ("sync", Target("refresh_prefab_lib")),
+            ("open_editor", Target("open_prefab_editor", required=("uuid",))),
         ),
     ),
     Facade(
@@ -242,8 +247,9 @@ FACADES: tuple[Facade, ...] = (
         name="delete_asset",
         description=(
             "Delete an asset, node, component or UI node. "
-            "kind=prefab|resource|skill|timeline|ai_tree|ui_template|table_var|"
-            "node|component|ui_node. "
+            "kind=prefab|resource|skill|timeline|ai_tree|ui_project|ui_template|"
+            "table_var|node|component|ui_node. "
+            "kind=ui_template also recognises a UI project, but prefer kind=ui_project. "
             "One code path so the lib, the resource index and the open session "
             "are cleaned together."
         ),
@@ -254,6 +260,7 @@ FACADES: tuple[Facade, ...] = (
             ("skill", Target("delete_skill_bundle")),
             ("timeline", Target("delete_timeline_asset")),
             ("ai_tree", Target("delete_resource", inject=(("asset_kind", "ai_tree"),))),
+            ("ui_project", Target("delete_resource", inject=(("asset_kind", "ui_project"),))),
             ("ui_template", Target("delete_resource", inject=(("asset_kind", "ui_template"),))),
             ("table_var", Target("delete_resource", inject=(("asset_kind", "table_var"),))),
             ("node", Target("remove_node")),
@@ -287,15 +294,21 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="ui_project",
         description=(
-            "UI projects: action=create|open|save|close|save_template. "
+            "UI projects: action=create|open|open_editor|list|save|close|save_template. "
             "close waits for the async model close and closes an open editor "
             "window before releasing the resident model; open reloads a closed "
-            "project for further editing."
+            "project for further editing; open_editor also shows the in-game editor; "
+            "list enumerates known UI projects."
         ),
         selector="action",
         targets=(
             ("create", Target("create_ui_project")),
             ("open", Target("open_ui_project")),
+            (
+                "open_editor",
+                Target("open_ui_project", required=("uiid",), inject=(("open_editor", True),)),
+            ),
+            ("list", Target("list_ui_projects")),
             ("save", Target("save_ui_project")),
             ("close", Target("close_ui_project")),
             ("save_template", Target("create_ui_template_from_node")),
@@ -383,8 +396,9 @@ FACADES: tuple[Facade, ...] = (
         name="ai_blackboard",
         description=(
             "AI blackboard variables: action=create|list|update|delete. "
-            "var_type accepts a numeric AIDefine.VarDatacfg key (1005 number, "
-            "1010 string, 1014 bool, ...) or a type name."
+            "create requires expected_revision (from ai_tree get/list); update and "
+            "delete also take expected_revision. var_type accepts a numeric "
+            "AIDefine.VarDatacfg key (1005 number, 1010 string, 1014 bool, ...) or a type name."
         ),
         selector="action",
         targets=(
@@ -1362,6 +1376,27 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                     "SESSION_UNAVAILABLE",
                     f"session initialization failed: {detail}",
                 )
+
+        if (
+            facade.name == "accept"
+            and selector == "ai_tree"
+            and isinstance(result, dict)
+            and result.get("success") is True
+        ):
+            body = result.get("result")
+            if isinstance(body, dict) and body.get("accepted") is False:
+                reason = body.get("reason")
+                if reason == "project_is_dirty":
+                    updated = dict(result)
+                    body_copy = dict(body)
+                    body_copy.setdefault("next_action", "finalize")
+                    body_copy.setdefault(
+                        "hint",
+                        "The AI tree has unsaved changes; call ai_tree action=finalize "
+                        "to layout and persist, then accept again.",
+                    )
+                    updated["result"] = body_copy
+                    result = updated
 
         if isinstance(result, dict) and result.get("success") is True:
             result = dict(result)
