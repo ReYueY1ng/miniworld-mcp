@@ -50,6 +50,84 @@ local function GetUIModelManager()
     return mgr
 end
 
+local function UiModelHasTree(model)
+    if type(model) ~= "table" then return false end
+    if type(model.getUINodeData) == "function" then
+        local ok, data = pcall(function() return model:getUINodeData() end)
+        return ok and data ~= nil
+    end
+    return true
+end
+
+local function ResolveUiProjectModel(uiid, modelMgr)
+    local resolverErr = nil
+    local okResolver, resolver = pcall(require, "luascript.ugc.mcp.tools.UIEditorResolver")
+    if okResolver and type(resolver) == "table"
+        and type(resolver.ResolveModel) == "function" then
+        local ok, model, err = pcall(function() return resolver.ResolveModel(uiid) end)
+        if ok and UiModelHasTree(model) then
+            return true, "UIEditorResolver", nil
+        end
+        if ok and err ~= nil then
+            resolverErr = tostring(err)
+        elseif not ok then
+            resolverErr = tostring(model)
+        end
+    end
+    if type(modelMgr) == "table" then
+        for _, getter in ipairs({ "getEditorModel", "getMapModel", "getModModel" }) do
+            if type(modelMgr[getter]) == "function" then
+                local ok, model = pcall(function() return modelMgr[getter](modelMgr, uiid) end)
+                if ok and UiModelHasTree(model) then
+                    return true, "UIEditorModelManager." .. getter, nil
+                end
+            end
+        end
+        if type(modelMgr.openMapModel) == "function" then
+            local ok, model = pcall(function() return modelMgr:openMapModel(uiid) end)
+            if ok and UiModelHasTree(model) then
+                return true, "UIEditorModelManager.openMapModel", nil
+            end
+        end
+    end
+    return false, nil, resolverErr
+end
+
+local function CleanupCreatedUiProject(uiid, args, modelMgr)
+    local cleanup = { resource_deleted = false, editor_closed = false, error = nil }
+    local dev = rawget(_G, "g_developerUI")
+    local view = type(dev) == "table" and dev.uiEditorNode or nil
+    if type(view) == "table" and view._exited ~= true
+        and type(view.closeNode) == "function" then
+        local ok, closeErr = pcall(function() view:closeNode({ ok = true }) end)
+        cleanup.editor_closed = ok == true
+        if not ok and cleanup.error == nil then cleanup.error = tostring(closeErr) end
+    end
+    if type(modelMgr) == "table" and type(modelMgr.closeEditorProject) == "function" then
+        local ok, closeErr = pcall(function() modelMgr:closeEditorProject() end)
+        if not ok and cleanup.error == nil then cleanup.error = tostring(closeErr) end
+    end
+    local deleter = MiniWorldMCP.tools and MiniWorldMCP.tools.delete_prefab
+    if type(deleter) == "function" then
+        local ok, delResult = pcall(deleter, {
+            uuid = uiid,
+            confirm = true,
+            owid = args and args.owid,
+            libdir = args and args.libdir,
+        })
+        if ok and type(delResult) == "table" and delResult.success == true then
+            cleanup.resource_deleted = true
+        elseif cleanup.error == nil then
+            cleanup.error = ok
+                and tostring(type(delResult) == "table" and delResult.result or delResult)
+                or tostring(delResult)
+        end
+    elseif cleanup.error == nil then
+        cleanup.error = "delete_prefab unavailable"
+    end
+    return cleanup
+end
+
 MiniWorldMCP.register('create_ui_project', with_session(function(args)
     args = args or {}
     if args.keep_open == true and args.open_editor ~= true then
@@ -88,25 +166,16 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
                 return false
             end
 
-            local function ModelResolvable(found)
-                if type(modelMgr.getMapModel) == "function" then
-                    local okModel, model = pcall(function()
-                        return modelMgr:getMapModel(uiid)
-                    end)
-                    return okModel and model ~= nil
-                end
-                return found
-            end
-
             local canValidate = (UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP)
                 or type(modelMgr.getMapModel) == "function"
+                or type(modelMgr.getEditorModel) == "function"
             if canValidate then
                 local found = LookupProject()
-                local resolvable = ModelResolvable(found) and found
+                local resolved, via, resolveErr = ResolveUiProjectModel(uiid, modelMgr)
                 local refreshError = project.map_library_refresh_error
                 local attempts = 0
                 local maxAttempts = 3
-                while not resolvable and attempts < maxAttempts do
+                while not resolved and attempts < maxAttempts do
                     attempts = attempts + 1
                     if not found then
                         local owid = args.owid or get_current_owid()
@@ -132,21 +201,38 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
                         pcall(function() modelMgr:LoadMapProject(owid) end)
                         found = LookupProject()
                     end
-                    resolvable = ModelResolvable(found) and found
+                    resolved, via, resolveErr = ResolveUiProjectModel(uiid, modelMgr)
                 end
-                if resolvable then
-                    project.map_library_project_found = true
-                    project.map_library_refreshed = true
-                    project.map_library_refresh_error = nil
+                if resolved then
                     project.model_resolvable = true
+                    project.resolved_via = via
                     project.map_library_refresh_attempts = attempts
+                    if found then
+                        project.map_library_project_found = true
+                        project.map_library_refreshed = true
+                        project.map_library_refresh_error = nil
+                    else
+                        project.map_library_project_found = false
+                        project.map_library_refreshed = false
+                        project.map_library_refresh_error = nil
+                        project.map_library_note = "project resolves through "
+                            .. tostring(via) .. " but is not indexed in the MAP library"
+                    end
                 else
                     local reason = refreshError
                         or project.map_library_refresh_error
+                        or resolveErr
                         or "UIEditorModelManager did not index the UI project in MAP library"
+                    local cleanup = CleanupCreatedUiProject(uiid, args, modelMgr)
+                    local suffix = ""
+                    if cleanup.resource_deleted then
+                        suffix = "; created UI project cleaned up"
+                    elseif cleanup.error ~= nil then
+                        suffix = "; cleanup incomplete: " .. tostring(cleanup.error)
+                    end
                     return make_error(
                         "UI project created but is not resolvable: " .. tostring(uiid)
-                            .. " (" .. tostring(reason) .. ")",
+                            .. " (" .. tostring(reason) .. ")" .. suffix,
                         "EXEC_FAILED")
                 end
             end

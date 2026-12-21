@@ -2081,6 +2081,188 @@ def test_bridge_localizes_ai_node_catalog_names_and_descriptions(
     assert schema.result.schema.parameters[1].description == "当此单位被攻击时"
 
 
+def test_bridge_localizes_ai_description_newlines(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        function GetS(id)
+            if id == 0 then return "受击事件" end
+            if id == 9401001 then
+                return "当此单位被攻击时" .. string.char(92) .. "n可制作反击逻辑"
+            end
+            return ""
+        end
+        package.preload["luascript.ugc.mcp.tools.AITreeTools"] = function()
+            return {
+                list_ai_node_types = {
+                    name = "list_ai_node_types",
+                    run = function()
+                        return {
+                            node_types = {
+                                { node_type_id = 100001, name = 0, description = 9401001 },
+                            },
+                            total = 1,
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    listed = _dispatch(client, "list_ai_node_types", {})
+
+    assert listed.success is True, listed.result
+    entry = listed.result.node_types[1]
+    assert entry.description == "当此单位被攻击时\n可制作反击逻辑"
+
+
+def test_ai_child_capacity_error_includes_effective_max_children(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        package.preload["luascript.ugc.mcp.tools.AITreeTools"] = function()
+            return {
+                add_ai_node = {
+                    name = "add_ai_node",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "parent has no available slot for this relation",
+                            data = {
+                                code = "AI_TREE_CHILD_CAPACITY",
+                                message = "parent has no available slot for this relation",
+                            },
+                        } }
+                    end,
+                },
+                get_ai_tree = {
+                    name = "get_ai_tree",
+                    run = function()
+                        return {
+                            tree_uuid = "tree-1",
+                            snapshot = {
+                                project = { rootnode = { uuid = "root-1" } },
+                                node_db = {
+                                    { uuid = "root-1", node = {
+                                        uuid = "root-1", Type = 10, Name = "根",
+                                    } },
+                                },
+                            },
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    result = _dispatch(
+        client,
+        "add_ai_node",
+        {
+            "tree_uuid": "tree-1",
+            "expected_revision": "rev-1",
+            "node_type_id": 100001,
+            "relation": "child",
+            "parent_uuid": "root-1",
+        },
+    )
+
+    assert result.success is False
+    assert result.error.code == "VALIDATION_FAILED"
+    assert result.error.upstream_code == "AI_TREE_CHILD_CAPACITY"
+    assert "max_children=1" in result.error.message
+
+
+def test_prefab_template_creation_uses_native_validation_and_skips_save(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        PREFAB_TEMPLATE_SAVES = 0
+        VALIDATION_TOOL_CALLS = 0
+        FAKE_ENGINE.prefabs["p-dangle"] = {
+            uuid = "p-dangle",
+            classType = 3,
+            root = {
+                uuid = "root-1",
+                name = "Root",
+                children = {},
+                prefabrefer = { PrefabUUID = "missing-target" },
+            },
+        }
+        package.preload["luascript.ugc.mcp.tools.ValidationTools"] = function()
+            return {
+                validate_prefab = {
+                    name = "validate_prefab",
+                    run = function()
+                        VALIDATION_TOOL_CALLS = VALIDATION_TOOL_CALLS + 1
+                        return {
+                            ok = true,
+                            warnings = { { code = "dangling_refer" } },
+                            errors = {},
+                        }
+                    end,
+                },
+            }
+        end
+        package.preload["luascript.ugc.mcp.tools.PrefabTemplateTools"] = function()
+            return {
+                create_official_prefab_copy = {
+                    name = "create_official_prefab_copy",
+                    run = function(args)
+                        local ValidationTools = require(
+                            "luascript.ugc.mcp.tools.ValidationTools")
+                        local validation = ValidationTools.validate_prefab.run({
+                            owid = args.owid,
+                            libdir = args.libdir,
+                            prefab_uuid = "p-dangle",
+                        })
+                        local saved = false
+                        if validation.ok ~= false then
+                            PREFAB_TEMPLATE_SAVES = PREFAB_TEMPLATE_SAVES + 1
+                            saved = true
+                        end
+                        return {
+                            prefab = { uuid = "p-dangle", name = "cube" },
+                            resource_name = args.resource_name,
+                            validation = validation,
+                            saved = saved,
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    created = _dispatch(
+        client,
+        "create_official_prefab_copy",
+        {"resource_name": "cube", "libdir": "lib"},
+    )
+
+    assert created.success is True, created.result
+    validation = created.result["validation"]
+    assert validation["ok"] is False
+    assert validation["errors"][1]["code"] == "dangling_refer"
+    assert validation["warnings"]["__mcp_empty_array"] is True
+    assert created.result["saved"] is False
+    assert client.lua.globals().PREFAB_TEMPLATE_SAVES == 0
+
+    direct = _dispatch(
+        client,
+        "validate_prefab",
+        {"prefab_uuid": "p-dangle", "libdir": "lib"},
+    )
+    assert direct.success is True, direct.result
+    assert direct.result["ok"] == validation["ok"]
+    assert direct.result["errors"][1]["code"] == validation["errors"][1]["code"]
+
+
 def _install_empty_resource_index(client: SimpleNamespace) -> None:
     client.lua.execute(
         r"""
@@ -2479,6 +2661,29 @@ def test_create_ui_project_rejects_created_but_unresolvable_model(
     client: SimpleNamespace,
 ) -> None:
     _install_ui_create_fake(client, ready_after=99)
+    client.lua.execute(
+        r"""
+        UI_CLEANUP_CALLS = {}
+        UI_EDITOR_WINDOW_CLOSED = 0
+        UI_EDITOR_MODEL_CLOSED = 0
+        MiniWorldMCP.tools.delete_prefab = function(args)
+            UI_CLEANUP_CALLS[#UI_CLEANUP_CALLS + 1] = args
+            return { success = true, result = { deleted = true } }
+        end
+        g_developerUI = {
+            uiEditorNode = {
+                _exited = false,
+                closeNode = function(self)
+                    UI_EDITOR_WINDOW_CLOSED = UI_EDITOR_WINDOW_CLOSED + 1
+                    self._exited = true
+                end,
+            },
+        }
+        FAKE_ENGINE.instances.UIEditorModelManager.closeEditorProject = function()
+            UI_EDITOR_MODEL_CLOSED = UI_EDITOR_MODEL_CLOSED + 1
+        end
+        """
+    )
 
     created = _dispatch(client, "create_ui_project", {"name": "Broken"})
 
@@ -2486,9 +2691,56 @@ def test_create_ui_project_rejects_created_but_unresolvable_model(
     assert created.error.code == "EXEC_FAILED"
     assert "not resolvable" in created.error.message
     assert "ui-1" in created.error.message
+    assert "cleaned up" in created.error.message
     calls = client.lua.globals().UI_CREATE_CALLS
     assert calls.init == 3
     assert calls.load == 1
+    cleanup_calls = client.lua.globals().UI_CLEANUP_CALLS
+    assert len(cleanup_calls) == 1
+    assert cleanup_calls[1].uuid == "ui-1"
+    assert cleanup_calls[1].confirm is True
+    assert client.lua.globals().UI_EDITOR_WINDOW_CLOSED == 1
+    assert client.lua.globals().UI_EDITOR_MODEL_CLOSED == 1
+
+
+def test_create_ui_project_resolves_via_editor_model_without_map_index(
+    client: SimpleNamespace,
+) -> None:
+    _install_ui_create_fake(client, ready_after=99)
+    client.lua.execute(
+        r"""
+        package.preload["luascript.ugc.mcp.tools.UIEditorResolver"] = function()
+            error("resolver unavailable in test")
+        end
+        local mgr = FAKE_ENGINE.instances.UIEditorModelManager
+        mgr.LoadMapProject = function(self, owid)
+            UI_CREATE_CALLS.load = UI_CREATE_CALLS.load + 1
+        end
+        mgr.getEditorModel = function(self, uiid)
+            if uiid == "ui-1" then
+                return {
+                    getName = function() return "dialog_panel" end,
+                    getUINodeData = function() return { id = "root" } end,
+                }
+            end
+            return nil
+        end
+        """
+    )
+
+    created = _dispatch(client, "create_ui_project", {"name": "EditorOpen"})
+
+    assert created.success is True, created.result
+    project = created.result["ui_project"]
+    assert project["assetType"] == "UI"
+    assert project["model_resolvable"] is True
+    assert project["map_library_project_found"] is False
+    assert project["map_library_refreshed"] is False
+    assert project["map_library_refresh_error"] is None
+    assert "editor" in str(project["resolved_via"]).lower()
+    calls = client.lua.globals().UI_CREATE_CALLS
+    assert calls.load == 0
+    assert calls.init == 0
 
 
 def test_capability_emitter_runtime_probe_marks_unavailable(

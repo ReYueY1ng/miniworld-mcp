@@ -691,7 +691,12 @@ local function LocalizeAiText(value)
     local gets = rawget(_G, "GetS")
     if type(gets) ~= "function" then return value end
     local ok, text = pcall(gets, numeric)
-    if ok and type(text) == "string" and text ~= "" then return text end
+    if ok and type(text) == "string" and text ~= "" then
+        if text:find("\\n", 1, true) then
+            text = text:gsub("\\n", "\n")
+        end
+        return text
+    end
     return value
 end
 
@@ -761,6 +766,135 @@ local function LocalizeAiCatalogResult(name, result)
     elseif name == "get_ai_tree" and type(result.schemas) == "table" then
         for _, schema in pairs(result.schemas) do LocalizeAiNodeEntry(schema) end
     end
+end
+
+local PREFAB_TEMPLATE_MODULE = "luascript.ugc.mcp.tools.PrefabTemplateTools"
+local VALIDATION_TOOLS_MODULE = "luascript.ugc.mcp.tools.ValidationTools"
+local PREFAB_VALIDATION_TOOLS = {
+    create_prefab_from_template = true,
+    create_block_prefab = true,
+    create_item_prefab = true,
+    create_object_prefab = true,
+    create_official_prefab_copy = true,
+}
+
+local function NativeValidatePrefab(args)
+    local native = MiniWorldMCP.tools and MiniWorldMCP.tools.validate_prefab
+    if type(native) ~= "function" then return nil end
+    local ok, envelope = pcall(native, args or {})
+    if ok and type(envelope) == "table" and envelope.success == true
+        and type(envelope.result) == "table" then
+        return envelope.result
+    end
+    return nil
+end
+
+local function InstallNativePrefabValidation()
+    local okModule, module = pcall(require, VALIDATION_TOOLS_MODULE)
+    if not okModule or type(module) ~= "table"
+        or type(module.validate_prefab) ~= "table" then
+        return nil
+    end
+    local descriptor = module.validate_prefab
+    local originalRun = descriptor.run
+    if type(originalRun) ~= "function" then return nil end
+    descriptor.run = function(args)
+        local validation = NativeValidatePrefab(args)
+        if validation ~= nil then return validation end
+        return originalRun(args)
+    end
+    return function()
+        descriptor.run = originalRun
+    end
+end
+
+local function RecomputePrefabValidation(result, args)
+    local uuid = type(result.prefab) == "table" and result.prefab.uuid or nil
+    if uuid == nil then return result end
+    local validation = NativeValidatePrefab({
+        prefab_uuid = uuid,
+        owid = args and args.owid,
+        libdir = args and args.libdir,
+    })
+    if validation == nil then return result end
+    result.validation = validation
+    if validation.ok == false and result.saved == true then
+        result.saved = false
+        result.save = nil
+        if result.note == nil then
+            result.note = "validation failed; prefab was created in memory but was not saved"
+        end
+    end
+    return result
+end
+
+local function AiParentInfo(treeUuid, parentUuid)
+    local ok, module = pcall(require, "luascript.ugc.mcp.tools.AITreeTools")
+    if not ok or type(module) ~= "table" then return nil end
+    local def = module.get_ai_tree
+    if type(def) ~= "table" or type(def.run) ~= "function" then return nil end
+    local okRun, res = pcall(def.run, { tree_uuid = treeUuid })
+    if not okRun or type(res) ~= "table" then return nil end
+    local snapshot = type(res.snapshot) == "table" and res.snapshot or res
+    local rootUuid = nil
+    if type(snapshot.project) == "table" and type(snapshot.project.rootnode) == "table" then
+        rootUuid = snapshot.project.rootnode.uuid
+    end
+    local node = nil
+    if type(snapshot.node_db) == "table" then
+        for _, entry in ipairs(snapshot.node_db) do
+            local uuid = type(entry) == "table"
+                and (entry.uuid or (type(entry.node) == "table" and entry.node.uuid)) or nil
+            if uuid == parentUuid then
+                node = type(entry.node) == "table" and entry.node or entry
+                break
+            end
+        end
+    end
+    return node, rootUuid, snapshot, module
+end
+
+local function AiNodeTypeId(node)
+    if type(node) ~= "table" then return nil end
+    for _, key in ipairs({ "node_type_id", "Type", "ID", "id" }) do
+        local value = node[key]
+        if type(value) == "number" then return value end
+    end
+    return nil
+end
+
+local function AiCapacityMaxChildren(args)
+    if type(args) ~= "table" or args.relation ~= "child" then return nil end
+    local parentUuid = args.parent_uuid
+    local treeUuid = args.tree_uuid
+    if parentUuid == nil or treeUuid == nil then return nil end
+    local node, rootUuid, _snapshot, module = AiParentInfo(treeUuid, parentUuid)
+    if node == nil and rootUuid == nil then return nil end
+    local nodeType = AiNodeTypeId(node)
+    local cfg = AiNodeCfg(nodeType)
+    if type(cfg) == "table" and cfg.allow_multiple_children == true then
+        local max = cfg.max_children or cfg.maxChildren or cfg.ChildCapacity
+        if type(max) == "number" then return max end
+    end
+    if rootUuid ~= nil and tostring(parentUuid) == tostring(rootUuid) then
+        return 1
+    end
+    if nodeType == nil then return nil end
+    if type(module) == "table" and type(module.get_ai_node_schema) == "table"
+        and type(module.get_ai_node_schema.run) == "function" then
+        local okS, schemaRes = pcall(module.get_ai_node_schema.run, {
+            node_type_id = nodeType,
+        })
+        if okS and type(schemaRes) == "table" then
+            local schema = type(schemaRes.schema) == "table" and schemaRes.schema or schemaRes
+            if type(schema.max_children) == "number" then return schema.max_children end
+        end
+    end
+    if type(cfg) == "table" then
+        local max = cfg.max_children or cfg.maxChildren or cfg.ChildCapacity
+        if type(max) == "number" then return max end
+    end
+    return nil
 end
 
 local function validate_args(entry, args)
@@ -1278,7 +1412,12 @@ local function make_handler(name, entry)
             end
         end
 
+        local restorePrefabValidation = nil
+        if entry.module == PREFAB_TEMPLATE_MODULE and PREFAB_VALIDATION_TOOLS[name] then
+            restorePrefabValidation = InstallNativePrefabValidation()
+        end
         local ok, result = pcall(def.run, args)
+        if restorePrefabValidation then restorePrefabValidation() end
         if not ok then
             return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
         end
@@ -1297,6 +1436,9 @@ local function make_handler(name, entry)
                 result.found = result.memory_ready == true
                     or result.resource_data_ready == true
                     or result.ready == true
+            end
+            if PREFAB_VALIDATION_TOOLS[name] and type(result.validation) == "table" then
+                RecomputePrefabValidation(result, args)
             end
             if entry.module == UI_TOOL_MODULE and name ~= "get_ui_tree" then
                 NormalizeUiNodePayload(result)
@@ -1392,7 +1534,6 @@ local function make_handler(name, entry)
                     and ensure_prefab_session() then
                     local payload = init_session_payload(args.owid)
                     payload.partial = true
-                    payload.official_error = skill_error
                     return make_success(payload)
 
                 end
@@ -1405,6 +1546,19 @@ local function make_handler(name, entry)
                 local fallback = fallback_blackboard_create(args, result.__rpc_error)
                 if fallback ~= nil then
                     return make_success(fallback)
+                end
+            end
+            if name == "add_ai_node" and type(result.__rpc_error) == "table" then
+                local err = result.__rpc_error
+                local data = type(err.data) == "table" and err.data or nil
+                local codeText = data and tostring(data.code or "") or ""
+                local msgText = tostring(err.message or "")
+                if data ~= nil and data.max_children == nil
+                    and (contains(string.upper(codeText), "CHILD_CAPACITY")
+                        or contains(string.lower(msgText), "no available slot"))
+                    and not contains(string.lower(msgText), "max_children=") then
+                    local maxChildren = AiCapacityMaxChildren(args)
+                    if maxChildren ~= nil then data.max_children = maxChildren end
                 end
             end
             local mapped = rpc_error_result(result.__rpc_error)

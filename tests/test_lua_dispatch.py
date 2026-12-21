@@ -522,7 +522,8 @@ def test_init_session_partial_success_when_only_skill_fails(client: SimpleNamesp
     assert result.success is True, result.result
     assert result.result.partial is True
     assert result.result.skill_session.ok is False
-    assert "skillconfig" in result.result.official_error.lower()
+    assert "skillconfig" in result.result.skill_session_error.lower()
+    assert result.result.official_error is None
     assert client.lua.globals().RECEIVED.init_session.uin == 777
 
 
