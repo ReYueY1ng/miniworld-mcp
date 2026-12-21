@@ -712,6 +712,81 @@ def test_accept_resources_uses_prefab_uuid_not_cfg_id(client: SimpleNamespace) -
     assert set(called) == {"r0_111", "r0_222", "r0_333"}
 
 
+def test_list_resources_keeps_distinct_cfgless_resources_separate(
+    client: SimpleNamespace,
+) -> None:
+    _install_resource_world(client)
+    client.lua.execute(
+        """
+        local datas = FAKE_ENGINE.instances.ResourceDataMgr.datas
+        datas.cfgfree1 = { uniqueID = "cfgfree1", uuid = "r7_aaa", resourceName = "audit_cfgfree_one",
+            assetType = 1, firstClassify = 2, secondClassify = 119 }
+        datas.cfgfree2 = { uniqueID = "cfgfree2", uuid = "r7_bbb", resourceName = "audit_cfgfree_two",
+            assetType = 1, firstClassify = 2, secondClassify = 119 }
+        """
+    )
+
+    listed = _dispatch(client, "list_resources", {"name_contains": "audit_cfgfree"})
+
+    assert listed.success is True, listed.result
+    assert listed.result.total == 2
+    resources = listed.result["resources"]
+    rows = [resources[i] for i in range(1, len(resources) + 1)]
+    by_name = {str(row.name): row for row in rows}
+    assert set(by_name) == {"audit_cfgfree_one", "audit_cfgfree_two"}
+    assert str(by_name["audit_cfgfree_one"].uuid) == "r7_aaa"
+    assert str(by_name["audit_cfgfree_two"].uuid) == "r7_bbb"
+    aliases = by_name["audit_cfgfree_one"]["aliasIds"]
+    alias_values = {str(aliases[i]) for i in range(1, len(aliases) + 1)}
+    assert "r7_bbb" not in alias_values
+
+
+def test_list_resources_merge_keeps_individual_sources_without_combined_entries(
+    client: SimpleNamespace,
+) -> None:
+    _install_resource_world(client)
+    client.lua.execute(
+        """
+        local datas = FAKE_ENGINE.instances.ResourceDataMgr.datas
+        datas.prefab1extra = { uniqueID = "prefab1extra", resourceID = 400001, uuid = "r0_111",
+            resourceName = "audit_prefab", assetType = 1, firstClassify = 2,
+            secondClassify = 19, libraryId = 1 }
+        local curMap = FAKE_ENGINE.instances.UGCMapResourceMgr:GetCurMap()
+        local oldRP = curMap:GetMapResPoint()
+        local extraMapRow = { id = "r0_111", resourceID = "r0_111",
+            resourceName = "audit_prefab", assetType = 1, firstClassify = 2,
+            folderIdx = 119, pType = 1 }
+        local newRP = {
+            GetResCount = function(_, at)
+                local n = oldRP:GetResCount(at)
+                if at == 1 then n = n + 1 end
+                return n
+            end,
+            GetResBase = function(_, at, i)
+                local n = oldRP:GetResCount(at)
+                if i < n then return oldRP:GetResBase(at, i) end
+                if at == 1 and i == n then return { info = extraMapRow } end
+                return nil
+            end,
+        }
+        curMap.GetMapResPoint = function() return newRP end
+        """
+    )
+
+    listed = _dispatch(client, "list_resources", {"name": "audit_prefab"})
+
+    assert listed.success is True, listed.result
+    assert listed.result.total == 1
+    row = listed.result["resources"][1]
+    sources_table = row["sources"]
+    sources = [str(sources_table[i]) for i in range(1, len(sources_table) + 1)]
+    assert sorted(sources) == ["ResourceDataMgr", "UGCMapResource"]
+    assert all("," not in source for source in sources)
+    source_ids = row["sourceIds"]
+    assert str(source_ids["ResourceDataMgr"]) == "r0_111"
+    assert str(source_ids["UGCMapResource"]) == "r0_111"
+
+
 def test_delete_resource_prefab_allows_cleanup_and_removes_ghosts(
     client: SimpleNamespace,
 ) -> None:

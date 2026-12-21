@@ -4316,6 +4316,29 @@ local function PreferUuid(current, incoming)
     return current
 end
 
+local function AddSourceEntries(current, meta, fallbackUuid)
+    if type(meta.sources) == "table" then
+        for _, sourceName in ipairs(meta.sources) do
+            if sourceName ~= nil and sourceName ~= "" then
+                AddUnique(current.sources, sourceName)
+                if current.sourceIds[sourceName] == nil then
+                    current.sourceIds[sourceName] = fallbackUuid
+                end
+            end
+        end
+        return
+    end
+    if meta.source ~= nil and meta.source ~= "" then
+        local text = tostring(meta.source)
+        if not string.find(text, ",", 1, true) then
+            AddUnique(current.sources, text)
+            if current.sourceIds[text] == nil then
+                current.sourceIds[text] = fallbackUuid
+            end
+        end
+    end
+end
+
 local function MergeResourceMeta(current, incoming)
     if not current then return incoming end
     if not incoming then return current end
@@ -4324,18 +4347,11 @@ local function MergeResourceMeta(current, incoming)
     current.sourceIds = current.sourceIds or {}
     current.aliasIds = current.aliasIds or {}
 
-    if current.source then
-        AddUnique(current.sources, current.source)
-        current.sourceIds[current.source] = current.sourceIds[current.source] or current.uuid
-    end
-    if incoming.source then
-        AddUnique(current.sources, incoming.source)
-        current.sourceIds[incoming.source] = incoming.sourceIds
-            and incoming.sourceIds[incoming.source] or incoming.uuid
-    end
+    -- current.sources is authoritative; never feed the joined `source`
+    -- display string back into it (that duplicated "A,B" entries on every merge).
+    AddSourceEntries(current, incoming, incoming.uuid)
 
     for _, value in ipairs(incoming.aliasIds or {}) do AddUnique(current.aliasIds, value) end
-    for _, value in ipairs(current.aliasIds) do AddUnique(current.aliasIds, value) end
     AddUnique(current.aliasIds, current.uuid)
     AddUnique(current.aliasIds, current.id)
     AddUnique(current.aliasIds, current.cfgId)
@@ -4364,43 +4380,66 @@ local function MergeResourceMeta(current, incoming)
     return current
 end
 
+local function IsWeakIdentity(meta)
+    local uuid = meta.uuid
+    if uuid == nil then return true end
+    local text = tostring(uuid)
+    return text == "" or text:match("^%d+$") ~= nil
+end
+
 local function CandidateKeys(meta)
     local keys = {}
-    local function add(key)
-        if key ~= nil and key ~= "" then keys[#keys + 1] = key end
+    local nameKeys = {}
+    local function add(prefix, value)
+        if value == nil then return end
+        local text = tostring(value)
+        if text == "" then return end
+        keys[#keys + 1] = prefix .. text
     end
-    for _, alias in ipairs(meta.aliasIds or {}) do add("id|" .. tostring(alias)) end
-    add("id|" .. tostring(meta.uuid))
-    add("id|" .. tostring(meta.id))
-    add("cfg|" .. tostring(meta.cfgId))
+    for _, alias in ipairs(meta.aliasIds or {}) do add("id|", alias) end
+    add("id|", meta.uuid)
+    add("id|", meta.id)
+    if meta.cfgId ~= nil then add("cfg|", meta.cfgId) end
 
     local name = meta.name and tostring(meta.name) or ""
     if name ~= "" and meta.assetTypeId ~= nil then
-        add(table.concat({
+        nameKeys[#nameKeys + 1] = table.concat({
             "name", name, tostring(meta.assetTypeId), tostring(meta.firstClassify or ""),
-        }, "|"))
-        add(table.concat({
+        }, "|")
+        nameKeys[#nameKeys + 1] = table.concat({
             "name_type", name, tostring(meta.assetTypeId),
-        }, "|"))
+        }, "|")
     end
-    return keys
+    return keys, nameKeys
 end
 
 local function DedupeMetas(candidates)
     local groups = {}
     local byKey = {}
+    local byName = {}
+    local weakGroup = {}
     for _, meta in ipairs(candidates) do
         if meta.assetTypeId ~= nil and (meta.uuid ~= nil or meta.name ~= nil) then
-            local keys = CandidateKeys(meta)
+            local keys, nameKeys = CandidateKeys(meta)
+            local weak = IsWeakIdentity(meta)
             local targetIndex
             for _, key in ipairs(keys) do
                 local found = byKey[key]
                 if found and not targetIndex then targetIndex = found end
             end
+            if not targetIndex then
+                for _, key in ipairs(nameKeys) do
+                    local found = byName[key]
+                    if found and (weak or weakGroup[found]) and not targetIndex then
+                        targetIndex = found
+                    end
+                end
+            end
             local group
             if targetIndex then
                 group = groups[targetIndex]
                 MergeResourceMeta(group, meta)
+                if not weak then weakGroup[targetIndex] = false end
             else
                 meta.sources = {}
                 meta.sourceIds = meta.sourceIds or {}
@@ -4413,9 +4452,13 @@ local function DedupeMetas(candidates)
                 groups[#groups + 1] = meta
                 targetIndex = #groups
                 group = meta
+                weakGroup[targetIndex] = weak
             end
             for _, key in ipairs(keys) do
                 if byKey[key] == nil then byKey[key] = targetIndex end
+            end
+            for _, key in ipairs(nameKeys) do
+                if byName[key] == nil then byName[key] = targetIndex end
             end
             if group.source and #group.sources <= 1 then
                 group.source = table.concat(group.sources, ",")
