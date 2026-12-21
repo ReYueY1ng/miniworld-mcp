@@ -181,7 +181,7 @@ Environment variables (override the file):
 | `probe` | one non-blocking exists / visible / gone / text check; accepts the same `text` parameter as `wait`, and stale refs return the standard `STALE_REF` error envelope |
 | `wait` | wait for exists / visible / gone / text; stale refs return `STALE_REF`; `condition=gone` reports `value=false` while the node still exists |
 | `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first. `inline` defaults to true and returns an image block; `inline=false` keeps the path envelope with `stdio_root`/`path_note` (the path is game-side) |
-| `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer (monotonic `seq`; `poll` accepts `since`/`limit`), and `op=list|open|close|show|hide`; `list` returns `MiniUIManager` managed screens plus raw GRoot strata, and mutate ops return `NOT_FOUND` for unknown screens |
+| `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer (monotonic `seq`; `poll` accepts inclusive `since`/`limit`), and `op=list|open|close|show|hide`; `list` returns `MiniUIManager` managed screens plus raw GRoot strata, and mutate ops return `NOT_FOUND` for unknown screens |
 | `key` | in-game keyboard input: `key`/`keys`/`text`, `via=engine|win_post_message|lua` (default `engine`: synthetic `Rainbow::InputEvent` -> `ClientCurGame:OnInputEvent`; `win_post_message`: `PostMessageA` WM_KEYDOWN/UP on Windows/Wine; `lua`: manually fire the Lua UI key listeners); `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
 
 With `inline` on by default the Lua client waits for the async writer, base64-encodes
@@ -236,6 +236,7 @@ operation ran. Examples:
   `opened_in_ui`, hiding unsaved memory-only entries unless `include_unsaved=true`.
 - `node_component(action=add|list|info|schema|set, ...)`
 - `delete_asset(kind=prefab|resource|skill|timeline|ai_tree|ui_project|ui_template|table_var|node|component|ui_node, confirm=true)`
+  (UI projects must use `kind=ui_project`; `kind=prefab` and `kind=resource` refuse UI-project rows)
 - `ui_project(action=create|open|open_editor|list|save|close|save_template)`
   (`list` enumerates known UI projects; `open_editor` opens one in the editor) / `ui_node` / `ui_set`,
   `ai_tree` / `ai_node` / `ai_node_param` / `ai_blackboard`, `skill`, `timeline`,

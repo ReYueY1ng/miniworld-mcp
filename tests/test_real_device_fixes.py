@@ -1012,8 +1012,15 @@ def test_delete_resource_prefab_allows_cleanup_and_removes_ghosts(
 def test_delete_resource_cleans_ui_and_ai_disk_projects(client: SimpleNamespace) -> None:
     _install_resource_world(client)
 
-    ui = _dispatch(
+    refused = _dispatch(
         client, "delete_resource", {"uuid": "ui-uuid", "confirm": True, "allow_prefab": True}
+    )
+    assert refused.success is False
+    assert refused.error.code == "INVALID_PARAMS"
+    ui = _dispatch(
+        client,
+        "delete_resource",
+        {"uuid": "ui-uuid", "confirm": True, "asset_kind": "ui_project"},
     )
     assert ui.success is True, ui.result
     assert ui.result.ui_project_cleaned is True

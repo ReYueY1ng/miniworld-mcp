@@ -1369,6 +1369,34 @@ local NodeUuidCache = {}
 local PrefabSourceInfo = {}
 local LastResIds = {}
 local DeletedPrefabs = {}
+local PrefabDirtyFlags = {}
+local PrefabSavedAt = {}
+
+local function PrefabKey(prefab)
+    if type(prefab) ~= "table" or prefab.uuid == nil then return nil end
+    return tostring(prefab.uuid)
+end
+
+local function MarkPrefabDirty(prefab)
+    local key = PrefabKey(prefab)
+    if key ~= nil then PrefabDirtyFlags[key] = true end
+end
+
+local function PrefabIsDirty(prefab)
+    if type(prefab) ~= "table" then return false end
+    local key = PrefabKey(prefab)
+    return prefab.dirty == true or prefab.forcesave == true
+        or (key ~= nil and PrefabDirtyFlags[key] == true)
+end
+
+local function PrefabLastSavedAt(prefab)
+    if type(prefab) ~= "table" then return nil end
+    local key = PrefabKey(prefab)
+    if key ~= nil and PrefabSavedAt[key] ~= nil then return PrefabSavedAt[key] end
+    return prefab.modifytime
+end
+
+M.MarkPrefabDirty = MarkPrefabDirty
 
 local function IsPrefabObject(obj)
     return type(obj) == "table" and obj.uuid ~= nil and obj.root ~= nil
@@ -1807,6 +1835,19 @@ local function DetachPrefabEditor(uuid, libdir)
     if key == "" then return result end
     local projectMgr = safe_instance("SceneProjectMgr", "SceneProjectMgr not available")
     if projectMgr then
+        if type(projectMgr.LibDB) == "table" then
+            for _, lib in pairs(projectMgr.LibDB) do
+                if type(lib) == "table" then
+                    for existingKey, obj in pairs(lib) do
+                        local objId = type(obj) == "table" and obj.uuid or existingKey
+                        if tostring(existingKey) == key or tostring(objId) == key then
+                            result.project_lib_cleaned = true
+                            break
+                        end
+                    end
+                end
+            end
+        end
         local current = projectMgr.curProject
         if type(current) == "table" and tostring(current.uuid) == key then
             pcall(function()
@@ -1857,6 +1898,8 @@ local function DetachPrefabEditor(uuid, libdir)
         result.async_save_cancelled = ok == true
     end
     DeletedPrefabs[key] = true
+    PrefabDirtyFlags[key] = nil
+    PrefabSavedAt[key] = nil
     return result
 end
 
@@ -1888,8 +1931,8 @@ local function PrefabSaveStatus(mgr, libdir, uuid)
         cfgId = cfgId,
         ready = prefab ~= nil and resourceData ~= nil,
         opened_in_ui = PrefabIsOpenedInUi(prefab),
-        dirty = prefab ~= nil and (prefab.dirty == true or prefab.forcesave == true) or false,
-        last_saved_at = prefab and prefab.modifytime or nil,
+        dirty = PrefabIsDirty(prefab),
+        last_saved_at = PrefabLastSavedAt(prefab),
         prefab = prefab and Resolver.PrefabMeta(prefab) or nil,
         resource = resourceData and {
             uuid = resourceData.resourceID or resourceData.id or resourceData.resId or resourceData.uuid,
@@ -2044,6 +2087,19 @@ local function _forceSavePrefab(mgr, prefab)
         return false, tostring(saveErr), "EXEC_FAILED"
     end
 
+    local savedKey = PrefabKey(prefab)
+    if savedKey ~= nil then
+        PrefabDirtyFlags[savedKey] = nil
+        local savedAt = os.time()
+        PrefabSavedAt[savedKey] = savedAt
+        pcall(function() prefab.modifytime = savedAt end)
+        pcall(function()
+            if type(prefab.SetDirty) == "function" then prefab:SetDirty(false) end
+        end)
+        pcall(function()
+            if type(prefab.SetForceSave) == "function" then prefab:SetForceSave(false) end
+        end)
+    end
     return true, {
         bytes = #json,
         resource_callback_warning = registerWarning,
@@ -2068,9 +2124,9 @@ local function PrefabListMeta(libdir, prefab, sourceMap, resIds)
     else
         meta.source = saved and "disk" or "memory"
     end
-    meta.dirty = prefab.dirty == true or prefab.forcesave == true
+    meta.dirty = PrefabIsDirty(prefab)
     meta.opened_in_ui = PrefabIsOpenedInUi(prefab)
-    meta.last_saved_at = prefab.modifytime
+    meta.last_saved_at = PrefabLastSavedAt(prefab)
     return meta
 end
 
@@ -2242,11 +2298,61 @@ MiniWorldMCP.register('open_prefab_editor', with_session(function(args)
             sceneMsg:dispatcher(sceneTreeDef.common.show_scenetree, { uuid = 0 })
         end)
     end
+    local okSceneIface, sceneIface = pcall(getInst, "SceneTreeInterface")
+    if okSceneIface and type(sceneIface) == "table"
+        and type(sceneIface.SetWaitAddNode) == "function" then
+        pcall(function() sceneIface:SetWaitAddNode(nil) end)
+    end
+    if type(dataCenter.SetPrefabEditQuitCallBack) == "function" then
+        pcall(function()
+            dataCenter:SetPrefabEditQuitCallBack(function()
+                local sem = rawget(_G, "GetInst") and GetInst("SceneEditorMsgHandler")
+                local sed = rawget(_G, "SceneEditorUIDef")
+                local sei = rawget(_G, "SceneEditorUIInterface")
+                if type(sei) ~= "table" and rawget(_G, "GetInst") then
+                    local okSei, value = pcall(GetInst, "SceneEditorUIInterface")
+                    if okSei then sei = value end
+                end
+                if sem and sed and sed.common and sed.Enter_AddObj_Mode
+                    and type(sem.dispatcher) == "function" then
+                    pcall(function() sem:dispatcher(sed.common.Enter_AddObj_Mode) end)
+                end
+                if sei and type(sei.HideBagByModel) == "function" then
+                    pcall(function() sei:HideBagByModel() end)
+                end
+            end)
+        end)
+    end
     if seDef and seDef.common and type(msgHandler.dispatcher) == "function" then
         local mode = seDef.EDIT_MODE and seDef.EDIT_MODE.SCENE_TREE
         pcall(function()
             msgHandler:dispatcher(seDef.common.enter_scenetree_mode, { mode = mode })
         end)
+        if seDef.common.hide_resource_bag then
+            pcall(function() msgHandler:dispatcher(seDef.common.hide_resource_bag) end)
+        end
+    end
+    local seUI = rawget(_G, "SceneEditorUIInterface")
+    if type(seUI) ~= "table" then
+        local okSeUI, value = pcall(getInst, "SceneEditorUIInterface")
+        if okSeUI then seUI = value end
+    end
+    if type(seUI) == "table" and type(seUI.HideBagByModel) == "function" then
+        pcall(function() seUI:HideBagByModel() end)
+    end
+    local okUIMgr, uiMgr = pcall(getInst, "MiniUIManager")
+    if okUIMgr and type(uiMgr) == "table" then
+        if type(uiMgr.HideUI) == "function" then
+            pcall(function() uiMgr:HideUI("SceneEditorResourceMainFrameAutoGen") end)
+        end
+        if type(uiMgr.CloseUI) == "function" then
+            local okShown, shown = pcall(function()
+                return uiMgr:GetUIIsShown("SceneEditorResourceMainFrameAutoGen")
+            end)
+            if okShown and shown == true then
+                pcall(function() uiMgr:CloseUI("SceneEditorResourceMainFrameAutoGen") end)
+            end
+        end
     end
     pcall(function()
         if ClientGameMgr and ClientGameMgr.getCurGame then
@@ -2330,6 +2436,7 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
     end
     if prefab.uuid ~= nil then DeletedPrefabs[tostring(prefab.uuid)] = nil end
 
+    MarkPrefabDirty(prefab)
     if not prefab.root and prefab.CreateNode then
         local okRoot, root = pcall(function() return prefab:CreateNode("emptynode", nil) end)
         if okRoot and root then
@@ -2428,6 +2535,13 @@ MiniWorldMCP.register('delete_prefab', with_session(function(args)
     local dataAssetType = data and (data.assetType or data.Type) or nil
     local isPrefabResource = data ~= nil
         and (dataAssetType == prefabAssetType or dataAssetType == nil)
+    local isUiProjectResource = data ~= nil
+        and ((data.firstClassify == 5)
+            or (type(M.IsUiResource) == "function" and M.IsUiResource(data)))
+    if isUiProjectResource then
+        return make_error("resource is a UI project: " .. tostring(uuid)
+            .. " (use delete_asset kind=ui_project)", "NOT_FOUND")
+    end
 
     if not prefab and not isPrefabResource then
         local message = perr or ("prefab not found: " .. tostring(uuid))
@@ -2592,6 +2706,7 @@ MiniWorldMCP.register('add_prefab_refer', with_session(function(args)
     local rootIndex = targetRoot and targetRoot.index or 0
 
     node:CreatePrefabRefer(target.uuid, rootIndex)
+    MarkPrefabDirty(prefab)
 
     return make_success({
         attached = true,
@@ -2612,6 +2727,7 @@ MiniWorldMCP.register('remove_prefab_refer', with_session(function(args)
 
     local prevUUID = node.prefabrefer.PrefabUUID
     node:DisconnectFromPrefab()
+    MarkPrefabDirty(prefab)
 
     return make_success({
         removed = true,
@@ -2708,6 +2824,10 @@ local WalkPrefab = M.WalkPrefab
 local with_session = M.with_session
 local Resolver = M.Resolver
 
+local function mark_prefab_dirty(prefab)
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
+end
+
 MiniWorldMCP.register('add_node', with_session(function(args)
     args = args or {}
 
@@ -2747,6 +2867,7 @@ MiniWorldMCP.register('add_node', with_session(function(args)
     if args.name and args.name ~= "" then
         node:SetName(args.name)
     end
+    mark_prefab_dirty(prefab)
 
     return make_success({
         node = Resolver.NodeMeta(node),
@@ -2776,6 +2897,7 @@ MiniWorldMCP.register('remove_node', with_session(function(args)
     if wasRoot then
         prefab.root = nil
     end
+    mark_prefab_dirty(prefab)
 
     return make_success({
         removed = true,
@@ -2863,6 +2985,7 @@ MiniWorldMCP.register('update_node', with_session(function(args)
         apply("scale", node.SetScale)
     end
 
+    mark_prefab_dirty(prefab)
     return make_success({
         node = Resolver.NodeMeta(node),
         applied = applied,
@@ -2903,6 +3026,7 @@ MiniWorldMCP.register('add_component', with_session(function(args)
     if not comp then
         return make_error("CreateComponent failed; check that component name is valid", "INVALID_PARAMS")
     end
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({ component = Resolver.ComponentMeta(comp) })
 end))
@@ -2927,6 +3051,7 @@ MiniWorldMCP.register('remove_component', with_session(function(args)
     if not ok then
         return make_error("DeleteComponentByName returned false", "EXEC_FAILED")
     end
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({
         removed = true,
@@ -3412,6 +3537,7 @@ MiniWorldMCP.register('set_property', with_session(function(args)
 
     local copyIdSynced, copyIdSyncError =
         SyncPrefabCopyId(prefab, args.component_name, args.property_name, args.value)
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({
         applied = {
@@ -3517,6 +3643,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
                 or {}
         end
 
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
         return make_success({
             added = true,
             index = newIndex,
@@ -3553,6 +3680,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         end)
         if not ok then return make_error(tostring(result)) end
         if result == false then return make_error("SetItemMemberValue returned false") end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             applied = true,
@@ -3578,6 +3706,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         if result == false and afterCount >= beforeCount then
             return make_error("RemoveItem returned false", "EXEC_FAILED")
         end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             removed = true,
@@ -3604,6 +3733,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             end
         end)
         if not ok then return make_error(tostring(clearErr)) end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             cleared = true,
@@ -6290,6 +6420,11 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
             return make_error("resource is not a PREFAB: " .. tostring(uuid), "NOT_FOUND")
         end
     end
+    if requested_kind == "resource" and is_ui_project then
+        return make_error(
+            "UI projects should be deleted with delete_asset kind=ui_project",
+            "INVALID_PARAMS")
+    end
     if requested_kind == "resource" and is_prefab and args.allow_prefab ~= true then
         return make_error("PREFAB resources should be deleted with delete_prefab", "INVALID_PARAMS")
     end
@@ -8636,9 +8771,7 @@ function ui.global_pos(obj)
     return { x = x, y = y }
 end
 
----@param obj any
----@return {x:number,y:number,w:number,h:number}
-function ui.rect(obj)
+local function own_rect(obj)
     local pos = ui.global_pos(obj)
     local size = call(obj, "getSize")
     local w, h = 0, 0
@@ -8647,6 +8780,53 @@ function ui.rect(obj)
         h = size.y or size.height or 0
     end
     return { x = pos.x, y = pos.y, w = w, h = h }
+end
+
+local function rect_union(a, b)
+    if a == nil then return { x = b.x, y = b.y, w = b.w, h = b.h } end
+    local x1 = math.min(a.x, b.x)
+    local y1 = math.min(a.y, b.y)
+    local x2 = math.max(a.x + a.w, b.x + b.w)
+    local y2 = math.max(a.y + a.h, b.y + b.h)
+    return { x = x1, y = y1, w = x2 - x1, h = y2 - y1 }
+end
+
+local function rect_overlap(a, b)
+    local x1 = math.max(a.x, b.x)
+    local y1 = math.max(a.y, b.y)
+    local x2 = math.min(a.x + a.w, b.x + b.w)
+    local y2 = math.min(a.y + a.h, b.y + b.h)
+    local w = math.max(0, x2 - x1)
+    local h = math.max(0, y2 - y1)
+    return w * h
+end
+
+---@param obj any
+---@return {x:number,y:number,w:number,h:number}
+function ui.rect(obj)
+    local own = own_rect(obj)
+    local count = call(obj, "numChildren") or 0
+    if count > 0 then
+        local childUnion = nil
+        for index = 0, math.min(count, 64) - 1 do
+            local child = call(obj, "getChildAt", index)
+            if child ~= nil and ui.is_valid(child)
+                and call(child, "isVisible") ~= false then
+                local childRect = own_rect(child)
+                if childRect.w > 0 and childRect.h > 0 then
+                    childUnion = rect_union(childUnion, childRect)
+                end
+            end
+        end
+        if childUnion ~= nil then
+            local unionArea = childUnion.w * childUnion.h
+            if own.w <= 0 or own.h <= 0
+                or rect_overlap(own, childUnion) < unionArea * 0.5 then
+                return childUnion
+            end
+        end
+    end
+    return own
 end
 
 ---@param obj any
@@ -8856,7 +9036,32 @@ local function hit_candidate(node)
     if string.find(cls, "Button", 1, true) then score = score + 3 end
     if not mask then score = score + 5 end
     if children == 0 or ui.text(node) ~= "" then score = score + 1 end
-    return { node = node, score = score, depth = depth, rect = rect, reason = "" }
+    return {
+        node = node, score = score, depth = depth, rect = rect,
+        touchable = touchable, mask = mask, zpath = nil, reason = "",
+    }
+end
+
+local function node_zpath_from_root(node, stopRoot)
+    local parts = {}
+    local cursor, guard = node, 0
+    while cursor ~= nil and cursor ~= stopRoot and guard < 64 do
+        local parent = call(cursor, "getParent")
+        if parent == nil then break end
+        local index = call(parent, "getChildIndex", cursor)
+        table.insert(parts, 1, tonumber(index) or 0)
+        cursor = parent
+        guard = guard + 1
+    end
+    return parts
+end
+
+local function z_above(a, b)
+    local pa, pb = a.zpath or {}, b.zpath or {}
+    for index = 1, math.min(#pa, #pb) do
+        if pa[index] ~= pb[index] then return pa[index] > pb[index] end
+    end
+    return #pa > #pb
 end
 
 ---@param x number
@@ -8868,45 +9073,83 @@ function ui.hit(x, y)
         local root = ui.groot()
         if root ~= nil then roots = { { name = "groot", node = root } } else return nil end
     end
-    local best = nil
-    local function consider(node, reason)
+    local candidates = {}
+    local seen = {}
+    local function consider(node, reason, zpath)
+        if node == nil then return end
         local candidate = hit_candidate(node)
         if candidate == nil then return end
         local r = candidate.rect
         if x < r.x or y < r.y or x > r.x + r.w or y > r.y + r.h then return end
+        local key = ui.uid(node) or tostring(node)
+        if seen[key] then return end
+        seen[key] = true
         candidate.reason = reason
-        if best == nil or candidate.score > best.score
-            or (candidate.score == best.score and candidate.depth > best.depth) then
-            best = candidate
-        end
+        candidate.zpath = zpath or {}
+        candidates[#candidates + 1] = candidate
     end
 
-    local visited = {}
-    for _, entry in ipairs(roots) do
+    for rootIndex, entry in ipairs(roots) do
         local root = entry.node
         local hit = ui.call(root, "getObjByPos", { x = x, y = y })
-        if hit ~= nil and not visited[hit] then
-            visited[hit] = true
-            consider(hit, "getObjByPos:" .. tostring(entry.name))
+        if hit ~= nil then
+            local zpath = { rootIndex }
+            for _, index in ipairs(node_zpath_from_root(hit, root)) do
+                zpath[#zpath + 1] = index
+            end
+            consider(hit, "getObjByPos:" .. tostring(entry.name), zpath)
         end
-        -- Manual traversal finds nodes on strata the single-root hit test
-        -- does not descend into (PERMANENT containers, popup layers).
-        local stack = { { node = root, depth = 0 } }
+        local stack = { { node = root, depth = 0, zpath = { rootIndex } } }
         local budget = 6000
         while #stack > 0 and budget > 0 do
             budget = budget - 1
             local item = table.remove(stack)
             local node = item.node
             if call(node, "isVisible") ~= false then
-                consider(node, "traverse:" .. tostring(entry.name))
+                consider(node, "traverse:" .. tostring(entry.name), item.zpath)
                 if item.depth < 24 then
                     local count = call(node, "numChildren") or 0
                     for index = 0, math.min(count, 200) - 1 do
                         local child = call(node, "getChildAt", index)
                         if child ~= nil then
-                            stack[#stack + 1] = { node = child, depth = item.depth + 1 }
+                            local childPath = {}
+                            for i = 1, #item.zpath do childPath[i] = item.zpath[i] end
+                            childPath[#childPath + 1] = index
+                            stack[#stack + 1] = {
+                                node = child, depth = item.depth + 1, zpath = childPath,
+                            }
                         end
                     end
+                end
+            end
+        end
+    end
+
+    local hasTouchable = false
+    for _, candidate in ipairs(candidates) do
+        if candidate.touchable then hasTouchable = true; break end
+    end
+    local hasNonMask = false
+    for _, candidate in ipairs(candidates) do
+        if not candidate.mask and (not hasTouchable or candidate.touchable) then
+            hasNonMask = true
+            break
+        end
+    end
+
+    local best = nil
+    for _, candidate in ipairs(candidates) do
+        local eligible = (not hasTouchable or candidate.touchable)
+            and (not hasNonMask or not candidate.mask)
+        if eligible then
+            if best == nil then
+                best = candidate
+            else
+                local above = z_above(candidate, best)
+                local below = z_above(best, candidate)
+                if above or (not below and (candidate.score > best.score
+                    or (candidate.score == best.score and candidate.depth > best.depth))) then
+                    best = candidate
                 end
             end
         end
@@ -10626,7 +10869,7 @@ function events.run(args)
     if since ~= nil then
         for _, entry in ipairs(events.buffer) do
             local seq = type(entry) == "table" and tonumber(entry.seq) or 0
-            if seq > since then
+            if seq >= since then
                 if #selected < limit then
                     selected[#selected + 1] = entry
                 else

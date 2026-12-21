@@ -29,6 +29,7 @@ MiniWorldMCP.register('add_component', with_session(function(args)
     if not comp then
         return make_error("CreateComponent failed; check that component name is valid", "INVALID_PARAMS")
     end
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({ component = Resolver.ComponentMeta(comp) })
 end))
@@ -53,6 +54,7 @@ MiniWorldMCP.register('remove_component', with_session(function(args)
     if not ok then
         return make_error("DeleteComponentByName returned false", "EXEC_FAILED")
     end
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({
         removed = true,
@@ -538,6 +540,7 @@ MiniWorldMCP.register('set_property', with_session(function(args)
 
     local copyIdSynced, copyIdSyncError =
         SyncPrefabCopyId(prefab, args.component_name, args.property_name, args.value)
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({
         applied = {
@@ -643,6 +646,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
                 or {}
         end
 
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
         return make_success({
             added = true,
             index = newIndex,
@@ -679,6 +683,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         end)
         if not ok then return make_error(tostring(result)) end
         if result == false then return make_error("SetItemMemberValue returned false") end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             applied = true,
@@ -704,6 +709,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         if result == false and afterCount >= beforeCount then
             return make_error("RemoveItem returned false", "EXEC_FAILED")
         end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             removed = true,
@@ -730,6 +736,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             end
         end)
         if not ok then return make_error(tostring(clearErr)) end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             cleared = true,

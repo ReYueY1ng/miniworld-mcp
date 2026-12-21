@@ -1038,6 +1038,11 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
             return make_error("resource is not a PREFAB: " .. tostring(uuid), "NOT_FOUND")
         end
     end
+    if requested_kind == "resource" and is_ui_project then
+        return make_error(
+            "UI projects should be deleted with delete_asset kind=ui_project",
+            "INVALID_PARAMS")
+    end
     if requested_kind == "resource" and is_prefab and args.allow_prefab ~= true then
         return make_error("PREFAB resources should be deleted with delete_prefab", "INVALID_PARAMS")
     end

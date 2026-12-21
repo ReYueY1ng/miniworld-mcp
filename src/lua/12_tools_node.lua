@@ -14,6 +14,10 @@ local WalkPrefab = M.WalkPrefab
 local with_session = M.with_session
 local Resolver = M.Resolver
 
+local function mark_prefab_dirty(prefab)
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
+end
+
 MiniWorldMCP.register('add_node', with_session(function(args)
     args = args or {}
 
@@ -53,6 +57,7 @@ MiniWorldMCP.register('add_node', with_session(function(args)
     if args.name and args.name ~= "" then
         node:SetName(args.name)
     end
+    mark_prefab_dirty(prefab)
 
     return make_success({
         node = Resolver.NodeMeta(node),
@@ -82,6 +87,7 @@ MiniWorldMCP.register('remove_node', with_session(function(args)
     if wasRoot then
         prefab.root = nil
     end
+    mark_prefab_dirty(prefab)
 
     return make_success({
         removed = true,
@@ -169,6 +175,7 @@ MiniWorldMCP.register('update_node', with_session(function(args)
         apply("scale", node.SetScale)
     end
 
+    mark_prefab_dirty(prefab)
     return make_success({
         node = Resolver.NodeMeta(node),
         applied = applied,

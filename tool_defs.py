@@ -2092,7 +2092,10 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "since",
                 "int",
                 default=_UNSET,
-                description="poll: only return events with seq > since and drop older ones.",
+                description=(
+                    "poll: only return events with seq >= since (inclusive) and drop older "
+                    "ones; pass an event's seq or next_seq to continue."
+                ),
             ),
             Param(
                 "limit",

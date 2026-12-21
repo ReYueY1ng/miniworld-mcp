@@ -79,6 +79,7 @@ function F.make_prefab(uuid, name)
     return setmetatable({
         uuid = uuid, name = name or "Prefab", uin = 10001, classType = 1,
         root = root, libdir = "lib", dirty = false, forcesave = false,
+        createtime = 1,
     }, Prefab)
 end
 
@@ -299,10 +300,32 @@ def test_node_uuid_survives_save_reload(client: SimpleNamespace) -> None:
         end
         """
     )
+    client.lua.execute("CLOCK = 2000; os.time = function() CLOCK = CLOCK + 1; return CLOCK end")
     saved = _dispatch(client, "save_prefab", {"uuid": "p-stable", "libdir": "lib"})
     assert saved.success is True, saved.result
     assert client.lua.eval("LAST_JSON_DESC.root.uuid") == "p-stable-root"
     assert client.lua.eval("LAST_JSON_DESC.root.children[1].uuid") == "p-stable-child"
+    first_saved_at = saved.result.last_saved_at
+    assert first_saved_at == 2001
+    assert saved.result.dirty is False
+
+    updated = _dispatch(
+        client,
+        "update_node",
+        {"prefab_uuid": "p-stable", "node_path": "0/0", "name": "DirtyChild", "libdir": "lib"},
+    )
+    assert updated.success is True, updated.result
+    listed_dirty = _dispatch(client, "list_prefabs", {"libdir": "lib", "include_unsaved": True})
+    stable_row = next(
+        listed_dirty.result["prefabs"][i]
+        for i in range(1, len(listed_dirty.result["prefabs"]) + 1)
+        if listed_dirty.result["prefabs"][i]["uuid"] == "p-stable"
+    )
+    assert stable_row["dirty"] is True
+    saved_again = _dispatch(client, "save_prefab", {"uuid": "p-stable", "libdir": "lib"})
+    assert saved_again.success is True, saved_again.result
+    assert saved_again.result.dirty is False
+    assert saved_again.result.last_saved_at == 2002
 
     client.lua.execute(
         r"""
@@ -354,6 +377,7 @@ def test_delete_open_prefab_detaches_editor_and_prevents_resurrection(
     )
     assert deleted.success is True, deleted.result
     assert deleted.result.editor_detached is True
+    assert deleted.result.project_lib_cleaned is True
     assert deleted.result.async_save_cancelled is True
     assert client.lua.eval("FAKE_ENGINE.instances.SceneProjectMgr.curProject == nil") is True
     assert (
@@ -434,6 +458,101 @@ def test_delete_resource_ui_project_and_ui_template_fallback(client: SimpleNames
     )
     assert guarded.success is False
     assert guarded.error.code == "NOT_FOUND"
+    prefab_kind = _dispatch(
+        client,
+        "delete_prefab",
+        {"uuid": "ui-proj-3", "confirm": True},
+    )
+    assert prefab_kind.success is False
+    assert prefab_kind.error.code == "NOT_FOUND"
+    resource_kind = _dispatch(
+        client,
+        "delete_resource",
+        {
+            "uuid": "ui-proj-3",
+            "confirm": True,
+            "asset_kind": "resource",
+            "allow_prefab": True,
+        },
+    )
+    assert resource_kind.success is False
+    assert resource_kind.error.code == "INVALID_PARAMS"
+    still_there = _dispatch(client, "list_resources", {"uuid": "ui-proj-3"})
+    assert still_there.success is True, still_there.result
+    assert still_there.result.found is True
+
+
+def test_open_prefab_editor_hides_resource_bag_and_sets_callback(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        local prefab = fixture.make_prefab("p-open-ed", "OpenEd")
+        local spm = FAKE_ENGINE.instances.ScenePrefabMgr
+        spm.LibDB = { lib = { ["p-open-ed"] = prefab } }
+        HIDDEN = {}
+        DISPATCHED = {}
+        HIDEBAG = 0
+        FAKE_ENGINE.instances["SceneProjectMgr"] = {
+            LibDB = { lib = {} },
+            curProject = nil,
+            FindProject = function() return nil end,
+            AddProject = function(self, libdir, p)
+                self.LibDB[libdir] = self.LibDB[libdir] or {}
+                self.LibDB[libdir][p.uuid] = p
+            end,
+            DoOpenProject = function(self, p) self.curProject = p end,
+        }
+        FAKE_ENGINE.instances["SceneEditorUIDataCenter"] = {
+            GetGameType = function() return 1 end,
+            SetToolTypeBeforeEditorPrefab = function() end,
+            SetShowResourceBagAfterEditorPrefab = function() end,
+            SetPrefabEditQuitCallBack = function(self, cb) QUIT_CALLBACK = cb end,
+        }
+        FAKE_ENGINE.instances["SceneEditorMsgHandler"] = {
+            dispatcher = function(self, event, data)
+                DISPATCHED[event] = data or true
+            end,
+        }
+        FAKE_ENGINE.instances["UgcMsgHandler"] = {
+            GetSceneTree = function()
+                return {
+                    dispatcher = function(self, event, data)
+                        DISPATCHED[event] = data or true
+                    end
+                }
+            end,
+        }
+        FAKE_ENGINE.instances["SceneTreeInterface"] = {
+            SetWaitAddNode = function(self, value) WAIT_ADD_NODE = value end,
+        }
+        FAKE_ENGINE.instances["SceneEditorUIInterface"] = {
+            HideBagByModel = function() HIDEBAG = HIDEBAG + 1 end,
+        }
+        FAKE_ENGINE.instances["MiniUIManager"] = {
+            HideUI = function(self, name) HIDDEN[name] = true end,
+            GetUIIsShown = function() return false end,
+        }
+        SceneTreeDefine = { common = { show_scenetree = "show_scenetree" } }
+        SceneEditorUIDef = {
+            common = {
+                enter_scenetree_mode = "enter_scenetree_mode",
+                hide_resource_bag = "hide_resource_bag",
+                Enter_AddObj_Mode = "enter_addobj",
+            },
+            EDIT_MODE = { SCENE_TREE = 2 },
+        }
+        """
+    )
+    opened = _dispatch(client, "open_prefab_editor", {"uuid": "p-open-ed", "libdir": "lib"})
+    assert opened.success is True, opened.result
+    assert opened.result.opened_editor is True
+    assert client.lua.eval("HIDDEN['SceneEditorResourceMainFrameAutoGen']") is True
+    assert client.lua.eval("HIDEBAG") >= 1
+    assert client.lua.eval("DISPATCHED['hide_resource_bag']") is True
+    assert client.lua.eval("DISPATCHED['enter_scenetree_mode'] ~= nil") is True
+    assert client.lua.eval("WAIT_ADD_NODE == nil") is True
+    assert client.lua.eval("type(QUIT_CALLBACK) == 'function'") is True
 
 
 def test_ui_canvas_refreshes_and_nodecount_syncs(client: SimpleNamespace) -> None:
@@ -597,19 +716,37 @@ def _install_fgui_world(client: SimpleNamespace) -> None:
         local mask = make_node("mask", "bg_mask", 0, 0, 1500, 850)
         mask.parent = watermark
         watermark.children[1] = mask
+        local mainFrame = make_node("mainFrame", "mainFrame", 1505, 0, 608, 200)
+        local mainChild = make_node("mainChild", "main", -544, 32, 512, 100)
+        mainChild.parent = mainFrame
+        mainFrame.children[1] = mainChild
+        root.children[1] = mainFrame
+        mainFrame.parent = root
+        local lowBranch = make_node("lowBranch", "LowBranch", 0, 0, 1500, 850)
+        local lowInner = make_node("lowInner", "LowInner", 100, 100, 200, 100)
+        local hint = make_node("hint", "hint", 0, 0, 200, 100, { cls = "GButton" })
+        hint.parent = lowInner
+        lowInner.children[1] = hint
+        lowInner.parent = lowBranch
+        lowBranch.children[1] = lowInner
+        local highBranch = make_node("highBranch", "HighBranch", 0, 0, 1500, 850)
         local card = make_node("card", "Card", 100, 100, 200, 100)
         local title = make_node(
             "title", "title", 10, 10, 80, 20,
             { text = "点击", cls = "GTextField", touchable = false })
         title.parent = card
         card.children[1] = title
+        card.parent = highBranch
+        highBranch.children[1] = card
         FGUI_ROOT = root
         FGUI_CARD = card
         FGUI_TITLE = title
         GRoot = { getInstance = function() return root end }
         local permanent = make_node("perm", "PERMANENT", 0, 0, 1500, 850, { cls = "GRoot" })
-        permanent.children[1] = card
-        card.parent = permanent
+        lowBranch.parent = permanent
+        permanent.children[1] = lowBranch
+        highBranch.parent = permanent
+        permanent.children[2] = highBranch
         local prev_get = GetInst
         GetInst = function(name)
             if name == "MiniUISceneMgr" then
@@ -644,11 +781,18 @@ def test_fgui_global_pos_hit_find_click_target(client: SimpleNamespace) -> None:
     )
     assert card["rect"]["x"] == 100
     assert card["rect"]["y"] == 100
+    frame = next(
+        snap.result["nodes"][i]
+        for i in range(1, len(snap.result["nodes"]) + 1)
+        if snap.result["nodes"][i]["ref"] == "mainFrame"
+    )
+    assert frame["rect"]["x"] == 961
+    assert frame["rect"]["w"] == 512
 
     hit = _dispatch(client, "fgui_hit", {"x": 110, "y": 110})
     assert hit.success is True, hit.result
     assert hit.result.hit is True
-    assert hit.result.node.name != "bg_mask"
+    assert hit.result.node.name == "Card"
     assert hit.result.node.click_target is not None
 
     found = _dispatch(client, "fgui_find", {"text": "点击"})
@@ -716,18 +860,23 @@ def test_fgui_events_since_and_limit(client: SimpleNamespace) -> None:
         r"""
         DISPATCHER_LISTENER(FGUI_ROOT, { getInput = function() return nil end })
         DISPATCHER_LISTENER(FGUI_ROOT, { getInput = function() return nil end })
+        DISPATCHER_LISTENER(FGUI_ROOT, { getInput = function() return nil end })
         """
     )
-    first = _dispatch(client, "fgui_events", {"op": "poll", "limit": 1})
+    first = _dispatch(client, "fgui_events", {"op": "poll", "limit": 2})
     assert first.success is True, first.result
-    assert first.result.returned == 1
+    assert first.result.returned == 2
     assert first.result.has_more is True
     assert first.result["events"][1]["seq"] == 1
-    assert first.result.next_seq == 2
-    second = _dispatch(client, "fgui_events", {"op": "poll", "since": 1, "limit": 10})
+    assert first.result["events"][2]["seq"] == 2
+    assert first.result.next_seq == 3
+    second = _dispatch(
+        client, "fgui_events", {"op": "poll", "since": first.result.next_seq, "limit": 10}
+    )
     assert second.success is True, second.result
     assert second.result.returned == 1
-    assert second.result["events"][1]["seq"] == 2
+    assert second.result["events"][1]["seq"] == 3
+    assert second.result.has_more is False
     third = _dispatch(client, "fgui_events", {"op": "poll", "since": 99})
     assert third.result.returned == 0
 

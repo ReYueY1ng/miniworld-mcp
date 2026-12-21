@@ -235,9 +235,7 @@ function ui.global_pos(obj)
     return { x = x, y = y }
 end
 
----@param obj any
----@return {x:number,y:number,w:number,h:number}
-function ui.rect(obj)
+local function own_rect(obj)
     local pos = ui.global_pos(obj)
     local size = call(obj, "getSize")
     local w, h = 0, 0
@@ -246,6 +244,53 @@ function ui.rect(obj)
         h = size.y or size.height or 0
     end
     return { x = pos.x, y = pos.y, w = w, h = h }
+end
+
+local function rect_union(a, b)
+    if a == nil then return { x = b.x, y = b.y, w = b.w, h = b.h } end
+    local x1 = math.min(a.x, b.x)
+    local y1 = math.min(a.y, b.y)
+    local x2 = math.max(a.x + a.w, b.x + b.w)
+    local y2 = math.max(a.y + a.h, b.y + b.h)
+    return { x = x1, y = y1, w = x2 - x1, h = y2 - y1 }
+end
+
+local function rect_overlap(a, b)
+    local x1 = math.max(a.x, b.x)
+    local y1 = math.max(a.y, b.y)
+    local x2 = math.min(a.x + a.w, b.x + b.w)
+    local y2 = math.min(a.y + a.h, b.y + b.h)
+    local w = math.max(0, x2 - x1)
+    local h = math.max(0, y2 - y1)
+    return w * h
+end
+
+---@param obj any
+---@return {x:number,y:number,w:number,h:number}
+function ui.rect(obj)
+    local own = own_rect(obj)
+    local count = call(obj, "numChildren") or 0
+    if count > 0 then
+        local childUnion = nil
+        for index = 0, math.min(count, 64) - 1 do
+            local child = call(obj, "getChildAt", index)
+            if child ~= nil and ui.is_valid(child)
+                and call(child, "isVisible") ~= false then
+                local childRect = own_rect(child)
+                if childRect.w > 0 and childRect.h > 0 then
+                    childUnion = rect_union(childUnion, childRect)
+                end
+            end
+        end
+        if childUnion ~= nil then
+            local unionArea = childUnion.w * childUnion.h
+            if own.w <= 0 or own.h <= 0
+                or rect_overlap(own, childUnion) < unionArea * 0.5 then
+                return childUnion
+            end
+        end
+    end
+    return own
 end
 
 ---@param obj any
@@ -455,7 +500,32 @@ local function hit_candidate(node)
     if string.find(cls, "Button", 1, true) then score = score + 3 end
     if not mask then score = score + 5 end
     if children == 0 or ui.text(node) ~= "" then score = score + 1 end
-    return { node = node, score = score, depth = depth, rect = rect, reason = "" }
+    return {
+        node = node, score = score, depth = depth, rect = rect,
+        touchable = touchable, mask = mask, zpath = nil, reason = "",
+    }
+end
+
+local function node_zpath_from_root(node, stopRoot)
+    local parts = {}
+    local cursor, guard = node, 0
+    while cursor ~= nil and cursor ~= stopRoot and guard < 64 do
+        local parent = call(cursor, "getParent")
+        if parent == nil then break end
+        local index = call(parent, "getChildIndex", cursor)
+        table.insert(parts, 1, tonumber(index) or 0)
+        cursor = parent
+        guard = guard + 1
+    end
+    return parts
+end
+
+local function z_above(a, b)
+    local pa, pb = a.zpath or {}, b.zpath or {}
+    for index = 1, math.min(#pa, #pb) do
+        if pa[index] ~= pb[index] then return pa[index] > pb[index] end
+    end
+    return #pa > #pb
 end
 
 ---@param x number
@@ -467,45 +537,83 @@ function ui.hit(x, y)
         local root = ui.groot()
         if root ~= nil then roots = { { name = "groot", node = root } } else return nil end
     end
-    local best = nil
-    local function consider(node, reason)
+    local candidates = {}
+    local seen = {}
+    local function consider(node, reason, zpath)
+        if node == nil then return end
         local candidate = hit_candidate(node)
         if candidate == nil then return end
         local r = candidate.rect
         if x < r.x or y < r.y or x > r.x + r.w or y > r.y + r.h then return end
+        local key = ui.uid(node) or tostring(node)
+        if seen[key] then return end
+        seen[key] = true
         candidate.reason = reason
-        if best == nil or candidate.score > best.score
-            or (candidate.score == best.score and candidate.depth > best.depth) then
-            best = candidate
-        end
+        candidate.zpath = zpath or {}
+        candidates[#candidates + 1] = candidate
     end
 
-    local visited = {}
-    for _, entry in ipairs(roots) do
+    for rootIndex, entry in ipairs(roots) do
         local root = entry.node
         local hit = ui.call(root, "getObjByPos", { x = x, y = y })
-        if hit ~= nil and not visited[hit] then
-            visited[hit] = true
-            consider(hit, "getObjByPos:" .. tostring(entry.name))
+        if hit ~= nil then
+            local zpath = { rootIndex }
+            for _, index in ipairs(node_zpath_from_root(hit, root)) do
+                zpath[#zpath + 1] = index
+            end
+            consider(hit, "getObjByPos:" .. tostring(entry.name), zpath)
         end
-        -- Manual traversal finds nodes on strata the single-root hit test
-        -- does not descend into (PERMANENT containers, popup layers).
-        local stack = { { node = root, depth = 0 } }
+        local stack = { { node = root, depth = 0, zpath = { rootIndex } } }
         local budget = 6000
         while #stack > 0 and budget > 0 do
             budget = budget - 1
             local item = table.remove(stack)
             local node = item.node
             if call(node, "isVisible") ~= false then
-                consider(node, "traverse:" .. tostring(entry.name))
+                consider(node, "traverse:" .. tostring(entry.name), item.zpath)
                 if item.depth < 24 then
                     local count = call(node, "numChildren") or 0
                     for index = 0, math.min(count, 200) - 1 do
                         local child = call(node, "getChildAt", index)
                         if child ~= nil then
-                            stack[#stack + 1] = { node = child, depth = item.depth + 1 }
+                            local childPath = {}
+                            for i = 1, #item.zpath do childPath[i] = item.zpath[i] end
+                            childPath[#childPath + 1] = index
+                            stack[#stack + 1] = {
+                                node = child, depth = item.depth + 1, zpath = childPath,
+                            }
                         end
                     end
+                end
+            end
+        end
+    end
+
+    local hasTouchable = false
+    for _, candidate in ipairs(candidates) do
+        if candidate.touchable then hasTouchable = true; break end
+    end
+    local hasNonMask = false
+    for _, candidate in ipairs(candidates) do
+        if not candidate.mask and (not hasTouchable or candidate.touchable) then
+            hasNonMask = true
+            break
+        end
+    end
+
+    local best = nil
+    for _, candidate in ipairs(candidates) do
+        local eligible = (not hasTouchable or candidate.touchable)
+            and (not hasNonMask or not candidate.mask)
+        if eligible then
+            if best == nil then
+                best = candidate
+            else
+                local above = z_above(candidate, best)
+                local below = z_above(best, candidate)
+                if above or (not below and (candidate.score > best.score
+                    or (candidate.score == best.score and candidate.depth > best.depth))) then
+                    best = candidate
                 end
             end
         end

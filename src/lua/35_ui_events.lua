@@ -124,7 +124,7 @@ function events.run(args)
     if since ~= nil then
         for _, entry in ipairs(events.buffer) do
             local seq = type(entry) == "table" and tonumber(entry.seq) or 0
-            if seq > since then
+            if seq >= since then
                 if #selected < limit then
                     selected[#selected + 1] = entry
                 else
