@@ -484,6 +484,17 @@ local function node_is_mask_like(node)
     return false
 end
 
+local function node_is_layer(node)
+    local name = string.lower(ui.name(node) or "")
+    local cls = string.lower(ui.cls(node) or "")
+    if name == "root" or name == "groot" or name == "permanent" or name == "perm" then
+        return true
+    end
+    if name:sub(1, 12) == "fgui_strata_" then return true end
+    if string.find(cls, "groot", 1, true) then return true end
+    return false
+end
+
 local function hit_candidate(node)
     if node == nil or not ui.is_valid(node) then return nil end
     local visible = call(node, "isVisible") ~= false
@@ -502,7 +513,8 @@ local function hit_candidate(node)
     if children == 0 or ui.text(node) ~= "" then score = score + 1 end
     return {
         node = node, score = score, depth = depth, rect = rect,
-        touchable = touchable, mask = mask, zpath = nil, reason = "",
+        touchable = touchable, mask = mask, layer = node_is_layer(node),
+        zpath = nil, reason = "",
     }
 end
 
@@ -601,11 +613,21 @@ function ui.hit(x, y)
         end
     end
 
+    local function eligible(candidate)
+        return (not hasTouchable or candidate.touchable)
+            and (not hasNonMask or not candidate.mask)
+    end
+    local hasNonLayer = false
+    for _, candidate in ipairs(candidates) do
+        if eligible(candidate) and not candidate.layer then
+            hasNonLayer = true
+            break
+        end
+    end
+
     local best = nil
     for _, candidate in ipairs(candidates) do
-        local eligible = (not hasTouchable or candidate.touchable)
-            and (not hasNonMask or not candidate.mask)
-        if eligible then
+        if eligible(candidate) and (not hasNonLayer or not candidate.layer) then
             if best == nil then
                 best = candidate
             else

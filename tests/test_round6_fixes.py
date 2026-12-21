@@ -529,9 +529,11 @@ def test_open_prefab_editor_hides_resource_bag_and_sets_callback(
         FAKE_ENGINE.instances["SceneEditorUIInterface"] = {
             HideBagByModel = function() HIDEBAG = HIDEBAG + 1 end,
         }
+        CLOSED = {}
         FAKE_ENGINE.instances["MiniUIManager"] = {
             HideUI = function(self, name) HIDDEN[name] = true end,
-            GetUIIsShown = function() return false end,
+            CloseUI = function(self, name) CLOSED[name] = true end,
+            GetUIIsShown = function(self, name) return name == "ResourceFrameAutoGen" end,
         }
         SceneTreeDefine = { common = { show_scenetree = "show_scenetree" } }
         SceneEditorUIDef = {
@@ -548,6 +550,8 @@ def test_open_prefab_editor_hides_resource_bag_and_sets_callback(
     assert opened.success is True, opened.result
     assert opened.result.opened_editor is True
     assert client.lua.eval("HIDDEN['SceneEditorResourceMainFrameAutoGen']") is True
+    assert client.lua.eval("HIDDEN['ResourceFrameAutoGen']") is True
+    assert client.lua.eval("CLOSED['ResourceFrameAutoGen']") is True
     assert client.lua.eval("HIDEBAG") >= 1
     assert client.lua.eval("DISPATCHED['hide_resource_bag']") is True
     assert client.lua.eval("DISPATCHED['enter_scenetree_mode'] ~= nil") is True
@@ -747,6 +751,10 @@ def _install_fgui_world(client: SimpleNamespace) -> None:
         permanent.children[1] = lowBranch
         highBranch.parent = permanent
         permanent.children[2] = highBranch
+        local tooltip = make_node("tooltip", "FGUI_STRATA_TOOLTIP", 0, 0, 1500, 850)
+        tooltip.parent = permanent
+        permanent.children[3] = tooltip
+        FGUI_TOOLTIP = tooltip
         local prev_get = GetInst
         GetInst = function(name)
             if name == "MiniUISceneMgr" then
@@ -794,6 +802,9 @@ def test_fgui_global_pos_hit_find_click_target(client: SimpleNamespace) -> None:
     assert hit.result.hit is True
     assert hit.result.node.name == "Card"
     assert hit.result.node.click_target is not None
+    empty_hit = _dispatch(client, "fgui_hit", {"x": 1490, "y": 840})
+    assert empty_hit.success is True, empty_hit.result
+    assert empty_hit.result.hit is True
 
     found = _dispatch(client, "fgui_find", {"text": "点击"})
     assert found.success is True, found.result

@@ -1004,15 +1004,23 @@ MiniWorldMCP.register('open_prefab_editor', with_session(function(args)
     end
     local okUIMgr, uiMgr = pcall(getInst, "MiniUIManager")
     if okUIMgr and type(uiMgr) == "table" then
-        if type(uiMgr.HideUI) == "function" then
-            pcall(function() uiMgr:HideUI("SceneEditorResourceMainFrameAutoGen") end)
-        end
-        if type(uiMgr.CloseUI) == "function" then
-            local okShown, shown = pcall(function()
-                return uiMgr:GetUIIsShown("SceneEditorResourceMainFrameAutoGen")
-            end)
-            if okShown and shown == true then
-                pcall(function() uiMgr:CloseUI("SceneEditorResourceMainFrameAutoGen") end)
+        for _, frameName in ipairs({
+            "SceneEditorResourceMainFrameAutoGen",
+            "ResourceFrameAutoGen",
+            "ResourceSidebarAutoGen",
+        }) do
+            if type(uiMgr.HideUI) == "function" then
+                pcall(function() uiMgr:HideUI(frameName) end)
+            end
+            if type(uiMgr.CloseUI) == "function" then
+                local shown = true
+                if type(uiMgr.GetUIIsShown) == "function" then
+                    local okShown, value = pcall(function() return uiMgr:GetUIIsShown(frameName) end)
+                    if okShown then shown = value == true end
+                end
+                if shown then
+                    pcall(function() uiMgr:CloseUI(frameName) end)
+                end
             end
         end
     end
