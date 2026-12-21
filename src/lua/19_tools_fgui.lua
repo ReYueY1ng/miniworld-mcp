@@ -10,6 +10,7 @@
 local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
 local make_error = M.make_error
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register("fgui_session", function(args)
     return make_success(M.ui_session.status())
@@ -46,7 +47,7 @@ MiniWorldMCP.register("fgui_find", function(args)
         end
     end
     local matches = M.ui.find(args, root)
-    return make_success({ matches = matches, count = #matches })
+    return make_success({ matches = JsonArray(matches), count = #matches })
 end)
 
 MiniWorldMCP.register("fgui_act", function(args)

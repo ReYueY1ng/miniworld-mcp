@@ -235,6 +235,60 @@ local function ArrayMeta(property, includeCustomDef)
     return meta
 end
 
+local function IsCustomDataArrayItem(property, item)
+    if property and ScriptParamType and property.itemtype == ScriptParamType.CustomData then
+        return true
+    end
+    if type(item) == "table" and item.__type__ == "CustomData" then
+        return true
+    end
+    if type(item) == "table" and item.GetType then
+        local customType = SceneTreeDefine and SceneTreeDefine.DataType
+            and SceneTreeDefine.DataType.CustomData
+            and SceneTreeDefine.DataType.CustomData.type
+        local ok, itemType = pcall(function() return item:GetType() end)
+        if ok and customType ~= nil and itemType == customType then return true end
+    end
+    return false
+end
+
+local function ApplyItemMembers(property, index, value)
+    if type(value) ~= "table" then return true, {} end
+    local applied = {}
+    for key, memberValue in pairs(value) do
+        local ok, result = pcall(function()
+            return property:SetItemMemberValue(index, key, memberValue)
+        end)
+        if not ok then return false, tostring(result), applied end
+        if result == false then
+            return false, "SetItemMemberValue returned false for member: " .. tostring(key), applied
+        end
+        applied[#applied + 1] = tostring(key)
+    end
+    table.sort(applied)
+    return true, applied
+end
+
+local function SetArrayItemPlainValue(property, index, item, value)
+    if IsCustomDataArrayItem(property, item) and type(value) == "table" then
+        return ApplyItemMembers(property, index, value)
+    end
+    if property.SetItemValue then
+        local ok, result = pcall(function()
+            return property:SetItemValue(index, value)
+        end)
+        if not ok then return false, tostring(result) end
+        return true, {}
+    end
+    if type(item) == "table" and item.SetValue then
+        local ok, result = pcall(function() return item:SetValue(value) end)
+        if not ok then return false, tostring(result) end
+        if result == false then return false, "item:SetValue returned false" end
+        return true, {}
+    end
+    return false, "array item does not support plain value assignment"
+end
+
 local function ValidateArrayIndex(index, required, maxIndex, displayLength)
     if index == nil then
         if required then return nil, "index required" end
@@ -576,24 +630,22 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         end
 
         local valueApplied = false
+        local appliedMembers = {}
         if args.value ~= nil then
-            local appliedOk, appliedErr = pcall(function()
-                if property.SetItemValue then
-                    return property:SetItemValue(newIndex, args.value)
-                end
-                if type(itemOrErr) == "table" and itemOrErr.SetValue then
-                    return itemOrErr:SetValue(args.value)
-                end
-                error("array item does not support plain value assignment")
-            end)
-            if not appliedOk then return make_error(tostring(appliedErr)) end
+            local appliedOk, appliedOrErr, partial = SetArrayItemPlainValue(
+                property, newIndex, itemOrErr, args.value)
+            if not appliedOk then return make_error(tostring(appliedOrErr)) end
             valueApplied = true
+            appliedMembers = (type(partial) == "table" and partial)
+                or (type(appliedOrErr) == "table" and appliedOrErr)
+                or {}
         end
 
         return make_success({
             added = true,
             index = newIndex,
             value_applied = valueApplied,
+            applied_members = JsonArray(appliedMembers),
             item = {
                 index = newIndex,
                 type = type(itemOrErr) == "table" and itemOrErr.__type__ or type(itemOrErr),

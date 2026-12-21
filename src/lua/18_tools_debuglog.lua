@@ -12,6 +12,7 @@ local make_error = M.make_error
 local SanitizeForJson = M.SanitizeForJson
 local safe_instance = M.safe_instance
 local tool_unavailable = M.tool_unavailable
+local JsonArray = M.JsonArray
 
 local LOG_LEVEL_PRINT = 1
 local LOG_LEVEL_WARN = 2
@@ -82,7 +83,7 @@ local function ProcessScriptHistory(history, objid, cmpid, cmpName, entries)
                 cmp_name = cmpName,
                 script_type = "script",
                 funcid = "script",
-                entries = itemEntries,
+                entries = JsonArray(itemEntries),
             }
         end
     end
@@ -143,7 +144,7 @@ local function ProcessTriggerHistory(history, funcid, objid, cmpid, cmpName, scr
                 script_type = scriptType,
                 funcid = funcid,
                 event = SanitizeForJson(hist.event),
-                entries = itemEntries,
+                entries = JsonArray(itemEntries),
                 timestamp = hist.ti,
             }
         end
@@ -204,7 +205,7 @@ local function FlattenDebugCache(cache, headTitle)
                                 cmp_name = cmpName,
                                 script_type = "unhandled",
                                 funcid = "raw",
-                                entries = {},
+                                entries = JsonArray({}),
                                 _raw_keys = rawKeys,
                             }
                         end
@@ -248,7 +249,7 @@ MiniWorldMCP.register('read_debug_log', function(args)
     local cache = ScriptLog:GetDebugCache()
     if not cache then
         return make_success({
-            entries = {},
+            entries = JsonArray({}),
             total = 0,
             debug_enabled = true,
             note = "No debug cache data available. Trigger some events first.",
@@ -338,14 +339,14 @@ MiniWorldMCP.register('read_debug_log', function(args)
     end
 
     local result = {
-        entries = out,
+        entries = JsonArray(out),
         total = total,
         returned = #out,
         debug_enabled = true,
         script_type = scriptType,
     }
     if cacheKeys ~= nil then
-        result._debug_cache_keys = cacheKeys
+        result._debug_cache_keys = JsonArray(cacheKeys)
     end
     return make_success(result)
 end)

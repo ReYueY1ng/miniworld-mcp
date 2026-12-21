@@ -885,3 +885,13 @@ def test_request_manager_reports_incomplete_image_chunks(app_context: Any) -> No
     assert reply["success"] is True
     assert "image transfer incomplete" in reply["result"]["inline_error"]
     assert "image_base64" not in reply["result"]
+
+
+def test_fgui_find_empty_matches_is_marked_as_array(client: SimpleNamespace) -> None:
+    _install_fake_ui(client)
+
+    result = _dispatch(client, "fgui_find", {"name": "no-such-node"})
+
+    assert result.success is True, result.result
+    assert result.result.matches["__mcp_empty_array"] is True
+    assert result.result.count == 0

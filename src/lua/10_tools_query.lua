@@ -75,7 +75,9 @@ end)
 MiniWorldMCP.register('get_cur_map_mods', function(args)
     local modsMgr, uerr = safe_instance("ModPacksDataManager", "ModPacksDataManager not available")
     if not modsMgr or not modsMgr.GetMapStoreMods then return tool_unavailable(uerr) end
-    return make_success(modsMgr:GetMapStoreMods())
+    local mods = modsMgr:GetMapStoreMods()
+    if type(mods) ~= "table" then mods = {} end
+    return make_success(JsonArray(mods))
 end)
 
 MiniWorldMCP.register('save_component_code', function(args)

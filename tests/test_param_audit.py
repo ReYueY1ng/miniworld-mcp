@@ -223,6 +223,15 @@ function F.add_array(node, recorder)
         if self.value[index] then self.value[index].value = value end
         return true
     end
+    function property:SetItemMemberValue(index, key, value)
+        recorder.members = recorder.members or {}
+        recorder.members[key] = value
+        if self.value[index] then
+            self.value[index].value = self.value[index].value or {}
+            self.value[index].value[key] = value
+        end
+        return true
+    end
     node.components[1].properties[#node.components[1].properties + 1] = property
     return property
 end
@@ -297,7 +306,7 @@ def test_array_op_add_applies_value(client: SimpleNamespace) -> None:
 
     assert result.success is True, result.result
     assert result.result.value_applied is True
-    assert recorder.set_value.speed == 9
+    assert recorder.members.speed == 9
     assert result.result.array.total == 1
 
 

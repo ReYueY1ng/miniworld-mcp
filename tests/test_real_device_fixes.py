@@ -1075,6 +1075,11 @@ def test_empty_lua_arrays_are_marked_and_normalized(client: SimpleNamespace) -> 
             "events": {},
             "children": {},
             "components": {},
+            "entries": {},
+            "_debug_cache_keys": {},
+            "matches": {},
+            "issues": {},
+            "infos": {},
             "node": {"uuid": "n1", "components": {}},
             "schema": {"components": {}},
         }
@@ -1084,8 +1089,35 @@ def test_empty_lua_arrays_are_marked_and_normalized(client: SimpleNamespace) -> 
     assert normalized["events"] == []
     assert normalized["children"] == []
     assert normalized["components"] == []
+    assert normalized["entries"] == []
+    assert normalized["_debug_cache_keys"] == []
+    assert normalized["matches"] == []
+    assert normalized["issues"] == []
+    assert normalized["infos"] == []
     assert normalized["node"]["components"] == []
     assert normalized["schema"]["components"] == {}
+
+
+def test_empty_array_handlers_mark_empty_lists(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        FAKE_ENGINE.instances["ModPacksDataManager"] = {
+            GetMapStoreMods = function() return {} end,
+        }
+        FAKE_ENGINE.instances["ScriptLog"] = {
+            IsOpenDebug = function() return true end,
+            GetDebugCache = function() return nil end,
+        }
+        """
+    )
+
+    mods = _dispatch(client, "get_cur_map_mods", {})
+    assert mods.success is True, mods.result
+    assert mods.result["__mcp_empty_array"] is True
+
+    log = _dispatch(client, "read_debug_log", {})
+    assert log.success is True, log.result
+    assert log.result.entries["__mcp_empty_array"] is True
 
 
 def test_restart_reloads_prefabs_from_scene_tree_file_mgr(
@@ -1641,6 +1673,9 @@ def test_close_ui_project_waits_for_pending_close_and_closes_view(
     assert closed.success is True, closed.result
     assert closed.result.closed is True
     assert closed.result.waited_for_close is True
+    assert closed.result.saved is True
+    assert closed.result.uiid == "ui-open"
+    assert closed.result.editor_closed is False
     assert client.lua.globals().CLOSE_CALLS == 1
 
     client.lua.execute(
@@ -1857,6 +1892,193 @@ def test_create_prefab_empty_saves_and_registers_a_resource(client: SimpleNamesp
     assert created.result.saved is True
     assert created.result.resource_created is True
     assert client.lua.globals().SAVE_CALLS == 1
+
+
+def test_array_op_add_custom_data_writes_members_and_keeps_defaults(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        ARRAY_CALLS = { set_item_value = 0, members = {} }
+        local item = {
+            __type__ = "CustomData",
+            value = {
+                material = "default", alpha = 1, matTemplate = 77,
+                color = { r = 1, g = 2, b = 3 }, pureColor = true,
+            },
+        }
+        local prop = { name = "items", __type__ = "Array", itemtype = 28, value = {} }
+        function prop:GetItems() return self.value end
+        function prop:GetItemtype() return self.itemtype end
+        function prop:CreateItem(index, replace)
+            if index then
+                if self.value[index] and replace then self.value[index] = item
+                else table.insert(self.value, index, item) end
+            else
+                self.value[#self.value + 1] = item
+            end
+            return item
+        end
+        function prop:SetItemValue(index, value)
+            ARRAY_CALLS.set_item_value = ARRAY_CALLS.set_item_value + 1
+            if self.value[index] then self.value[index].value = value end
+            return true
+        end
+        function prop:SetItemMemberValue(index, key, value)
+            local target = self.value[index]
+            if not target then return false end
+            target.value[key] = value
+            ARRAY_CALLS.members[key] = value
+            return true
+        end
+        ARRAY_PROP = prop
+        """
+    )
+    _install_resource_prefab(client, client.lua.globals().ARRAY_PROP)
+
+    added = client.mw.dispatch(
+        "array_op",
+        client.lua.eval(
+            "{ prefab_uuid = 'p-arr', node_uuid = 'n-root', "
+            "  component_name = 'Script', property_name = 'items', action = 'add', "
+            "  value = { material = 'stone', alpha = 0.25 } }"
+        ),
+    )
+    assert added.success is True, added.result
+    assert added.result.value_applied is True
+    assert client.lua.globals().ARRAY_CALLS.set_item_value == 0
+    assert client.lua.globals().ARRAY_CALLS.members["material"] == "stone"
+    assert client.lua.globals().ARRAY_CALLS.members["alpha"] == 0.25
+    item_value = added.result["item"]["value"]
+    assert item_value["matTemplate"] == 77
+    assert item_value["pureColor"] is True
+    assert item_value["color"]["b"] == 3
+
+    updated = _dispatch(
+        client,
+        "array_op",
+        {
+            "prefab_uuid": "p-arr",
+            "node_uuid": "n-root",
+            "component_name": "Script",
+            "property_name": "items",
+            "action": "set_member",
+            "index": 1,
+            "member_name": "alpha",
+            "value": 0.5,
+        },
+    )
+    assert updated.success is True, updated.result
+    assert client.lua.globals().ARRAY_CALLS.members["alpha"] == 0.5
+
+
+def test_bridge_maps_ai_capacity_and_official_prefab_nil_errors(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        package.preload["luascript.ugc.mcp.tools.AITreeTools"] = function()
+            return {
+                add_ai_node = {
+                    name = "add_ai_node",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "parent has no available slot for this relation",
+                            data = {
+                                code = "AI_TREE_CHILD_CAPACITY",
+                                message = "parent has no available slot for this relation",
+                                max_children = 1,
+                            },
+                        } }
+                    end,
+                },
+            }
+        end
+        package.preload["luascript.ugc.mcp.tools.PrefabTemplateTools"] = function()
+            return {
+                create_official_prefab_copy = {
+                    name = "create_official_prefab_copy",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "create prefab returned nil",
+                        } }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    ai = _dispatch(
+        client,
+        "add_ai_node",
+        {
+            "tree_uuid": "tree-1",
+            "expected_revision": "rev-1",
+            "node_type_id": 1,
+            "relation": "child",
+            "parent_uuid": "parent-1",
+        },
+    )
+    assert ai.success is False
+    assert ai.error.code == "VALIDATION_FAILED"
+    assert "max_children=1" in ai.error.message
+    assert ai.error.upstream_code == "AI_TREE_CHILD_CAPACITY"
+
+    official = _dispatch(
+        client, "create_official_prefab_copy", {"resource_name": "no_such_official_xyz"}
+    )
+    assert official.success is False
+    assert official.error.code == "NOT_FOUND"
+    assert "no_such_official_xyz" in official.error.message
+
+
+def test_bridge_localizes_ai_node_catalog_names_and_descriptions(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        function GetS(id)
+            if id == 0 then return "受击事件" end
+            if id == 9401001 then return "当此单位被攻击时" end
+            return ""
+        end
+        package.preload["luascript.ugc.mcp.tools.AITreeTools"] = function()
+            local function node()
+                return { node_type_id = 100001, name = 0, description = 9401001 }
+            end
+            return {
+                list_ai_node_types = {
+                    name = "list_ai_node_types",
+                    run = function() return { node_types = { node() }, total = 1 } end,
+                },
+                get_ai_node_schema = {
+                    name = "get_ai_node_schema",
+                    run = function()
+                        local n = node()
+                        n.parameters = { { name = 0, description = 9401001 } }
+                        return { node_type_id = 100001, schema = n }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    listed = _dispatch(client, "list_ai_node_types", {})
+    assert listed.success is True, listed.result
+    entry = listed.result.node_types[1]
+    assert entry.name == "受击事件"
+    assert entry.description == "当此单位被攻击时"
+
+    schema = _dispatch(client, "get_ai_node_schema", {"node_type_id": 100001})
+    assert schema.success is True, schema.result
+    assert schema.result.schema.name == "受击事件"
+    assert schema.result.schema.description == "当此单位被攻击时"
+    assert schema.result.schema.parameters[1].name == "受击事件"
+    assert schema.result.schema.parameters[1].description == "当此单位被攻击时"
 
 
 def _install_empty_resource_index(client: SimpleNamespace) -> None:

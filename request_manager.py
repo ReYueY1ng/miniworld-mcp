@@ -124,6 +124,11 @@ EMPTY_ARRAY_KEYS = frozenset(
         "aliasIds",
         "sources",
         "deleted_paths",
+        "entries",
+        "_debug_cache_keys",
+        "matches",
+        "issues",
+        "infos",
     }
 )
 

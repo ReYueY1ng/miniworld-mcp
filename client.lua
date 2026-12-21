@@ -922,7 +922,9 @@ end)
 MiniWorldMCP.register('get_cur_map_mods', function(args)
     local modsMgr, uerr = safe_instance("ModPacksDataManager", "ModPacksDataManager not available")
     if not modsMgr or not modsMgr.GetMapStoreMods then return tool_unavailable(uerr) end
-    return make_success(modsMgr:GetMapStoreMods())
+    local mods = modsMgr:GetMapStoreMods()
+    if type(mods) ~= "table" then mods = {} end
+    return make_success(JsonArray(mods))
 end)
 
 MiniWorldMCP.register('save_component_code', function(args)
@@ -2510,6 +2512,60 @@ local function ArrayMeta(property, includeCustomDef)
     return meta
 end
 
+local function IsCustomDataArrayItem(property, item)
+    if property and ScriptParamType and property.itemtype == ScriptParamType.CustomData then
+        return true
+    end
+    if type(item) == "table" and item.__type__ == "CustomData" then
+        return true
+    end
+    if type(item) == "table" and item.GetType then
+        local customType = SceneTreeDefine and SceneTreeDefine.DataType
+            and SceneTreeDefine.DataType.CustomData
+            and SceneTreeDefine.DataType.CustomData.type
+        local ok, itemType = pcall(function() return item:GetType() end)
+        if ok and customType ~= nil and itemType == customType then return true end
+    end
+    return false
+end
+
+local function ApplyItemMembers(property, index, value)
+    if type(value) ~= "table" then return true, {} end
+    local applied = {}
+    for key, memberValue in pairs(value) do
+        local ok, result = pcall(function()
+            return property:SetItemMemberValue(index, key, memberValue)
+        end)
+        if not ok then return false, tostring(result), applied end
+        if result == false then
+            return false, "SetItemMemberValue returned false for member: " .. tostring(key), applied
+        end
+        applied[#applied + 1] = tostring(key)
+    end
+    table.sort(applied)
+    return true, applied
+end
+
+local function SetArrayItemPlainValue(property, index, item, value)
+    if IsCustomDataArrayItem(property, item) and type(value) == "table" then
+        return ApplyItemMembers(property, index, value)
+    end
+    if property.SetItemValue then
+        local ok, result = pcall(function()
+            return property:SetItemValue(index, value)
+        end)
+        if not ok then return false, tostring(result) end
+        return true, {}
+    end
+    if type(item) == "table" and item.SetValue then
+        local ok, result = pcall(function() return item:SetValue(value) end)
+        if not ok then return false, tostring(result) end
+        if result == false then return false, "item:SetValue returned false" end
+        return true, {}
+    end
+    return false, "array item does not support plain value assignment"
+end
+
 local function ValidateArrayIndex(index, required, maxIndex, displayLength)
     if index == nil then
         if required then return nil, "index required" end
@@ -2851,24 +2907,22 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         end
 
         local valueApplied = false
+        local appliedMembers = {}
         if args.value ~= nil then
-            local appliedOk, appliedErr = pcall(function()
-                if property.SetItemValue then
-                    return property:SetItemValue(newIndex, args.value)
-                end
-                if type(itemOrErr) == "table" and itemOrErr.SetValue then
-                    return itemOrErr:SetValue(args.value)
-                end
-                error("array item does not support plain value assignment")
-            end)
-            if not appliedOk then return make_error(tostring(appliedErr)) end
+            local appliedOk, appliedOrErr, partial = SetArrayItemPlainValue(
+                property, newIndex, itemOrErr, args.value)
+            if not appliedOk then return make_error(tostring(appliedOrErr)) end
             valueApplied = true
+            appliedMembers = (type(partial) == "table" and partial)
+                or (type(appliedOrErr) == "table" and appliedOrErr)
+                or {}
         end
 
         return make_success({
             added = true,
             index = newIndex,
             value_applied = valueApplied,
+            applied_members = JsonArray(appliedMembers),
             item = {
                 index = newIndex,
                 type = type(itemOrErr) == "table" and itemOrErr.__type__ or type(itemOrErr),
@@ -6917,6 +6971,7 @@ local make_error = M.make_error
 local SanitizeForJson = M.SanitizeForJson
 local safe_instance = M.safe_instance
 local tool_unavailable = M.tool_unavailable
+local JsonArray = M.JsonArray
 
 local LOG_LEVEL_PRINT = 1
 local LOG_LEVEL_WARN = 2
@@ -6987,7 +7042,7 @@ local function ProcessScriptHistory(history, objid, cmpid, cmpName, entries)
                 cmp_name = cmpName,
                 script_type = "script",
                 funcid = "script",
-                entries = itemEntries,
+                entries = JsonArray(itemEntries),
             }
         end
     end
@@ -7048,7 +7103,7 @@ local function ProcessTriggerHistory(history, funcid, objid, cmpid, cmpName, scr
                 script_type = scriptType,
                 funcid = funcid,
                 event = SanitizeForJson(hist.event),
-                entries = itemEntries,
+                entries = JsonArray(itemEntries),
                 timestamp = hist.ti,
             }
         end
@@ -7109,7 +7164,7 @@ local function FlattenDebugCache(cache, headTitle)
                                 cmp_name = cmpName,
                                 script_type = "unhandled",
                                 funcid = "raw",
-                                entries = {},
+                                entries = JsonArray({}),
                                 _raw_keys = rawKeys,
                             }
                         end
@@ -7153,7 +7208,7 @@ MiniWorldMCP.register('read_debug_log', function(args)
     local cache = ScriptLog:GetDebugCache()
     if not cache then
         return make_success({
-            entries = {},
+            entries = JsonArray({}),
             total = 0,
             debug_enabled = true,
             note = "No debug cache data available. Trigger some events first.",
@@ -7243,14 +7298,14 @@ MiniWorldMCP.register('read_debug_log', function(args)
     end
 
     local result = {
-        entries = out,
+        entries = JsonArray(out),
         total = total,
         returned = #out,
         debug_enabled = true,
         script_type = scriptType,
     }
     if cacheKeys ~= nil then
-        result._debug_cache_keys = cacheKeys
+        result._debug_cache_keys = JsonArray(cacheKeys)
     end
     return make_success(result)
 end)
@@ -10435,6 +10490,7 @@ do
 local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
 local make_error = M.make_error
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register("fgui_session", function(args)
     return make_success(M.ui_session.status())
@@ -10471,7 +10527,7 @@ MiniWorldMCP.register("fgui_find", function(args)
         end
     end
     local matches = M.ui.find(args, root)
-    return make_success({ matches = matches, count = #matches })
+    return make_success({ matches = JsonArray(matches), count = #matches })
 end)
 
 MiniWorldMCP.register("fgui_act", function(args)
@@ -18183,6 +18239,12 @@ local function mapped_with_upstream(message, mapped, business_code, code)
 end
 
 local function map_business_failure(upper_business, lower_message)
+    if contains(upper_business, "CHILD_CAPACITY") or contains(lower_message, "no available slot") then
+        return "VALIDATION_FAILED"
+    end
+    if contains(lower_message, "create prefab returned nil") then
+        return "NOT_FOUND"
+    end
     if contains(upper_business, "REVISION") or contains(lower_message, "revision") then
         return "REVISION_MISMATCH"
     end
@@ -18253,14 +18315,30 @@ local function rpc_error_result(err)
 
     local raw_code = code == nil and "" or tostring(code)
     local business_text = business_code == nil and "" or tostring(business_code)
+    local upper_business = string.upper(business_text)
+    local lower_message = string.lower(message)
+    if contains(upper_business, "CHILD_CAPACITY") or contains(lower_message, "no available slot") then
+        local details = {}
+        if type(data) == "table" then
+            for key, value in pairs(data) do
+                if key ~= "code" and key ~= "message"
+                    and (type(value) == "number" or type(value) == "string" or type(value) == "boolean") then
+                    details[#details + 1] = tostring(key) .. "=" .. tostring(value)
+                end
+            end
+        end
+        if #details > 0 then
+            table.sort(details)
+            message = message .. " (" .. table.concat(details, ", ") .. ")"
+        end
+    end
+
     local mapped = RPC_CODE_MAP[raw_code] or RPC_CODE_MAP[business_text]
     if mapped ~= nil then
         return mapped_with_upstream(message, mapped, business_code, code)
     end
 
     local upper_code = string.upper(raw_code)
-    local upper_business = string.upper(business_text)
-    local lower_message = string.lower(message)
     local revision = contains(upper_code, "REVISION")
         or contains(upper_business, "REVISION")
         or contains(lower_message, "revision")
@@ -18589,6 +18667,89 @@ local function NormalizeCapabilityPayload(result)
                 result.notes[i] = string.gsub(note, "wait_resource_saved", "wait_saved")
             end
         end
+    end
+end
+
+local function LocalizeAiText(value)
+    local numeric = nil
+    if type(value) == "number" then
+        numeric = value
+    elseif type(value) == "string" and value:match("^%-?%d+$") then
+        numeric = tonumber(value)
+    end
+    if numeric == nil then return value end
+    local gets = rawget(_G, "GetS")
+    if type(gets) ~= "function" then return value end
+    local ok, text = pcall(gets, numeric)
+    if ok and type(text) == "string" and text ~= "" then return text end
+    return value
+end
+
+local function AiNodeCfg(node_type_id)
+    if node_type_id == nil then return nil end
+    local mgr = nil
+    local getter = rawget(_G, "GetInst")
+    if type(getter) == "function" then
+        local ok, value = pcall(getter, "AIBlockCfgMgr")
+        if ok then mgr = value end
+    end
+    if not mgr then
+        local ugcGetter = rawget(_G, "UGCGetInst")
+        if type(ugcGetter) == "function" then
+            local ok, value = pcall(ugcGetter, "AIBlockCfgMgr")
+            if ok then mgr = value end
+        end
+    end
+    if type(mgr) ~= "table" or type(mgr.GetBlocDataByID) ~= "function" then return nil end
+    local ok, cfg = pcall(function() return mgr:GetBlocDataByID(node_type_id) end)
+    if ok and type(cfg) == "table" then return cfg end
+    return nil
+end
+
+local function LocalizeAiNodeEntry(entry)
+    if type(entry) ~= "table" then return end
+    local raw_name = entry.name
+    if type(raw_name) == "number"
+        or (type(raw_name) == "string" and raw_name:match("^%-?%d+$")) then
+        local translated = LocalizeAiText(raw_name)
+        local name_text = type(translated) == "string" and translated ~= "" and translated or nil
+        if not name_text then
+            local cfg = AiNodeCfg(entry.node_type_id)
+            if type(cfg) == "table" then
+                for _, key in ipairs({ "defName", "name", "Name" }) do
+                    local value = cfg[key]
+                    if type(value) == "string" and value ~= "" then
+                        name_text = value
+                        break
+                    end
+                end
+            end
+        end
+        if name_text then entry.name = name_text end
+    end
+    if entry.description ~= nil then
+        entry.description = LocalizeAiText(entry.description)
+    end
+    if type(entry.parameters) == "table" then
+        for _, parameter in ipairs(entry.parameters) do
+            if type(parameter) == "table" then
+                if parameter.name ~= nil then parameter.name = LocalizeAiText(parameter.name) end
+                if parameter.description ~= nil then
+                    parameter.description = LocalizeAiText(parameter.description)
+                end
+            end
+        end
+    end
+end
+
+local function LocalizeAiCatalogResult(name, result)
+    if type(result) ~= "table" then return end
+    if name == "list_ai_node_types" then
+        for _, entry in ipairs(result.node_types or {}) do LocalizeAiNodeEntry(entry) end
+    elseif name == "get_ai_node_schema" then
+        LocalizeAiNodeEntry(result.schema)
+    elseif name == "get_ai_tree" and type(result.schemas) == "table" then
+        for _, schema in pairs(result.schemas) do LocalizeAiNodeEntry(schema) end
     end
 end
 
@@ -19079,6 +19240,8 @@ local function make_handler(name, entry)
                                     closed = true,
                                     saved = true,
                                     editor_closed = true,
+                                    pending_close = false,
+                                    waited_for_close = true,
                                     uiid = args.uiid,
                                 }))
                             end)
@@ -19106,6 +19269,10 @@ local function make_handler(name, entry)
                 if checked ~= result then return checked end
             elseif name == "list_prefab_capabilities" then
                 NormalizeCapabilityPayload(result)
+            end
+            if name == "list_ai_node_types" or name == "get_ai_node_schema"
+                or name == "get_ai_tree" then
+                LocalizeAiCatalogResult(name, result)
             end
             if entry.module == UI_TOOL_MODULE and name ~= "get_ui_tree" then
                 NormalizeUiNodePayload(result)
@@ -19161,11 +19328,18 @@ local function make_handler(name, entry)
                                 return
                             end
                             local body = type(result) == "table" and result or {}
-                            local resultTable = type(body.result) == "table" and body.result or {}
-                            resultTable.closed = true
-                            resultTable.pending_close = false
-                            resultTable.waited_for_close = true
-                            reply(make_success(resultTable))
+                            local base = type(body.result) == "table" and body.result or body
+                            local merged = {}
+                            if type(base) == "table" then
+                                for key, value in pairs(base) do merged[key] = value end
+                            end
+                            merged.closed = true
+                            merged.pending_close = false
+                            merged.waited_for_close = true
+                            if merged.saved == nil then merged.saved = true end
+                            if merged.editor_closed == nil then merged.editor_closed = false end
+                            if merged.uiid == nil then merged.uiid = args.uiid end
+                            reply(make_success(merged))
                         end)
                         if not okStart or started == false then
                             reply(make_error("close worker failed to start: "
@@ -19174,10 +19348,14 @@ local function make_handler(name, entry)
                     end,
                 }
             end
-            if type(result.result) == "table" then
-                result.result.closed = false
-                result.result.pending_close = true
-                result.result.waited_for_close = false
+            if type(result) == "table" then
+                local resultTable = type(result.result) == "table" and result.result or result
+                resultTable.closed = false
+                resultTable.pending_close = true
+                resultTable.waited_for_close = false
+                if resultTable.saved == nil then resultTable.saved = true end
+                if resultTable.editor_closed == nil then resultTable.editor_closed = false end
+                if resultTable.uiid == nil then resultTable.uiid = args.uiid end
             end
         end
         if type(result) == "table" and result.__rpc_error ~= nil then
@@ -19203,6 +19381,15 @@ local function make_handler(name, entry)
                 end
             end
             local mapped = rpc_error_result(result.__rpc_error)
+            if name == "create_official_prefab_copy" and type(mapped) == "table"
+                and type(mapped.error) == "table" and mapped.error.code == "NOT_FOUND"
+                and contains(string.lower(mapped.error.message or ""), "create prefab returned nil") then
+                local resource_name = tostring(args and args.resource_name or "")
+                local customize = make_error("official prefab not found: " .. resource_name, "NOT_FOUND")
+                customize.error.upstream_code = mapped.error.upstream_code or "APP_ERROR"
+                customize.error.upstream_message = mapped.error.message
+                mapped = customize
+            end
             if name == "finalize_ai_tree" and type(mapped) == "table" then
                 local message = tostring(mapped.result or "")
                 if string.find(string.lower(message), "ai tree validation failed", 1, true) then
