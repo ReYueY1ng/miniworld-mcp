@@ -1,0 +1,2 @@
+Syntax check passed (luac5.1 ok).
+client.lua is up to date (no changes)
