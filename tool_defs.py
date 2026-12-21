@@ -369,6 +369,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 description="Max component entries (1-1000); total reports the match count.",
             ),
             Param(
+                "offset",
+                "int",
+                default=_UNSET,
+                description="Zero-based offset into the sorted component list (default 0).",
+            ),
+            Param(
                 "include_schema",
                 "bool",
                 default=False,
@@ -1422,6 +1428,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 description="Save even if validation fails.",
             ),
             Param("wait_saved", "bool", default=False, description="Wait for save completion."),
+            Param(
+                "wait_timeout",
+                "int",
+                default=10,
+                description="Bounded seconds for wait_saved polling (default 10).",
+            ),
             Param("overrides", "dict", default=_UNSET, description="Property/component overrides."),
             Param(
                 "create_args", "dict", default=_UNSET, description="Arguments for the create step."
@@ -1459,6 +1471,12 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "continue_on_error", "bool", default=True, description="Continue after a failure."
             ),
             Param("wait_saved", "bool", default=False, description="Wait for save completion."),
+            Param(
+                "wait_timeout",
+                "int",
+                default=10,
+                description="Bounded seconds for wait_saved polling (default 10).",
+            ),
             Param("max_items", "int", default=10, description="Max items to process."),
             Param(
                 "name_prefix",
@@ -1623,6 +1641,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("key_contains", "str", default=_UNSET, description="Key substring filter."),
             Param("name_contains", "str", default=_UNSET, description="Name substring filter."),
             Param("limit", "int", default=100, description="Max results."),
+            Param(
+                "offset", "int", default=0, description="Zero-based offset into the filtered list."
+            ),
         ),
     ),
     # ── 52. place_blueprint ─────────────────────────────────────────────────

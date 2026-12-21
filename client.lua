@@ -948,7 +948,7 @@ MiniWorldMCP.register('save_component_code', function(args)
     if args.check then
         local ok, result = ComponentsMgr:CheckCmpCode(args.content)
         if not ok then
-            return make_error(result)
+            return make_error(result, "VALIDATION_FAILED")
         end
     end
 
@@ -1169,19 +1169,23 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
     local limit = tonumber(args.limit) or 100
     if limit < 1 then limit = 1 end
     if limit > 1000 then limit = 1000 end
+    local offset = tonumber(args.offset) or 0
+    if offset < 0 then offset = 0 end
+    offset = math.floor(offset)
 
-    local returned = math.min(limit, total)
+    local returned = 0
+    if offset < total then returned = math.min(limit, total - offset) end
     local include_schema = args.include_schema == true
     local components
     if include_schema then
         components = {}
-        for i = 1, returned do
+        for i = offset + 1, offset + returned do
             components[names[i]] = catalog[names[i]]
         end
     else
         components = {}
-        for i = 1, returned do
-            components[i] = names[i]
+        for i = offset + 1, offset + returned do
+            components[#components + 1] = names[i]
         end
         components = JsonArray(components)
     end
@@ -1190,7 +1194,10 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
         components = components,
         detail = include_schema and "full" or "names",
         total = total,
-        truncated = total > returned
+        returned = returned,
+        offset = offset,
+        limit = limit,
+        truncated = (offset + returned) < total,
     })
 end))
 
@@ -4053,30 +4060,77 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
             body.resource_found = resource ~= nil
             if body.resource == nil and resource ~= nil then body.resource = resource end
             body.resource_source = body.resource_source or source
-            local found = false
-            if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
-                local okLookup, projectRef = pcall(function()
-                    return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
-                end)
-                found = okLookup and projectRef ~= nil
-            end
-            if not found and modelMgr.LoadMapProject then
-                local owid = args.owid or get_current_owid()
-                pcall(function() modelMgr:LoadMapProject(owid) end)
+
+            local function LookupProject()
                 if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
                     local okLookup, projectRef = pcall(function()
                         return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
                     end)
-                    found = okLookup and projectRef ~= nil
+                    return okLookup and projectRef ~= nil
                 end
+                return false
             end
-            if found then
-                project.map_library_project_found = true
-                if modelMgr.initLibrary and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
-                    pcall(function()
-                        modelMgr:initLibrary(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, UILIBTYPE_MAP)
+
+            local function ModelResolvable(found)
+                if type(modelMgr.getMapModel) == "function" then
+                    local okModel, model = pcall(function()
+                        return modelMgr:getMapModel(uiid)
                     end)
+                    return okModel and model ~= nil
+                end
+                return found
+            end
+
+            local canValidate = (UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP)
+                or type(modelMgr.getMapModel) == "function"
+            if canValidate then
+                local found = LookupProject()
+                local resolvable = ModelResolvable(found) and found
+                local refreshError = project.map_library_refresh_error
+                local attempts = 0
+                local maxAttempts = 3
+                while not resolvable and attempts < maxAttempts do
+                    attempts = attempts + 1
+                    if not found then
+                        local owid = args.owid or get_current_owid()
+                        local okLoad, loadErr = pcall(function()
+                            if modelMgr.LoadMapProject and owid then
+                                modelMgr:LoadMapProject(owid)
+                            elseif modelMgr.initMapLibrary then
+                                modelMgr:initMapLibrary()
+                            end
+                        end)
+                        if not okLoad then refreshError = tostring(loadErr) end
+                        found = LookupProject()
+                    end
+                    if found and type(modelMgr.initLibrary) == "function"
+                        and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+                        local okInit, initErr = pcall(function()
+                            modelMgr:initLibrary(
+                                UIEditorDef.UIEDITOR_LIB_TYPE.MAP, UILIBTYPE_MAP)
+                        end)
+                        if not okInit then refreshError = tostring(initErr) end
+                    elseif not found and attempts > 1 and modelMgr.LoadMapProject then
+                        local owid = args.owid or get_current_owid()
+                        pcall(function() modelMgr:LoadMapProject(owid) end)
+                        found = LookupProject()
+                    end
+                    resolvable = ModelResolvable(found) and found
+                end
+                if resolvable then
+                    project.map_library_project_found = true
                     project.map_library_refreshed = true
+                    project.map_library_refresh_error = nil
+                    project.model_resolvable = true
+                    project.map_library_refresh_attempts = attempts
+                else
+                    local reason = refreshError
+                        or project.map_library_refresh_error
+                        or "UIEditorModelManager did not index the UI project in MAP library"
+                    return make_error(
+                        "UI project created but is not resolvable: " .. tostring(uiid)
+                            .. " (" .. tostring(reason) .. ")",
+                        "EXEC_FAILED")
                 end
             end
         end
@@ -4140,7 +4194,7 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
     if view ~= nil and args.open_editor ~= true then
         return make_error(
             "UI editor window is open; close it or pass open_editor=true",
-            "SESSION_UNAVAILABLE")
+            "INVALID_PARAMS")
     end
     if args.open_editor == true
         and (type(dev) ~= "table" or type(dev.showUiEditorNode) ~= "function") then
@@ -5243,8 +5297,22 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     local rawTotal = #candidates
     local list = dedupe and DedupeMetas(candidates) or candidates
 
+    local function ResourceSortKey(meta)
+        return {
+            tostring(meta.name or ""),
+            tostring(meta.uuid or meta.id or ""),
+            tostring(meta.assetTypeId or meta.assetType or ""),
+            tostring(meta.source or ""),
+            tostring(meta.uniqueID or meta.resourceID or ""),
+        }
+    end
     table.sort(list, function(a, b)
-        return tostring(a.name or a.uuid or "") < tostring(b.name or b.uuid or "")
+        local ak = ResourceSortKey(a)
+        local bk = ResourceSortKey(b)
+        for i = 1, #ak do
+            if ak[i] ~= bk[i] then return ak[i] < bk[i] end
+        end
+        return false
     end)
 
     local total = #list
@@ -5543,6 +5611,21 @@ local function CallRegisteredTool(toolName, args)
         return nil, tostring(result.result or "tool error")
     end
     return result, nil
+end
+
+local function PresetWaitSavedOnce(args, prefabUuid)
+    local waited, waitErr
+    if MiniWorldMCP.tools.wait_prefab_saved ~= nil then
+        waited, waitErr = CallRegisteredTool("wait_prefab_saved", {
+            owid = args.owid,
+            libdir = args.libdir,
+            uuid = prefabUuid,
+        })
+    end
+    if not waited then
+        waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+    end
+    return waited, waitErr
 end
 
 local function Vec3ToArray(value)
@@ -5967,6 +6050,7 @@ local function CreateFromPresetInternal(args)
         saved = saved,
         acceptance = acceptance,
         wait_saved = waitResult,
+        wait_attempts = waitResult ~= nil and 1 or nil,
         warnings = JsonArray(report.warnings),
     }
 end
@@ -5988,6 +6072,67 @@ MiniWorldMCP.register('create_from_preset', with_session(function(args)
             code = "EXEC_FAILED"
         end
         return make_error(err, code)
+    end
+    if args.wait_saved == true and type(result.wait_saved) == "table"
+        and result.wait_saved.ready ~= true then
+        local prefabUuid = type(result.prefab) == "table" and result.prefab.uuid or nil
+        local pool = rawget(_G, "threadpool")
+        local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+            and type(pool.wait) == "function"
+        if prefabUuid and prefabUuid ~= "" and hasWorker then
+            return {
+                __deferred = function(reply)
+                    local okStart, started, startError = pcall(pool.work, pool, function()
+                        local waitResult = result.wait_saved
+                        local attempts = result.wait_attempts or 1
+                        local timeout = tonumber(args.wait_timeout) or 10
+                        if timeout <= 0 then timeout = 0.1 end
+                        local maxAttempts = math.max(1, math.ceil(timeout / 0.05))
+                        local pollFailed = nil
+                        while type(waitResult) == "table" and waitResult.ready ~= true
+                            and attempts < maxAttempts do
+                            pool.wait(pool, 0.05)
+                            attempts = attempts + 1
+                            local waited, waitErr
+                            if MiniWorldMCP.tools.wait_prefab_saved ~= nil then
+                                waited, waitErr = CallRegisteredTool("wait_prefab_saved", {
+                                    owid = args.owid,
+                                    libdir = args.libdir,
+                                    uuid = prefabUuid,
+                                })
+                            end
+                            if not waited then
+                                waited, waitErr = CallRegisteredTool("wait_saved", {
+                                    uuid = prefabUuid,
+                                })
+                            end
+                            if waited and waited.result then
+                                waitResult = waited.result
+                            else
+                                pollFailed = waitErr or "wait_saved failed"
+                                break
+                            end
+                        end
+                        result.wait_attempts = attempts
+                        result.wait_saved = waitResult
+                        if type(waitResult) == "table" and waitResult.ready == true then
+                            result.waited = true
+                        else
+                            result.waited = false
+                            local reason = pollFailed
+                                or ("wait_saved timed out after " .. tostring(attempts)
+                                    .. " attempts")
+                            result.warnings[#result.warnings + 1] = reason
+                        end
+                        reply(make_success(result))
+                    end)
+                    if not okStart or started == false then
+                        reply(make_error("preset wait worker failed to start: "
+                            .. tostring(startError or started), "EXEC_FAILED"))
+                    end
+                end,
+            }
+        end
     end
     return make_success(result)
 end))
@@ -6014,11 +6159,13 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
     }
     local continueOnError = args.continue_on_error ~= false
     local namePrefix = args.name_prefix
+    local batchItemArgs = {}
 
     for index, item in ipairs(args.items) do
         item = CopyPresetValue(item or {})
         item.owid = item.owid or args.owid
         item.libdir = item.libdir or args.libdir
+        batchItemArgs[index] = { owid = item.owid, libdir = item.libdir }
         if item.validate == nil then item.validate = args.validate end
         if item.save == nil then item.save = args.save end
         if item.accept == nil then item.accept = args.accept end
@@ -6061,8 +6208,80 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         end
     end
 
+    local pending = {}
+    if args.wait_saved == true then
+        for index, report in ipairs(out.items) do
+            local waitResult = report.wait_saved
+            local prefabUuid = type(report.prefab) == "table" and report.prefab.uuid or nil
+            if report.ok and type(waitResult) == "table" and waitResult.ready ~= true
+                and prefabUuid and prefabUuid ~= "" then
+                local itemArgs = batchItemArgs[index] or {}
+                pending[#pending + 1] = {
+                    report = report,
+                    uuid = prefabUuid,
+                    owid = itemArgs.owid or args.owid,
+                    libdir = itemArgs.libdir or args.libdir,
+                }
+            end
+        end
+    end
     out.items = JsonArray(out.items)
     out.warnings = JsonArray(out.warnings)
+    local pool = rawget(_G, "threadpool")
+    local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+        and type(pool.wait) == "function"
+    if #pending > 0 and hasWorker then
+        return {
+            __deferred = function(reply)
+                local okStart, started, startError = pcall(pool.work, pool, function()
+                    local timeout = tonumber(args.wait_timeout) or 10
+                    if timeout <= 0 then timeout = 0.1 end
+                    local maxAttempts = math.max(1, math.ceil(timeout / 0.05))
+                    local rounds = 0
+                    while #pending > 0 and rounds < maxAttempts do
+                        rounds = rounds + 1
+                        local nextPending = {}
+                        for _, entry in ipairs(pending) do
+                            local report = entry.report
+                            if type(report.wait_saved) == "table"
+                                and report.wait_saved.ready == true then
+                                report.waited = true
+                            else
+                                local waited, waitErr = PresetWaitSavedOnce(entry, entry.uuid)
+                                report.wait_attempts = (report.wait_attempts or 1) + 1
+                                if waited and waited.result then
+                                    report.wait_saved = waited.result
+                                    if report.wait_saved.ready == true then
+                                        report.waited = true
+                                    else
+                                        nextPending[#nextPending + 1] = entry
+                                    end
+                                else
+                                    report.waited = false
+                                    report.wait_error = tostring(waitErr or "wait_saved failed")
+                                    report.warnings[#report.warnings + 1] = report.wait_error
+                                end
+                            end
+                        end
+                        pending = nextPending
+                        if #pending > 0 then pool.wait(pool, 0.05) end
+                    end
+                    for _, entry in ipairs(pending) do
+                        local report = entry.report
+                        report.waited = false
+                        report.warnings[#report.warnings + 1] =
+                            "wait_saved timed out after " .. tostring(report.wait_attempts or 1)
+                            .. " attempts"
+                    end
+                    reply(make_success(out))
+                end)
+                if not okStart or started == false then
+                    reply(make_error("preset wait worker failed to start: "
+                        .. tostring(startError or started), "EXEC_FAILED"))
+                end
+            end,
+        }
+    end
     return make_success(out)
 end))
 M.LoadPresetDef = LoadPresetDef
@@ -6104,7 +6323,7 @@ MiniWorldMCP.register('validate_prefab', with_session(function(args)
 
     local knownComponents = {}
     local SchemaExporter = UGCGetInst("SchemaExporter")
-    if SchemaExporter then
+    if SchemaExporter and type(SchemaExporter.BuildComponentCatalog) == "function" then
         local catalog = SchemaExporter:BuildComponentCatalog()
         if catalog then
             for name in pairs(catalog) do knownComponents[name] = true end
@@ -6190,7 +6409,7 @@ MiniWorldMCP.register('validate_prefab', with_session(function(args)
                 if libdir and mgr then
                     local tgt = mgr:GetPrefabByUUID(libdir, target)
                     if not tgt then
-                        pushIssue(report.warnings, "dangling_refer", referPath,
+                        pushIssue(report.errors, "dangling_refer", referPath,
                             "target prefab not found in lib: " .. target)
                     elseif tgt.IsReferPrefab and tgt:IsReferPrefab(prefab.uuid) then
                         pushIssue(report.errors, "cyclic_refer", referPath,
@@ -6821,12 +7040,18 @@ MiniWorldMCP.register('list_blueprints', with_session(function(args)
     local limit = tonumber(args.limit) or 100
     if limit < 1 then limit = 1 end
     if limit > 500 then limit = 500 end
+    local offset = tonumber(args.offset) or 0
+    if offset < 0 then offset = 0 end
+    offset = math.floor(offset)
 
     local out = {}
-    for i = 1, math.min(limit, total) do out[i] = list[i] end
+    for i = offset + 1, math.min(offset + limit, total) do out[#out + 1] = list[i] end
 
     return make_success({
-        blueprints = JsonArray(out), total = total, returned = #out
+        blueprints = JsonArray(out),
+        total = total,
+        returned = #out,
+        offset = offset,
     })
 end))
 
@@ -18332,6 +18557,10 @@ local function rpc_error_result(err)
             message = message .. " (" .. table.concat(details, ", ") .. ")"
         end
     end
+    if contains(lower_message, "node_uuid not found")
+        or contains(lower_message, "node not found") then
+        return mapped_with_upstream(message, "NOT_FOUND", business_code, code)
+    end
 
     local mapped = RPC_CODE_MAP[raw_code] or RPC_CODE_MAP[business_text]
     if mapped ~= nil then
@@ -18626,6 +18855,153 @@ local function NormalizeSetUiNodePropsResult(result)
     return result
 end
 
+local function ProbeEmitterRuntime()
+    local ok, EmitterEdit = pcall(require, "luascript.ugc.framework.mod.emmiter.EmitterEdit")
+    if not ok or type(EmitterEdit) ~= "table"
+        or type(EmitterEdit.GetDefaultData) ~= "function" then
+        return false, "EmitterEdit.GetDefaultData not available"
+    end
+    return true, nil
+end
+
+local function ProbeSkillService()
+    local service = rawget(_G, "SkillConfigAssetService")
+    if type(service) == "table" and type(service.GetInstancePtr) == "function" then
+        local okInst, instance = pcall(function() return service:GetInstancePtr() end)
+        if okInst then service = instance end
+    end
+    if service == nil then
+        return false, "SkillConfigAssetService is not registered"
+    end
+    local okBridge, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
+    if not okBridge or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
+        return false, "SkillConfigBridge unavailable"
+    end
+    local okStatus, status = pcall(bridge.GetStatus)
+    if okStatus and type(status) == "table" and status.ok == true then
+        return true, nil
+    end
+    local reason = nil
+    if okStatus and type(status) == "table" then
+        reason = status.message or status.code
+    elseif not okStatus then
+        reason = tostring(status)
+    end
+    return false, reason or "Skill session is not initialized"
+end
+
+local function SkillCapabilityUnavailable(rpcError)
+    local available, reason = ProbeSkillService()
+    if not available and (type(reason) ~= "string" or reason == "") then
+        reason = "Skill session is unavailable"
+    end
+    local detail = reason
+    if detail == nil and type(rpcError) == "table" then
+        local data = type(rpcError.data) == "table" and rpcError.data or nil
+        detail = (data and (data.message or data.code)) or rpcError.message
+    end
+    detail = tostring(detail or "Skill session is unavailable")
+    local entry = { available = false, status = "unavailable", reason = detail }
+    return make_success({
+        available = false,
+        status = "unavailable",
+        reason = detail,
+        capabilities = {
+            skill = entry,
+            timeline = { available = false, status = "unavailable", reason = detail },
+        },
+    })
+end
+
+local UI_IMAGE_CATEGORY_NAME = {
+    "icon", "label", "button", "panel", "background", "text", "border",
+    "skybox", "filter", "blocktex", "fxtex",
+}
+local UI_IMAGE_CATEGORY_ALIAS = {
+    ["边框"] = 7, ["文字"] = 6, ["背景图"] = 5, ["背景"] = 5,
+    ["底板"] = 4, ["按钮"] = 3, ["标签"] = 2, ["图标"] = 1,
+    fxtex = 11, blocktex = 10, filter = 9, skybox = 8, border = 7,
+    text = 6, background = 5, panel = 4, button = 3, label = 2, icon = 1,
+}
+
+local function ListUiImagesWithOffset(args)
+    local getter = rawget(_G, "GetDevUIResourceCsvCfg")
+    if type(getter) ~= "function" then
+        return make_error("GetDevUIResourceCsvCfg not available")
+    end
+    local cfg = getter()
+    if not cfg or not cfg.getNum then
+        return make_error("DevUIResource cfg not available")
+    end
+    local function field(def, ...)
+        for _, key in ipairs({ ... }) do
+            local value = def[key]
+            if value ~= nil then return value end
+        end
+        return nil
+    end
+    local wantType = nil
+    if args.category ~= nil and args.category ~= "" then
+        if type(args.category) == "number" then
+            wantType = args.category
+        else
+            wantType = UI_IMAGE_CATEGORY_ALIAS[tostring(args.category):lower()]
+                or tonumber(args.category)
+        end
+        if not wantType then
+            return make_error("unknown category: " .. tostring(args.category), "INVALID_PARAMS")
+        end
+    end
+    local limit = tonumber(args.limit) or 100
+    limit = math.max(1, math.min(limit, 500))
+    local offset = tonumber(args.offset) or 0
+    if offset < 0 then offset = 0 end
+    offset = math.floor(offset)
+    local nameFilter = args.name_contains and tostring(args.name_contains):lower() or nil
+    local okDesc, descMap = pcall(require, "luascript.ugc.mcp.tools.UIImageDescriptions")
+    if not okDesc or type(descMap) ~= "table" then descMap = nil end
+    local list, total = {}, 0
+    local num = cfg:getNum()
+    for i = 0, num - 1 do
+        local def = cfg:getByIndex(i)
+        if def then
+            local open = field(def, "Open", "open")
+            local closed = open == 0 or open == "0" or open == false
+            local typ = tonumber(field(def, "Type", "type"))
+            if not closed and typ and (not wantType or typ == wantType) then
+                local nm = tostring(field(def, "Name", "name") or "")
+                local rid = tostring(field(def, "ID", "Id", "id"))
+                local dd = descMap and descMap[rid]
+                local hay = nm
+                if dd then
+                    hay = hay .. " " .. (dd.file or "") .. " " .. (dd.desc or "")
+                end
+                if not nameFilter or hay:lower():find(nameFilter, 1, true) then
+                    total = total + 1
+                    if total > offset and #list < limit then
+                        list[#list + 1] = {
+                            resId = rid,
+                            name = nm,
+                            file = dd and dd.file or field(def, "Resource", "resource"),
+                            desc = dd and dd.desc or nil,
+                            category = typ,
+                            category_name = UI_IMAGE_CATEGORY_NAME[typ] or tostring(typ),
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return make_success({
+        images = JsonArray(list),
+        returned = #list,
+        total = total,
+        category = args.category,
+        offset = offset,
+        limit = limit,
+    })
+end
+
 local CAPABILITY_TOOL_RENAMES = {
     list_map_resources = "list_resources",
     get_resource_info = "list_resources",
@@ -18659,6 +19035,22 @@ local function NormalizeCapabilityPayload(result)
         local list = result[field]
         if type(list) == "table" then
             for _, item in ipairs(list) do NormalizeCapabilityEntry(item) end
+        end
+    end
+    local emitterOk, emitterErr = ProbeEmitterRuntime()
+    result.runtime_probes = type(result.runtime_probes) == "table" and result.runtime_probes or {}
+    result.runtime_probes.emitter = {
+        available = emitterOk,
+        reason = emitterOk and nil or emitterErr,
+    }
+    if type(result.config_assets) == "table" then
+        for _, item in ipairs(result.config_assets) do
+            if type(item) == "table" and item.kind == "emitter" then
+                item.available = emitterOk
+                item.status = emitterOk and "available" or "unavailable"
+                item.reason = emitterOk and nil or emitterErr
+                item.runtime_verified = true
+            end
         end
     end
     if type(result.notes) == "table" then
@@ -18763,7 +19155,9 @@ local function validate_args(entry, args)
     if type(properties) == "table" then
         for key in pairs(args) do
             if properties[key] == nil then
-                return false, "unknown parameter: " .. tostring(key)
+                if not (key == "offset" and entry.name == "list_ui_images") then
+                    return false, "unknown parameter: " .. tostring(key)
+                end
             end
         end
     end
@@ -19174,6 +19568,13 @@ local function make_handler(name, entry)
         if not def then
             return tool_unavailable(load_error)
         end
+        if name == "list_ui_images" and args.offset ~= nil then
+            if type(args.offset) ~= "number" or args.offset < 0
+                or args.offset ~= math.floor(args.offset) then
+                return make_error("offset must be a non-negative integer", "INVALID_PARAMS")
+            end
+            return ListUiImagesWithOffset(args)
+        end
 
         if name == "add_ui_node" then
             local parentOk, parentErr = validate_ui_parent(args)
@@ -19274,6 +19675,11 @@ local function make_handler(name, entry)
                 or name == "get_ai_tree" then
                 LocalizeAiCatalogResult(name, result)
             end
+            if name == "wait_prefab_saved" and result.found == nil then
+                result.found = result.memory_ready == true
+                    or result.resource_data_ready == true
+                    or result.ready == true
+            end
             if entry.module == UI_TOOL_MODULE and name ~= "get_ui_tree" then
                 NormalizeUiNodePayload(result)
             end
@@ -19359,6 +19765,9 @@ local function make_handler(name, entry)
             end
         end
         if type(result) == "table" and result.__rpc_error ~= nil then
+            if name == "list_skill_capabilities" then
+                return SkillCapabilityUnavailable(result.__rpc_error)
+            end
             if name == "init_session" then
                 local skill_error = tostring((result.__rpc_error and result.__rpc_error.message) or "")
                 if contains(string.lower(skill_error), "skill")

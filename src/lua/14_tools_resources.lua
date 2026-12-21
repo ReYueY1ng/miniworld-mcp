@@ -817,8 +817,22 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     local rawTotal = #candidates
     local list = dedupe and DedupeMetas(candidates) or candidates
 
+    local function ResourceSortKey(meta)
+        return {
+            tostring(meta.name or ""),
+            tostring(meta.uuid or meta.id or ""),
+            tostring(meta.assetTypeId or meta.assetType or ""),
+            tostring(meta.source or ""),
+            tostring(meta.uniqueID or meta.resourceID or ""),
+        }
+    end
     table.sort(list, function(a, b)
-        return tostring(a.name or a.uuid or "") < tostring(b.name or b.uuid or "")
+        local ak = ResourceSortKey(a)
+        local bk = ResourceSortKey(b)
+        for i = 1, #ak do
+            if ak[i] ~= bk[i] then return ak[i] < bk[i] end
+        end
+        return false
     end)
 
     local total = #list

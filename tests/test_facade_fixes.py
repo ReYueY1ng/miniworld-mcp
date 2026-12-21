@@ -269,7 +269,7 @@ def test_ai_tree_finalize_persists_by_default_in_the_facade() -> None:
     assert rm_explicit.calls[0][1]["save"] is False
 
 
-def test_init_requires_owid_and_rejects_partial_success() -> None:
+def test_init_requires_owid_and_keeps_skill_warning_for_prefab() -> None:
     init = _facade("init")
     assert "owid" in init.parameters["required"]
 
@@ -293,9 +293,30 @@ def test_init_requires_owid_and_rejects_partial_success() -> None:
         owid=1001,
     )
     envelope = _envelope(partial)
-    assert envelope["success"] is False
-    assert envelope["error"]["code"] == "SESSION_UNAVAILABLE"
-    assert "SkillConfigBridge" in envelope["error"]["message"]
+    assert envelope["success"] is True, envelope
+    assert envelope["result"]["partial"] is True
+    assert "SkillConfigBridge" in envelope["result"]["skill_session_error"]
+
+    other = _call(
+        init,
+        _RM(
+            [
+                {
+                    "success": True,
+                    "result": {
+                        "partial": True,
+                        "skill_session_error": "SkillConfigBridge unavailable",
+                    },
+                }
+            ]
+        ),
+        target="ai",
+        owid=1001,
+    )
+    other_envelope = _envelope(other)
+    assert other_envelope["success"] is False
+    assert other_envelope["error"]["code"] == "SESSION_UNAVAILABLE"
+    assert "SkillConfigBridge" in other_envelope["error"]["message"]
 
 
 def test_union_schema_marks_selector_specific_parameters() -> None:
@@ -311,6 +332,7 @@ def test_union_schema_marks_selector_specific_parameters() -> None:
         "timeline_node",
     ):
         assert "limit" in catalog.resolved[section]["properties"]
+        assert "offset" in catalog.resolved[section]["properties"]
 
     tree = _facade("ai_tree")
     assert "persists by default" in tree.description
@@ -394,6 +416,54 @@ def test_list_editor_catalog_limit_applies_to_sections_without_native_paging() -
 
     bad = _call(catalog, _RM(), section="ui_type", limit="two")
     assert _envelope(bad)["error"]["code"] == "INVALID_PARAMS"
+
+    rm_offset = _RM(
+        [
+            {
+                "success": True,
+                "result": {
+                    "types": [{"name": "a"}, {"name": "b"}, {"name": "c"}],
+                    "total": 3,
+                },
+            }
+        ]
+    )
+    paged = _call(catalog, rm_offset, section="ui_type", limit=1, offset=1)
+    paged_envelope = _envelope(paged)
+    assert paged_envelope["success"] is True, paged_envelope
+    assert rm_offset.calls[0][0] == "list_ui_component_types"
+    assert "limit" not in rm_offset.calls[0][1]
+    assert "offset" not in rm_offset.calls[0][1]
+    assert paged_envelope["result"]["offset"] == 1
+    assert paged_envelope["result"]["returned"] == 1
+    assert paged_envelope["result"]["total"] == 3
+    assert [item["name"] for item in paged_envelope["result"]["types"]] == ["b"]
+
+    bad_offset = _call(catalog, _RM(), section="ui_type", offset="one")
+    assert _envelope(bad_offset)["error"]["code"] == "INVALID_PARAMS"
+
+
+def test_list_editor_catalog_ui_image_forwards_offset() -> None:
+    catalog = _facade("list_editor_catalog")
+    rm = _RM(
+        [
+            {
+                "success": True,
+                "result": {
+                    "images": [{"resId": "1"}, {"resId": "2"}, {"resId": "3"}],
+                    "total": 3,
+                },
+            }
+        ]
+    )
+
+    result = _call(catalog, rm, section="ui_image", limit=2, offset=1)
+    envelope = _envelope(result)
+
+    assert envelope["success"] is True, envelope
+    assert rm.calls[0][0] == "list_ui_images"
+    assert rm.calls[0][1]["offset"] == 1
+    assert rm.calls[0][1]["limit"] == 2
 
 
 def test_prefab_session_close_missing_prefab_is_not_found() -> None:

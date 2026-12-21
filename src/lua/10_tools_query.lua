@@ -101,7 +101,7 @@ MiniWorldMCP.register('save_component_code', function(args)
     if args.check then
         local ok, result = ComponentsMgr:CheckCmpCode(args.content)
         if not ok then
-            return make_error(result)
+            return make_error(result, "VALIDATION_FAILED")
         end
     end
 
@@ -322,19 +322,23 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
     local limit = tonumber(args.limit) or 100
     if limit < 1 then limit = 1 end
     if limit > 1000 then limit = 1000 end
+    local offset = tonumber(args.offset) or 0
+    if offset < 0 then offset = 0 end
+    offset = math.floor(offset)
 
-    local returned = math.min(limit, total)
+    local returned = 0
+    if offset < total then returned = math.min(limit, total - offset) end
     local include_schema = args.include_schema == true
     local components
     if include_schema then
         components = {}
-        for i = 1, returned do
+        for i = offset + 1, offset + returned do
             components[names[i]] = catalog[names[i]]
         end
     else
         components = {}
-        for i = 1, returned do
-            components[i] = names[i]
+        for i = offset + 1, offset + returned do
+            components[#components + 1] = names[i]
         end
         components = JsonArray(components)
     end
@@ -343,7 +347,10 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
         components = components,
         detail = include_schema and "full" or "names",
         total = total,
-        truncated = total > returned
+        returned = returned,
+        offset = offset,
+        limit = limit,
+        truncated = (offset + returned) < total,
     })
 end))
 

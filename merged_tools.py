@@ -330,11 +330,11 @@ FACADES: tuple[Facade, ...] = (
         selector="section",
         targets=(
             ("component", Target("list_component_types")),
-            ("scene_data", Target("list_scene_data_types", drop=("limit",))),
-            ("ui_type", Target("list_ui_component_types", drop=("limit",))),
+            ("scene_data", Target("list_scene_data_types", drop=("limit", "offset"))),
+            ("ui_type", Target("list_ui_component_types", drop=("limit", "offset"))),
             ("ui_image", Target("list_ui_images")),
             ("ai_node", Target("list_ai_node_types")),
-            ("timeline_node", Target("list_timeline_node_types", drop=("limit",))),
+            ("timeline_node", Target("list_timeline_node_types", drop=("limit", "offset"))),
         ),
     ),
     Facade(
@@ -743,6 +743,12 @@ def build_facades(
                     "type": "integer",
                     "description": "Max entries to return (1-1000).",
                 }
+            if facade.name == "list_editor_catalog" and "offset" not in props:
+                props = dict(props)
+                props["offset"] = {
+                    "type": "integer",
+                    "description": "Zero-based offset into the catalog list.",
+                }
             if (
                 facade.name == "ai_blackboard"
                 and selector in {"create", "update"}
@@ -1006,20 +1012,33 @@ def _validate_target_payload(entry: dict[str, Any], payload: dict[str, Any]) -> 
     return problems
 
 
-def _limit_catalog_result(result: dict[str, Any], limit: int) -> dict[str, Any]:
-    """Apply a facade-level limit to catalog sections without native paging."""
+def _limit_catalog_result(
+    result: dict[str, Any],
+    limit: int | None,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Apply facade-level limit/offset to catalog sections without native paging."""
     body = result.get("result")
     if not isinstance(body, dict):
         return result
-    clamped = max(1, min(int(limit), 1000))
+    start = max(0, int(offset or 0))
+    clamped = None if limit is None else max(1, min(int(limit), 1000))
     for key in ("types", "node_types", "components", "images", "nodes"):
         items = body.get(key)
-        if not isinstance(items, list) or len(items) <= clamped:
+        if not isinstance(items, list):
             continue
+        total = body.get("total")
+        if not isinstance(total, int) or isinstance(total, bool):
+            total = len(items)
+        end = len(items) if clamped is None else start + clamped
+        sliced = items[start:end]
         updated_body = dict(body)
-        updated_body[key] = items[:clamped]
-        updated_body["returned"] = clamped
-        updated_body["limit"] = clamped
+        updated_body[key] = sliced
+        updated_body["returned"] = len(sliced)
+        updated_body["offset"] = start
+        updated_body["total"] = total
+        if clamped is not None:
+            updated_body["limit"] = clamped
         updated = dict(result)
         updated["result"] = updated_body
         return updated
@@ -1145,6 +1164,24 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                 facade,
                 {facade.selector: selector, **kwargs},
                 "limit must be an integer",
+            )
+
+        requested_offset = kwargs.get("offset")
+        if (
+            facade.name == "list_editor_catalog"
+            and requested_offset is not None
+            and (
+                isinstance(requested_offset, bool)
+                or not isinstance(requested_offset, int)
+                or requested_offset < 0
+            )
+        ):
+            return _refuse(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "offset must be a non-negative integer",
             )
 
         for name in (*entry["required"], *entry["extra_required"]):
@@ -1296,11 +1333,16 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             and selector in {"scene_data", "ui_type", "timeline_node"}
             and isinstance(result, dict)
             and result.get("success") is True
-            and isinstance(kwargs.get("limit"), int)
+            and (kwargs.get("limit") is not None or kwargs.get("offset") is not None)
         ):
-            result = _limit_catalog_result(result, kwargs["limit"])
+            result = _limit_catalog_result(result, kwargs.get("limit"), kwargs.get("offset") or 0)
 
-        if facade.name == "init" and isinstance(result, dict) and result.get("success") is True:
+        if (
+            facade.name == "init"
+            and selector != "prefab"
+            and isinstance(result, dict)
+            and result.get("success") is True
+        ):
             body = result.get("result")
             if isinstance(body, dict) and (
                 body.get("partial") is True

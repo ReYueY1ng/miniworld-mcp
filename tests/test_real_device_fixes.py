@@ -2397,3 +2397,567 @@ def test_open_ui_project_rejects_busy_or_opening_editor(client: SimpleNamespace)
     assert saving.success is False
     assert saving.error.code == "SESSION_UNAVAILABLE"
     assert client.lua.globals().OPEN_CALLS == 0
+
+
+def _install_ui_create_fake(client: SimpleNamespace, ready_after: int) -> None:
+    client.lua.execute(
+        f"UI_CREATE_READY_AFTER = {ready_after}\n"
+        """
+        UI_CREATE_CALLS = { load = 0, init = 0, get_map = 0 }
+        local found = false
+        local ready = false
+        UIEditorDef = { UIEDITOR_LIB_TYPE = { MAP = 1 } }
+        UILIBTYPE_MAP = 1
+        UIProjectLibMgr = {
+            GetProjcet = function(self, libType, uiid)
+                if found and uiid == "ui-1" then return { uiid = uiid } end
+                return nil
+            end,
+        }
+        FAKE_ENGINE.instances["UIEditorModelManager"] = {
+            addEditorModel = function() end,
+            data = { num = { [1] = {} } },
+            LoadMapProject = function(self, owid)
+                UI_CREATE_CALLS.load = UI_CREATE_CALLS.load + 1
+                found = true
+            end,
+            initLibrary = function(self, libType, mapType)
+                UI_CREATE_CALLS.init = UI_CREATE_CALLS.init + 1
+                if UI_CREATE_READY_AFTER <= UI_CREATE_CALLS.init then ready = true end
+            end,
+            getMapModel = function(self, uiid)
+                UI_CREATE_CALLS.get_map = UI_CREATE_CALLS.get_map + 1
+                if ready and uiid == "ui-1" then return { uiid = uiid } end
+                return nil
+            end,
+        }
+        package.preload["luascript.ugc.mcp.tools.EditorProjectAssetTools"] = function()
+            return {
+                create_ui_project = {
+                    name = "create_ui_project",
+                    run = function(args)
+                        return {
+                            resource_found = true,
+                            ui_project = {
+                                uiid = "ui-1",
+                                assetType = "PREFAB",
+                                map_library_refreshed = false,
+                                map_library_refresh_error = "stale indexing error",
+                                map_library_project_found = false,
+                            },
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+
+def test_create_ui_project_retries_and_clears_refresh_error(
+    client: SimpleNamespace,
+) -> None:
+    _install_ui_create_fake(client, ready_after=1)
+
+    created = _dispatch(client, "create_ui_project", {"name": "Created"})
+
+    assert created.success is True, created.result
+    project = created.result["ui_project"]
+    assert project["uiid"] == "ui-1"
+    assert project["assetType"] == "UI"
+    assert project["map_library_project_found"] is True
+    assert project["map_library_refreshed"] is True
+    assert project["map_library_refresh_error"] is None
+    assert project["model_resolvable"] is True
+    calls = client.lua.globals().UI_CREATE_CALLS
+    assert calls.load == 1
+    assert calls.init == 1
+    assert calls.get_map >= 2
+
+
+def test_create_ui_project_rejects_created_but_unresolvable_model(
+    client: SimpleNamespace,
+) -> None:
+    _install_ui_create_fake(client, ready_after=99)
+
+    created = _dispatch(client, "create_ui_project", {"name": "Broken"})
+
+    assert created.success is False
+    assert created.error.code == "EXEC_FAILED"
+    assert "not resolvable" in created.error.message
+    assert "ui-1" in created.error.message
+    calls = client.lua.globals().UI_CREATE_CALLS
+    assert calls.init == 3
+    assert calls.load == 1
+
+
+def test_capability_emitter_runtime_probe_marks_unavailable(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        """
+        package.preload["luascript.ugc.framework.mod.emmiter.EmitterEdit"] = function()
+            return true
+        end
+        package.preload["luascript.ugc.mcp.tools.PrefabCapabilityTools"] = function()
+            return {
+                list_prefab_capabilities = {
+                    name = "list_prefab_capabilities",
+                    run = function()
+                        return {
+                            config_assets = {
+                                { display = "Emitter", assetType = "EMITTERSET",
+                                  kind = "emitter", status = "available_unverified" },
+                                { display = "Skybox", assetType = "ENVSET",
+                                  kind = "skybox", status = "available_unverified" },
+                            },
+                            notes = {},
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    capability = _dispatch(client, "list_prefab_capabilities", {"category": "asset"})
+
+    assert capability.success is True, capability.result
+    emitter = capability.result["config_assets"][1]
+    assert emitter["status"] == "unavailable"
+    assert emitter["available"] is False
+    assert emitter["reason"] == "EmitterEdit.GetDefaultData not available"
+    probe = capability.result["runtime_probes"]["emitter"]
+    assert probe["available"] is False
+    assert probe["reason"] == "EmitterEdit.GetDefaultData not available"
+    skybox = capability.result["config_assets"][2]
+    assert skybox["status"] == "available_unverified"
+
+
+def test_capability_emitter_runtime_probe_marks_available(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        """
+        package.preload["luascript.ugc.framework.mod.emmiter.EmitterEdit"] = function()
+            return { GetDefaultData = function() return { Name = "Emitter" } end }
+        end
+        package.preload["luascript.ugc.mcp.tools.PrefabCapabilityTools"] = function()
+            return {
+                list_prefab_capabilities = {
+                    name = "list_prefab_capabilities",
+                    run = function()
+                        return {
+                            config_assets = {
+                                { display = "Emitter", kind = "emitter",
+                                  status = "available_unverified" },
+                            },
+                            notes = {},
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    capability = _dispatch(client, "list_prefab_capabilities", {"category": "asset"})
+
+    assert capability.success is True, capability.result
+    emitter = capability.result["config_assets"][1]
+    assert emitter["status"] == "available"
+    assert emitter["available"] is True
+    assert emitter["reason"] is None
+    assert capability.result["runtime_probes"]["emitter"]["available"] is True
+
+
+def test_skill_capabilities_unavailable_returns_structured_probe(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        """
+        package.preload["luascript.ugc.mcp.tools.SkillTools"] = function()
+            return {
+                list_skill_capabilities = {
+                    name = "list_skill_capabilities",
+                    run = function()
+                        return {
+                            __rpc_error = {
+                                code = -32000,
+                                message = "Skill session is not initialized",
+                                data = { code = "SKILL_SESSION_UNAVAILABLE" },
+                            },
+                        }
+                    end,
+                },
+            }
+        end
+        package.preload["luascript.ugc.mcp.tools.SkillConfigBridge"] = function()
+            return {
+                GetStatus = function()
+                    return {
+                        ok = false,
+                        code = "SKILL_SESSION_UNAVAILABLE",
+                        message = "Skill session is not initialized",
+                    }
+                end,
+            }
+        end
+        """
+    )
+
+    result = _dispatch(client, "list_skill_capabilities", {})
+
+    assert result.success is True, result.result
+    assert result.result["available"] is False
+    assert result.result["status"] == "unavailable"
+    assert result.result["reason"] == "SkillConfigAssetService is not registered"
+    assert result.result["capabilities"]["skill"]["available"] is False
+    assert result.result["capabilities"]["timeline"]["available"] is False
+    assert (
+        result.result["capabilities"]["timeline"]["reason"]
+        == "SkillConfigAssetService is not registered"
+    )
+
+
+def test_wait_prefab_saved_exposes_found_flag(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        WAIT_PREFAB_READY = false
+        package.preload["luascript.ugc.mcp.tools.PrefabTools"] = function()
+            return {
+                wait_prefab_saved = {
+                    name = "wait_prefab_saved",
+                    run = function(args)
+                        if WAIT_PREFAB_READY then
+                            return {
+                                uuid = args.uuid,
+                                memory_ready = true,
+                                resource_data_ready = true,
+                                ready = true,
+                                cfgId = 4,
+                            }
+                        end
+                        return {
+                            uuid = args.uuid,
+                            memory_ready = false,
+                            resource_data_ready = false,
+                            ready = false,
+                            cfgId = 0,
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    missing = _dispatch(
+        client,
+        "wait_prefab_saved",
+        {"uuid": "missing-prefab", "libdir": "lib"},
+    )
+    assert missing.success is True, missing.result
+    assert missing.result["found"] is False
+    assert missing.result["ready"] is False
+
+    client.lua.execute("WAIT_PREFAB_READY = true")
+    present = _dispatch(
+        client,
+        "wait_prefab_saved",
+        {"uuid": "existing-prefab", "libdir": "lib"},
+    )
+    assert present.success is True, present.result
+    assert present.result["found"] is True
+    assert present.result["ready"] is True
+
+
+def test_prefab_node_get_missing_is_not_found(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        package.preload["luascript.ugc.mcp.tools.NodeTools"] = function()
+            return {
+                get_node = {
+                    name = "get_node",
+                    run = function(args)
+                        return {
+                            __rpc_error = {
+                                code = -32602,
+                                message = "node_uuid not found: " .. tostring(args.node_uuid),
+                                data = { code = "INVALID_PARAMS" },
+                            },
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    result = _dispatch(
+        client,
+        "get_node",
+        {"prefab_uuid": "p-1", "node_uuid": "missing-node"},
+    )
+
+    assert result.success is False
+    assert result.error.code == "NOT_FOUND"
+    assert result.error.upstream_code == "INVALID_PARAMS"
+    assert "missing-node" in result.error.message
+
+
+def test_validate_prefab_dangling_refer_is_error(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        FAKE_ENGINE.prefabs["p-dangle"] = {
+            uuid = "p-dangle",
+            classType = 3,
+            root = {
+                uuid = "root-1",
+                name = "Root",
+                children = {},
+                prefabrefer = { PrefabUUID = "missing-target" },
+            },
+        }
+        """
+    )
+
+    result = _dispatch(
+        client,
+        "validate_prefab",
+        {"prefab_uuid": "p-dangle", "libdir": "lib"},
+    )
+
+    assert result.success is True, result.result
+    assert result.result["ok"] is False
+    errors = result.result["errors"]
+    dangling = [
+        errors[i] for i in range(1, len(errors) + 1) if errors[i]["code"] == "dangling_refer"
+    ]
+    assert len(dangling) == 1
+    assert "missing-target" in dangling[0]["message"]
+    warnings = result.result["warnings"]
+    assert all(warnings[i]["code"] != "dangling_refer" for i in range(1, len(warnings) + 1))
+
+
+def test_save_component_code_syntax_failure_is_validation_failed(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        SAVE_COMPONENT_CALLS = 0
+        FAKE_ENGINE.instances.ComponentsMgr = {
+            scriptInfo = { c1 = { sourceType = 1 } },
+            CheckCmpCode = function(self, content)
+                return false, "syntax error near line 1"
+            end,
+            SaveScript = function(self, id, content)
+                SAVE_COMPONENT_CALLS = SAVE_COMPONENT_CALLS + 1
+            end,
+        }
+        """
+    )
+
+    result = _dispatch(
+        client,
+        "save_component_code",
+        {"component_id": "c1", "content": "function broken(", "check": True},
+    )
+
+    assert result.success is False
+    assert result.error.code == "VALIDATION_FAILED"
+    assert "syntax error" in result.error.message
+    assert client.lua.globals().SAVE_COMPONENT_CALLS == 0
+
+
+def test_open_ui_project_editor_open_without_flag_is_invalid_params(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        OPEN_UI_CALLS = 0
+        UIEditorDef = {
+            projectOpening = false,
+            checkCondition = function() return true end,
+        }
+        FAKE_ENGINE.instances.UIEditorModelManager = {
+            addEditorModel = function() end,
+            finishPendingProjectClose = function(self) return true end,
+            isWaitingClose = false,
+            openMapAndModModel = function(self, uiid)
+                OPEN_UI_CALLS = OPEN_UI_CALLS + 1
+                return { getName = function() return "UI" end }
+            end,
+            getMapModel = function(self, uiid) return {} end,
+        }
+        FAKE_ENGINE.instances.UIEditorMgr = { GetIsSaving = function() return false end }
+        g_developerUI = {
+            uiEditorNode = { _exited = false },
+            showUiEditorNode = function() end,
+        }
+        """
+    )
+
+    rejected = _dispatch(client, "open_ui_project", {"uiid": "ui-1"})
+
+    assert rejected.success is False
+    assert rejected.error.code == "INVALID_PARAMS"
+    assert "editor window is open" in rejected.error.message
+    assert client.lua.globals().OPEN_UI_CALLS == 0
+
+
+def test_list_resources_stable_sort_ties_by_uuid(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        local ids = {
+            "r-09", "r-03", "r-12", "r-01", "r-08", "r-02",
+            "r-11", "r-04", "r-10", "r-06", "r-13", "r-05", "r-07",
+        }
+        local datas = {}
+        for _, id in ipairs(ids) do
+            datas[id] = { resourceID = id, resourceName = "same-name", assetType = 1 }
+        end
+        local rdm = { datas = datas }
+        function rdm:GetResDataByuuid(uuid) return self.datas[uuid] end
+        FAKE_ENGINE.instances.ResourceDataMgr = rdm
+        """
+    )
+
+    listed = _dispatch(client, "list_resources", {"dedupe": False, "limit": 50})
+
+    assert listed.success is True, listed.result
+    rows = listed.result["resources"]
+    uuids = [rows[i]["uuid"] for i in range(1, len(rows) + 1)]
+    assert uuids == sorted(uuids)
+    assert len(uuids) == 13
+
+
+def test_list_blueprints_offset_windows_filtered_list(client: SimpleNamespace) -> None:
+    _install_blueprint_world(client)
+
+    full = _dispatch(client, "list_blueprints", {"limit": 10})
+    assert full.success is True, full.result
+    rows = full.result["blueprints"]
+    assert len(rows) == 2
+
+    paged = _dispatch(client, "list_blueprints", {"limit": 1, "offset": 1})
+
+    assert paged.success is True, paged.result
+    assert paged.result["offset"] == 1
+    assert paged.result["total"] == 2
+    assert paged.result["returned"] == 1
+    assert len(paged.result["blueprints"]) == 1
+    assert paged.result["blueprints"][1]["key"] == rows[2]["key"]
+
+    beyond = _dispatch(client, "list_blueprints", {"limit": 1, "offset": 99})
+    assert beyond.success is True, beyond.result
+    assert beyond.result["offset"] == 99
+    assert beyond.result["total"] == 2
+    assert beyond.result["returned"] == 0
+    assert beyond.result["blueprints"]["__mcp_empty_array"] is True
+
+
+def test_create_from_preset_wait_saved_polls_until_ready(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        PRESET_POLL_CALLS = 0
+        PRESETS = { mk = { id = "mk", kind = "prefab", root = {},
+          create = { tool = "fake_create", args = {} } } }
+        package.preload["luascript.ugc.mcp.tools.PrefabPresetDef"] = function()
+            return { Find = function(id) return PRESETS[id] end }
+        end
+        MiniWorldMCP.tools.fake_create = function(args)
+            return { success = true, result = { prefab = { uuid = "p-poll" } } }
+        end
+        MiniWorldMCP.tools.list_nodes = function(args)
+            return { success = true, result = { root_uuid = "root", total = 1 } }
+        end
+        MiniWorldMCP.tools.wait_saved = function(args)
+            PRESET_POLL_CALLS = PRESET_POLL_CALLS + 1
+            local ready = PRESET_POLL_CALLS >= 3
+            return { success = true, result = { ready = ready, memory_ready = ready } }
+        end
+        threadpool = {
+            work = function(self, fn) fn() end,
+            wait = function(self, seconds) end,
+        }
+        function run_preset_deferred(args)
+            PRESET_DEFERRED_RESULT = nil
+            local out = MiniWorldMCP.tools.create_from_preset(args)
+            if type(out) == "table" and type(out.__deferred) == "function" then
+                out.__deferred(function(result) PRESET_DEFERRED_RESULT = result end)
+            else
+                PRESET_DEFERRED_RESULT = out
+            end
+            return PRESET_DEFERRED_RESULT
+        end
+        """
+    )
+
+    result = client.lua.eval(
+        "run_preset_deferred({ preset_id = 'mk', validate = false, save = false, "
+        "  wait_saved = true })"
+    )
+
+    assert result.success is True, result.result
+    assert result.result["wait_saved"]["ready"] is True
+    assert result.result["wait_attempts"] == 3
+    assert client.lua.globals().PRESET_POLL_CALLS == 3
+
+
+def test_create_preset_batch_wait_saved_polls_pending_items(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        PRESET_BATCH_POLLS = 0
+        PRESETS = { mk = { id = "mk", kind = "prefab", root = {},
+          create = { tool = "fake_create", args = {} } } }
+        package.preload["luascript.ugc.mcp.tools.PrefabPresetDef"] = function()
+            return { Find = function(id) return PRESETS[id] end }
+        end
+        MiniWorldMCP.tools.fake_create = function(args)
+            return { success = true, result = { prefab = { uuid = "p-batch-poll" } } }
+        end
+        MiniWorldMCP.tools.list_nodes = function(args)
+            return { success = true, result = { root_uuid = "root", total = 1 } }
+        end
+        MiniWorldMCP.tools.wait_saved = function(args)
+            PRESET_BATCH_POLLS = PRESET_BATCH_POLLS + 1
+            local ready = PRESET_BATCH_POLLS >= 4
+            return { success = true, result = { ready = ready, memory_ready = ready } }
+        end
+        threadpool = {
+            work = function(self, fn) fn() end,
+            wait = function(self, seconds) end,
+        }
+        function run_preset_batch_deferred(args)
+            PRESET_BATCH_RESULT = nil
+            local out = MiniWorldMCP.tools.create_preset_batch(args)
+            if type(out) == "table" and type(out.__deferred) == "function" then
+                out.__deferred(function(result) PRESET_BATCH_RESULT = result end)
+            else
+                PRESET_BATCH_RESULT = out
+            end
+            return PRESET_BATCH_RESULT
+        end
+        """
+    )
+
+    result = client.lua.eval(
+        "run_preset_batch_deferred({ items = {"
+        " { preset_id = 'mk', validate = false, save = false },"
+        " { preset_id = 'mk', validate = false, save = false } },"
+        " validate = false, save = false, wait_saved = true })"
+    )
+
+    assert result.success is True, result.result
+    items = result.result["items"]
+    assert len(items) == 2
+    assert items[1]["wait_saved"]["ready"] is True
+    assert items[2]["wait_saved"]["ready"] is True
+    assert items[1]["wait_attempts"] >= 2
+    assert items[2]["wait_attempts"] >= 2
+    assert client.lua.globals().PRESET_BATCH_POLLS >= 4

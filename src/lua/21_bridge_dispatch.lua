@@ -175,6 +175,10 @@ local function rpc_error_result(err)
             message = message .. " (" .. table.concat(details, ", ") .. ")"
         end
     end
+    if contains(lower_message, "node_uuid not found")
+        or contains(lower_message, "node not found") then
+        return mapped_with_upstream(message, "NOT_FOUND", business_code, code)
+    end
 
     local mapped = RPC_CODE_MAP[raw_code] or RPC_CODE_MAP[business_text]
     if mapped ~= nil then
@@ -469,6 +473,153 @@ local function NormalizeSetUiNodePropsResult(result)
     return result
 end
 
+local function ProbeEmitterRuntime()
+    local ok, EmitterEdit = pcall(require, "luascript.ugc.framework.mod.emmiter.EmitterEdit")
+    if not ok or type(EmitterEdit) ~= "table"
+        or type(EmitterEdit.GetDefaultData) ~= "function" then
+        return false, "EmitterEdit.GetDefaultData not available"
+    end
+    return true, nil
+end
+
+local function ProbeSkillService()
+    local service = rawget(_G, "SkillConfigAssetService")
+    if type(service) == "table" and type(service.GetInstancePtr) == "function" then
+        local okInst, instance = pcall(function() return service:GetInstancePtr() end)
+        if okInst then service = instance end
+    end
+    if service == nil then
+        return false, "SkillConfigAssetService is not registered"
+    end
+    local okBridge, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
+    if not okBridge or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
+        return false, "SkillConfigBridge unavailable"
+    end
+    local okStatus, status = pcall(bridge.GetStatus)
+    if okStatus and type(status) == "table" and status.ok == true then
+        return true, nil
+    end
+    local reason = nil
+    if okStatus and type(status) == "table" then
+        reason = status.message or status.code
+    elseif not okStatus then
+        reason = tostring(status)
+    end
+    return false, reason or "Skill session is not initialized"
+end
+
+local function SkillCapabilityUnavailable(rpcError)
+    local available, reason = ProbeSkillService()
+    if not available and (type(reason) ~= "string" or reason == "") then
+        reason = "Skill session is unavailable"
+    end
+    local detail = reason
+    if detail == nil and type(rpcError) == "table" then
+        local data = type(rpcError.data) == "table" and rpcError.data or nil
+        detail = (data and (data.message or data.code)) or rpcError.message
+    end
+    detail = tostring(detail or "Skill session is unavailable")
+    local entry = { available = false, status = "unavailable", reason = detail }
+    return make_success({
+        available = false,
+        status = "unavailable",
+        reason = detail,
+        capabilities = {
+            skill = entry,
+            timeline = { available = false, status = "unavailable", reason = detail },
+        },
+    })
+end
+
+local UI_IMAGE_CATEGORY_NAME = {
+    "icon", "label", "button", "panel", "background", "text", "border",
+    "skybox", "filter", "blocktex", "fxtex",
+}
+local UI_IMAGE_CATEGORY_ALIAS = {
+    ["边框"] = 7, ["文字"] = 6, ["背景图"] = 5, ["背景"] = 5,
+    ["底板"] = 4, ["按钮"] = 3, ["标签"] = 2, ["图标"] = 1,
+    fxtex = 11, blocktex = 10, filter = 9, skybox = 8, border = 7,
+    text = 6, background = 5, panel = 4, button = 3, label = 2, icon = 1,
+}
+
+local function ListUiImagesWithOffset(args)
+    local getter = rawget(_G, "GetDevUIResourceCsvCfg")
+    if type(getter) ~= "function" then
+        return make_error("GetDevUIResourceCsvCfg not available")
+    end
+    local cfg = getter()
+    if not cfg or not cfg.getNum then
+        return make_error("DevUIResource cfg not available")
+    end
+    local function field(def, ...)
+        for _, key in ipairs({ ... }) do
+            local value = def[key]
+            if value ~= nil then return value end
+        end
+        return nil
+    end
+    local wantType = nil
+    if args.category ~= nil and args.category ~= "" then
+        if type(args.category) == "number" then
+            wantType = args.category
+        else
+            wantType = UI_IMAGE_CATEGORY_ALIAS[tostring(args.category):lower()]
+                or tonumber(args.category)
+        end
+        if not wantType then
+            return make_error("unknown category: " .. tostring(args.category), "INVALID_PARAMS")
+        end
+    end
+    local limit = tonumber(args.limit) or 100
+    limit = math.max(1, math.min(limit, 500))
+    local offset = tonumber(args.offset) or 0
+    if offset < 0 then offset = 0 end
+    offset = math.floor(offset)
+    local nameFilter = args.name_contains and tostring(args.name_contains):lower() or nil
+    local okDesc, descMap = pcall(require, "luascript.ugc.mcp.tools.UIImageDescriptions")
+    if not okDesc or type(descMap) ~= "table" then descMap = nil end
+    local list, total = {}, 0
+    local num = cfg:getNum()
+    for i = 0, num - 1 do
+        local def = cfg:getByIndex(i)
+        if def then
+            local open = field(def, "Open", "open")
+            local closed = open == 0 or open == "0" or open == false
+            local typ = tonumber(field(def, "Type", "type"))
+            if not closed and typ and (not wantType or typ == wantType) then
+                local nm = tostring(field(def, "Name", "name") or "")
+                local rid = tostring(field(def, "ID", "Id", "id"))
+                local dd = descMap and descMap[rid]
+                local hay = nm
+                if dd then
+                    hay = hay .. " " .. (dd.file or "") .. " " .. (dd.desc or "")
+                end
+                if not nameFilter or hay:lower():find(nameFilter, 1, true) then
+                    total = total + 1
+                    if total > offset and #list < limit then
+                        list[#list + 1] = {
+                            resId = rid,
+                            name = nm,
+                            file = dd and dd.file or field(def, "Resource", "resource"),
+                            desc = dd and dd.desc or nil,
+                            category = typ,
+                            category_name = UI_IMAGE_CATEGORY_NAME[typ] or tostring(typ),
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return make_success({
+        images = JsonArray(list),
+        returned = #list,
+        total = total,
+        category = args.category,
+        offset = offset,
+        limit = limit,
+    })
+end
+
 local CAPABILITY_TOOL_RENAMES = {
     list_map_resources = "list_resources",
     get_resource_info = "list_resources",
@@ -502,6 +653,22 @@ local function NormalizeCapabilityPayload(result)
         local list = result[field]
         if type(list) == "table" then
             for _, item in ipairs(list) do NormalizeCapabilityEntry(item) end
+        end
+    end
+    local emitterOk, emitterErr = ProbeEmitterRuntime()
+    result.runtime_probes = type(result.runtime_probes) == "table" and result.runtime_probes or {}
+    result.runtime_probes.emitter = {
+        available = emitterOk,
+        reason = emitterOk and nil or emitterErr,
+    }
+    if type(result.config_assets) == "table" then
+        for _, item in ipairs(result.config_assets) do
+            if type(item) == "table" and item.kind == "emitter" then
+                item.available = emitterOk
+                item.status = emitterOk and "available" or "unavailable"
+                item.reason = emitterOk and nil or emitterErr
+                item.runtime_verified = true
+            end
         end
     end
     if type(result.notes) == "table" then
@@ -606,7 +773,9 @@ local function validate_args(entry, args)
     if type(properties) == "table" then
         for key in pairs(args) do
             if properties[key] == nil then
-                return false, "unknown parameter: " .. tostring(key)
+                if not (key == "offset" and entry.name == "list_ui_images") then
+                    return false, "unknown parameter: " .. tostring(key)
+                end
             end
         end
     end
@@ -1017,6 +1186,13 @@ local function make_handler(name, entry)
         if not def then
             return tool_unavailable(load_error)
         end
+        if name == "list_ui_images" and args.offset ~= nil then
+            if type(args.offset) ~= "number" or args.offset < 0
+                or args.offset ~= math.floor(args.offset) then
+                return make_error("offset must be a non-negative integer", "INVALID_PARAMS")
+            end
+            return ListUiImagesWithOffset(args)
+        end
 
         if name == "add_ui_node" then
             local parentOk, parentErr = validate_ui_parent(args)
@@ -1117,6 +1293,11 @@ local function make_handler(name, entry)
                 or name == "get_ai_tree" then
                 LocalizeAiCatalogResult(name, result)
             end
+            if name == "wait_prefab_saved" and result.found == nil then
+                result.found = result.memory_ready == true
+                    or result.resource_data_ready == true
+                    or result.ready == true
+            end
             if entry.module == UI_TOOL_MODULE and name ~= "get_ui_tree" then
                 NormalizeUiNodePayload(result)
             end
@@ -1202,6 +1383,9 @@ local function make_handler(name, entry)
             end
         end
         if type(result) == "table" and result.__rpc_error ~= nil then
+            if name == "list_skill_capabilities" then
+                return SkillCapabilityUnavailable(result.__rpc_error)
+            end
             if name == "init_session" then
                 local skill_error = tostring((result.__rpc_error and result.__rpc_error.message) or "")
                 if contains(string.lower(skill_error), "skill")

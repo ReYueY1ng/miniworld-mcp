@@ -77,30 +77,77 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
             body.resource_found = resource ~= nil
             if body.resource == nil and resource ~= nil then body.resource = resource end
             body.resource_source = body.resource_source or source
-            local found = false
-            if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
-                local okLookup, projectRef = pcall(function()
-                    return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
-                end)
-                found = okLookup and projectRef ~= nil
-            end
-            if not found and modelMgr.LoadMapProject then
-                local owid = args.owid or get_current_owid()
-                pcall(function() modelMgr:LoadMapProject(owid) end)
+
+            local function LookupProject()
                 if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
                     local okLookup, projectRef = pcall(function()
                         return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
                     end)
-                    found = okLookup and projectRef ~= nil
+                    return okLookup and projectRef ~= nil
                 end
+                return false
             end
-            if found then
-                project.map_library_project_found = true
-                if modelMgr.initLibrary and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
-                    pcall(function()
-                        modelMgr:initLibrary(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, UILIBTYPE_MAP)
+
+            local function ModelResolvable(found)
+                if type(modelMgr.getMapModel) == "function" then
+                    local okModel, model = pcall(function()
+                        return modelMgr:getMapModel(uiid)
                     end)
+                    return okModel and model ~= nil
+                end
+                return found
+            end
+
+            local canValidate = (UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP)
+                or type(modelMgr.getMapModel) == "function"
+            if canValidate then
+                local found = LookupProject()
+                local resolvable = ModelResolvable(found) and found
+                local refreshError = project.map_library_refresh_error
+                local attempts = 0
+                local maxAttempts = 3
+                while not resolvable and attempts < maxAttempts do
+                    attempts = attempts + 1
+                    if not found then
+                        local owid = args.owid or get_current_owid()
+                        local okLoad, loadErr = pcall(function()
+                            if modelMgr.LoadMapProject and owid then
+                                modelMgr:LoadMapProject(owid)
+                            elseif modelMgr.initMapLibrary then
+                                modelMgr:initMapLibrary()
+                            end
+                        end)
+                        if not okLoad then refreshError = tostring(loadErr) end
+                        found = LookupProject()
+                    end
+                    if found and type(modelMgr.initLibrary) == "function"
+                        and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+                        local okInit, initErr = pcall(function()
+                            modelMgr:initLibrary(
+                                UIEditorDef.UIEDITOR_LIB_TYPE.MAP, UILIBTYPE_MAP)
+                        end)
+                        if not okInit then refreshError = tostring(initErr) end
+                    elseif not found and attempts > 1 and modelMgr.LoadMapProject then
+                        local owid = args.owid or get_current_owid()
+                        pcall(function() modelMgr:LoadMapProject(owid) end)
+                        found = LookupProject()
+                    end
+                    resolvable = ModelResolvable(found) and found
+                end
+                if resolvable then
+                    project.map_library_project_found = true
                     project.map_library_refreshed = true
+                    project.map_library_refresh_error = nil
+                    project.model_resolvable = true
+                    project.map_library_refresh_attempts = attempts
+                else
+                    local reason = refreshError
+                        or project.map_library_refresh_error
+                        or "UIEditorModelManager did not index the UI project in MAP library"
+                    return make_error(
+                        "UI project created but is not resolvable: " .. tostring(uiid)
+                            .. " (" .. tostring(reason) .. ")",
+                        "EXEC_FAILED")
                 end
             end
         end
@@ -164,7 +211,7 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
     if view ~= nil and args.open_editor ~= true then
         return make_error(
             "UI editor window is open; close it or pass open_editor=true",
-            "SESSION_UNAVAILABLE")
+            "INVALID_PARAMS")
     end
     if args.open_editor == true
         and (type(dev) ~= "table" or type(dev.showUiEditorNode) ~= "function") then

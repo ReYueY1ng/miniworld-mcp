@@ -927,9 +927,11 @@
       "name_prefix",
       "key_contains",
       "name_contains",
-      "limit"
+      "limit",
+      "offset"
     ],
     "required": [
+      false,
       false,
       false,
       false,
@@ -949,7 +951,8 @@
       null,
       null,
       null,
-      100
+      100,
+      0
     ],
     "types": [
       "str",
@@ -960,6 +963,7 @@
       "str",
       "str",
       "str",
+      "int",
       "int"
     ],
     "handler": null,
@@ -971,7 +975,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "b53119152041d726088b64669e913a9ff3bcbeefdd4ec352b4eb72ca0bd66d16"
+    "schema_sha256": "913d09eaa426fe15b0922a2db6ad4c40f159b0afc7bd739033149c21701f7064"
   },
   "list_capabilities": {
     "name": "list_capabilities",
@@ -1021,11 +1025,11 @@
       "section",
       "name_filter",
       "limit",
+      "offset",
       "include_schema",
       "category",
       "name_contains",
       "keyword",
-      "offset",
       "kind",
       "owid"
     ],
@@ -1049,7 +1053,7 @@
     },
     "timeout": 10,
     "aliases": [],
-    "schema_sha256": "656910950b2fd60cbb3807ee3430ca09edf7ede4ac21ca18c2d0635abcd8a09c"
+    "schema_sha256": "74341cfd700d7d5b8d30e7adcb7d1326c4a300528630a670e3da843c59ca49c3"
   },
   "list_prefabs": {
     "name": "list_prefabs",
@@ -1459,6 +1463,7 @@
       "accept",
       "save_on_validation_error",
       "wait_saved",
+      "wait_timeout",
       "overrides",
       "create_args",
       "items",
@@ -1505,6 +1510,7 @@
       false,
       false,
       false,
+      false,
       false
     ],
     "annotations": {
@@ -1515,7 +1521,7 @@
     },
     "timeout": 120,
     "aliases": [],
-    "schema_sha256": "192741a331e610fde706f308ac6ecaeadd496160e130deb0e5fb75942c3f982f"
+    "schema_sha256": "98b9f7d3804b31815003e9e39adf3e381209e2145823ba85327952832a764ed7"
   },
   "read_debug_log": {
     "name": "read_debug_log",
