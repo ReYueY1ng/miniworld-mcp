@@ -70,12 +70,25 @@ end
 local function ensure_session()
     local owid = get_current_owid()
 
+    -- Asset globals (UgcAssetType.PREFAB=7, ...) are normally loaded by the
+    -- prefab/asset handlers. ReloadPrefabLib needs PREFAB before those run on a
+    -- fresh client, otherwise it queries asset type 1 (empty) and the disk
+    -- prefab library never repopulates.
+    if type(M.EnsureGlobals) == "function" then pcall(M.EnsureGlobals) end
+
     -- A world change invalidates the map library and the skill session.  An
     -- owid of 0 (lobby/editor before a map) must not latch the session.  A
     -- logged-out manager also falls through so the next call re-logs on.
     if session_initialized and (owid == 0 or owid == session_owid) then
         local current = GetInst("ScenePrefabMgr")
-        if current and current.logoned then return true end
+        if current and current.logoned then
+            if owid ~= 0 and type(M.ReloadPrefabLib) == "function"
+                and current.GenMapDefaultLibDir then
+                local okDir, libdir = pcall(function() return current:GenMapDefaultLibDir(owid) end)
+                if okDir and libdir then pcall(M.ReloadPrefabLib, current, libdir, owid) end
+            end
+            return true
+        end
     end
 
     local mgr = GetInst("ScenePrefabMgr")

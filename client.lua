@@ -531,12 +531,25 @@ end
 local function ensure_session()
     local owid = get_current_owid()
 
+    -- Asset globals (UgcAssetType.PREFAB=7, ...) are normally loaded by the
+    -- prefab/asset handlers. ReloadPrefabLib needs PREFAB before those run on a
+    -- fresh client, otherwise it queries asset type 1 (empty) and the disk
+    -- prefab library never repopulates.
+    if type(M.EnsureGlobals) == "function" then pcall(M.EnsureGlobals) end
+
     -- A world change invalidates the map library and the skill session.  An
     -- owid of 0 (lobby/editor before a map) must not latch the session.  A
     -- logged-out manager also falls through so the next call re-logs on.
     if session_initialized and (owid == 0 or owid == session_owid) then
         local current = GetInst("ScenePrefabMgr")
-        if current and current.logoned then return true end
+        if current and current.logoned then
+            if owid ~= 0 and type(M.ReloadPrefabLib) == "function"
+                and current.GenMapDefaultLibDir then
+                local okDir, libdir = pcall(function() return current:GenMapDefaultLibDir(owid) end)
+                if okDir and libdir then pcall(M.ReloadPrefabLib, current, libdir, owid) end
+            end
+            return true
+        end
     end
 
     local mgr = GetInst("ScenePrefabMgr")
@@ -1229,6 +1242,7 @@ end
 
 local function ReloadPrefabLib(mgr, libdir, owid)
     if not mgr or not libdir then return 0 end
+    if type(M.EnsureGlobals) == "function" then pcall(M.EnsureGlobals) end
     mgr.LibDB = mgr.LibDB or {}
     local bucket = mgr.LibDB[libdir]
     if type(bucket) == "table" and next(bucket) ~= nil then
@@ -1243,6 +1257,10 @@ local function ReloadPrefabLib(mgr, libdir, owid)
     local ok, resList = pcall(function() return fileMgr:GetResListByType(assetType) end)
     if not ok or type(resList) ~= "table" then return 0 end
 
+    local projectMgr = safe_instance("SceneProjectMgr", "SceneProjectMgr not available")
+    local canParse = type(fileMgr.UnSerializeFileToTable) == "function"
+        and projectMgr ~= nil and type(projectMgr.UnSerializeObject) == "function"
+
     bucket = {}
     mgr.LibDB[libdir] = bucket
     local loaded = 0
@@ -1250,18 +1268,42 @@ local function ReloadPrefabLib(mgr, libdir, owid)
         local entry = resList[i]
         local id = type(entry) == "table"
             and (entry.id or entry.resourceID or entry.uuid or entry.resId) or entry
-        if id ~= nil and id ~= "" and type(mgr.LoadPrefab) == "function" then
-            local okLoad, prefab = pcall(function() return mgr:LoadPrefab(id) end)
-            if okLoad and prefab then
-                local added = false
-                if type(mgr.AddPrefab) == "function" then
-                    local okAdd, result = pcall(function() return mgr:AddPrefab(libdir, prefab) end)
-                    added = okAdd and result ~= false
-                elseif prefab.uuid then
-                    bucket[prefab.uuid] = prefab
-                    added = true
+        if id ~= nil and id ~= "" then
+            local prefab
+            -- Client ScenePrefabMgr lacks the editor's UnSerializeObject/SetLibDir
+            -- helpers after a fresh start, so LoadPrefab/AddPrefab fail there.
+            -- Parse the file and build the runtime object with SceneProjectMgr,
+            -- then register it in LibDB directly.
+            if canParse then
+                local okRaw, raw = pcall(function()
+                    return fileMgr:UnSerializeFileToTable(id, assetType)
+                end)
+                if okRaw and type(raw) == "table" then
+                    local okObj, obj = pcall(function()
+                        return projectMgr:UnSerializeObject(raw)
+                    end)
+                    if okObj and type(obj) == "table" and obj.uuid ~= nil then
+                        prefab = obj
+                    elseif raw.uuid ~= nil then
+                        prefab = raw
+                    end
                 end
-                if added then loaded = loaded + 1 end
+            end
+            if prefab == nil and type(mgr.LoadPrefab) == "function" then
+                local okLoad, value = pcall(function() return mgr:LoadPrefab(id) end)
+                if okLoad then prefab = value end
+            end
+            if prefab ~= nil and prefab.uuid ~= nil then
+                if canParse then
+                    bucket[prefab.uuid] = prefab
+                    loaded = loaded + 1
+                elseif type(mgr.AddPrefab) == "function" then
+                    local okAdd, result = pcall(function() return mgr:AddPrefab(libdir, prefab) end)
+                    if okAdd and result ~= false then loaded = loaded + 1 end
+                else
+                    bucket[prefab.uuid] = prefab
+                    loaded = loaded + 1
+                end
                 if type(mgr.OnPrefabLoaded) == "function" then
                     pcall(function() mgr:OnPrefabLoaded(prefab) end)
                 end
@@ -18131,6 +18173,13 @@ local function NormalizeUiTreeResult(result)
     NormalizeUiTreeNode(result.root)
 end
 
+local function NormalizeUiNodePayload(result)
+    if type(result) ~= "table" then return end
+    if type(result.root) == "table" then NormalizeUiTreeNode(result.root) end
+    if type(result.node) == "table" then NormalizeUiTreeNode(result.node) end
+    if result.child_ids ~= nil or result.children ~= nil then NormalizeUiTreeNode(result) end
+end
+
 local function NormalizeSetUiNodePropsResult(result)
     if type(result) ~= "table" then return result end
     local applied = result.applied
@@ -18678,6 +18727,9 @@ local function make_handler(name, entry)
                 if checked ~= result then return checked end
             elseif name == "list_prefab_capabilities" then
                 NormalizeCapabilityPayload(result)
+            end
+            if entry.module == UI_TOOL_MODULE and name ~= "get_ui_tree" then
+                NormalizeUiNodePayload(result)
             end
         end
         if type(result) == "table" and type(result.prefab) == "table"

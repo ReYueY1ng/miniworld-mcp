@@ -28,6 +28,7 @@ end
 
 local function ReloadPrefabLib(mgr, libdir, owid)
     if not mgr or not libdir then return 0 end
+    if type(M.EnsureGlobals) == "function" then pcall(M.EnsureGlobals) end
     mgr.LibDB = mgr.LibDB or {}
     local bucket = mgr.LibDB[libdir]
     if type(bucket) == "table" and next(bucket) ~= nil then
@@ -42,6 +43,10 @@ local function ReloadPrefabLib(mgr, libdir, owid)
     local ok, resList = pcall(function() return fileMgr:GetResListByType(assetType) end)
     if not ok or type(resList) ~= "table" then return 0 end
 
+    local projectMgr = safe_instance("SceneProjectMgr", "SceneProjectMgr not available")
+    local canParse = type(fileMgr.UnSerializeFileToTable) == "function"
+        and projectMgr ~= nil and type(projectMgr.UnSerializeObject) == "function"
+
     bucket = {}
     mgr.LibDB[libdir] = bucket
     local loaded = 0
@@ -49,18 +54,42 @@ local function ReloadPrefabLib(mgr, libdir, owid)
         local entry = resList[i]
         local id = type(entry) == "table"
             and (entry.id or entry.resourceID or entry.uuid or entry.resId) or entry
-        if id ~= nil and id ~= "" and type(mgr.LoadPrefab) == "function" then
-            local okLoad, prefab = pcall(function() return mgr:LoadPrefab(id) end)
-            if okLoad and prefab then
-                local added = false
-                if type(mgr.AddPrefab) == "function" then
-                    local okAdd, result = pcall(function() return mgr:AddPrefab(libdir, prefab) end)
-                    added = okAdd and result ~= false
-                elseif prefab.uuid then
-                    bucket[prefab.uuid] = prefab
-                    added = true
+        if id ~= nil and id ~= "" then
+            local prefab
+            -- Client ScenePrefabMgr lacks the editor's UnSerializeObject/SetLibDir
+            -- helpers after a fresh start, so LoadPrefab/AddPrefab fail there.
+            -- Parse the file and build the runtime object with SceneProjectMgr,
+            -- then register it in LibDB directly.
+            if canParse then
+                local okRaw, raw = pcall(function()
+                    return fileMgr:UnSerializeFileToTable(id, assetType)
+                end)
+                if okRaw and type(raw) == "table" then
+                    local okObj, obj = pcall(function()
+                        return projectMgr:UnSerializeObject(raw)
+                    end)
+                    if okObj and type(obj) == "table" and obj.uuid ~= nil then
+                        prefab = obj
+                    elseif raw.uuid ~= nil then
+                        prefab = raw
+                    end
                 end
-                if added then loaded = loaded + 1 end
+            end
+            if prefab == nil and type(mgr.LoadPrefab) == "function" then
+                local okLoad, value = pcall(function() return mgr:LoadPrefab(id) end)
+                if okLoad then prefab = value end
+            end
+            if prefab ~= nil and prefab.uuid ~= nil then
+                if canParse then
+                    bucket[prefab.uuid] = prefab
+                    loaded = loaded + 1
+                elseif type(mgr.AddPrefab) == "function" then
+                    local okAdd, result = pcall(function() return mgr:AddPrefab(libdir, prefab) end)
+                    if okAdd and result ~= false then loaded = loaded + 1 end
+                else
+                    bucket[prefab.uuid] = prefab
+                    loaded = loaded + 1
+                end
                 if type(mgr.OnPrefabLoaded) == "function" then
                     pcall(function() mgr:OnPrefabLoaded(prefab) end)
                 end

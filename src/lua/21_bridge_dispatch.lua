@@ -426,6 +426,13 @@ local function NormalizeUiTreeResult(result)
     NormalizeUiTreeNode(result.root)
 end
 
+local function NormalizeUiNodePayload(result)
+    if type(result) ~= "table" then return end
+    if type(result.root) == "table" then NormalizeUiTreeNode(result.root) end
+    if type(result.node) == "table" then NormalizeUiTreeNode(result.node) end
+    if result.child_ids ~= nil or result.children ~= nil then NormalizeUiTreeNode(result) end
+end
+
 local function NormalizeSetUiNodePropsResult(result)
     if type(result) ~= "table" then return result end
     local applied = result.applied
@@ -973,6 +980,9 @@ local function make_handler(name, entry)
                 if checked ~= result then return checked end
             elseif name == "list_prefab_capabilities" then
                 NormalizeCapabilityPayload(result)
+            end
+            if entry.module == UI_TOOL_MODULE and name ~= "get_ui_tree" then
+                NormalizeUiNodePayload(result)
             end
         end
         if type(result) == "table" and type(result.prefab) == "table"

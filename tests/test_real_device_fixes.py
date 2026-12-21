@@ -399,6 +399,12 @@ def test_bridged_ui_and_capability_responses_are_normalized(client: SimpleNamesp
                         failed = { { property = "bogus", error = "unsupported property: bogus" } },
                     }
                 end },
+                add_ui_node = { name = "add_ui_node", run = function(args)
+                    return {
+                        uiid = args.uiid,
+                        node = { id = "n2", children = {}, child_ids = {} },
+                    }
+                end },
             }
         end
         package.preload["luascript.ugc.mcp.tools.PrefabCapabilityTools"] = function()
@@ -431,6 +437,12 @@ def test_bridged_ui_and_capability_responses_are_normalized(client: SimpleNamesp
     leaf = tree.result.root["children"][1]
     assert leaf["children"]["__mcp_empty_array"] is True
     assert leaf["child_ids"]["__mcp_empty_array"] is True
+
+    added = _dispatch(client, "add_ui_node", {"uiid": "ui-1", "ui_type": "label"})
+    assert added.success is True, added.result
+    added_node = added.result["node"]
+    assert added_node["children"]["__mcp_empty_array"] is True
+    assert added_node["child_ids"]["__mcp_empty_array"] is True
 
     rejected = _dispatch(
         client,
@@ -1111,6 +1123,86 @@ def test_restart_reloads_prefabs_from_scene_tree_file_mgr(
     assert prefab.uuid == "r0_reload"
     assert prefab.name == "Reloaded"
     assert client.lua.globals().RELOAD_CALLS == 1
+
+
+def test_restart_reloads_prefabs_when_asset_globals_start_unset(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        UgcAssetType = nil
+        package.preload["luascript.ugc.resource.UGCResourceDef"] = function()
+            UgcAssetType = { PREFAB = 7, ENVSET = 17 }
+            return {}
+        end
+        local spm = FAKE_ENGINE.instances.ScenePrefabMgr
+        spm.LibDB = {}
+        spm.LoadPrefab = function(self, id)
+            if tostring(id) == "r0_reload" then
+                return { uuid = "r0_reload", name = "Reloaded", uin = self.uin or 10001,
+                    classType = 1, root = { uuid = "root", children = {} } }
+            end
+        end
+        spm.AddPrefab = function(self, libdir, prefab)
+            self.LibDB[libdir] = self.LibDB[libdir] or {}
+            self.LibDB[libdir][prefab.uuid] = prefab
+            return true
+        end
+        FAKE_ENGINE.instances["SceneTreeFileMgr"] = {
+            GetResListByType = function(self, assetType)
+                if assetType == 7 then return { { id = "r0_reload" } } end
+                return {}
+            end,
+        }
+        """
+    )
+
+    listed = _dispatch(client, "list_prefabs", {"owid": 1001})
+
+    assert listed.success is True, listed.result
+    assert listed.result.total == 1
+    assert listed.result["prefabs"][1].uuid == "r0_reload"
+
+
+def test_restart_reloads_prefabs_via_file_and_project_serializers(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        local spm = FAKE_ENGINE.instances.ScenePrefabMgr
+        spm.LibDB = {}
+        spm.LoadPrefab = function() error("LoadPrefab must not be used when parsers exist") end
+        spm.AddPrefab = nil
+        spm.OnPrefabLoaded = nil
+        FAKE_ENGINE.instances["SceneTreeFileMgr"] = {
+            GetResListByType = function(self, assetType)
+                if assetType == 1 then return { { id = "r0_new" } } end
+                return {}
+            end,
+            UnSerializeFileToTable = function(self, id, assetType)
+                if id == "r0_new" and assetType == 1 then
+                    return { uuid = "r0_new", name = "Raw" }
+                end
+                return nil
+            end,
+        }
+        FAKE_ENGINE.instances["SceneProjectMgr"] = {
+            UnSerializeObject = function(self, raw)
+                raw.name = "Runtime"
+                raw.root = { uuid = "root", children = {} }
+                return raw
+            end,
+        }
+        """
+    )
+
+    listed = _dispatch(client, "list_prefabs", {"owid": 1001})
+
+    assert listed.success is True, listed.result
+    assert listed.result.total == 1
+    prefab = listed.result["prefabs"][1]
+    assert prefab.uuid == "r0_new"
+    assert prefab.name == "Runtime"
 
 
 def _install_blueprint_world(client: SimpleNamespace, live_names=None) -> None:
