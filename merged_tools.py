@@ -731,6 +731,23 @@ def build_facades(
                 props, defs, required = _native_properties(td, schema_fn, unset, script_source_type)
             else:
                 props, defs, required = _bridged_properties(td)
+            if (
+                facade.name == "ai_blackboard"
+                and selector in {"create", "update"}
+                and isinstance(props.get("var_type"), dict)
+            ):
+                # The official target only declares an integer key; the Lua
+                # bridge normalizes documented type names (number/string/bool).
+                # Keep per-target validation in sync with the advertised facade
+                # so a name reaches the bridge instead of being refused here.
+                props = dict(props)
+                props["var_type"] = {
+                    "anyOf": [{"type": "integer"}, {"type": "string"}],
+                    "description": (
+                        "AIDefine.VarDatacfg key (1005=number, 1010=string, 1014=bool) "
+                        "or a type name (number, string, bool, ...)."
+                    ),
+                }
             resolved[selector] = {
                 "target": target.tool,
                 "required": required,

@@ -331,6 +331,36 @@ def test_union_schema_marks_selector_specific_parameters() -> None:
     assert "action=add" not in prefab_node.parameters["properties"]["position"]["description"]
 
 
+def test_ai_blackboard_var_type_names_pass_target_validation() -> None:
+    blackboard = _facade("ai_blackboard")
+    for action, kwargs in (
+        (
+            "create",
+            {
+                "tree_uuid": "t1",
+                "expected_revision": "rev-1",
+                "var_type": "number",
+                "name": "count",
+            },
+        ),
+        (
+            "update",
+            {
+                "tree_uuid": "t1",
+                "expected_revision": "rev-1",
+                "variable_uuid": "var-1",
+                "var_type": "bool",
+            },
+        ),
+    ):
+        rm = _RM()
+        result = _call(blackboard, rm, action=action, **kwargs)
+        envelope = _envelope(result)
+        assert envelope["success"] is True, envelope
+        assert rm.calls and rm.calls[0][0] == f"{action}_ai_blackboard_variable"
+        assert rm.calls[0][1]["var_type"] == kwargs["var_type"]
+
+
 def test_open_probe_confirmed_missing_stops_before_open() -> None:
     session = _facade("prefab_session")
     rm = _RM([{"success": True, "result": {"memory_ready": False}}])
