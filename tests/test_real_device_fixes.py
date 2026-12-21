@@ -334,7 +334,8 @@ def test_read_debug_log_rejects_invalid_script_type_and_level(client: SimpleName
 
 def test_asset_and_component_argument_errors_are_invalid_params(client: SimpleNamespace) -> None:
     client.lua.execute(
-        "UGCResourceDef = { MaterialType = { object = 3 } }; UGCGetInst = function(name) return nil end"
+        "UGCResourceDef = { MaterialType = { object = 3 } }; "
+        "UGCGetInst = function(name) return nil end"
     )
     material = _dispatch(client, "create_material_asset", {"material_kind": "bogus"})
     assert material.success is False
@@ -906,10 +907,12 @@ def test_list_resources_keeps_distinct_cfgless_resources_separate(
     client.lua.execute(
         """
         local datas = FAKE_ENGINE.instances.ResourceDataMgr.datas
-        datas.cfgfree1 = { uniqueID = "cfgfree1", uuid = "r7_aaa", resourceName = "audit_cfgfree_one",
-            assetType = 1, firstClassify = 2, secondClassify = 119 }
-        datas.cfgfree2 = { uniqueID = "cfgfree2", uuid = "r7_bbb", resourceName = "audit_cfgfree_two",
-            assetType = 1, firstClassify = 2, secondClassify = 119 }
+        datas.cfgfree1 = { uniqueID = "cfgfree1", uuid = "r7_aaa",
+            resourceName = "audit_cfgfree_one", assetType = 1,
+            firstClassify = 2, secondClassify = 119 }
+        datas.cfgfree2 = { uniqueID = "cfgfree2", uuid = "r7_bbb",
+            resourceName = "audit_cfgfree_two", assetType = 1,
+            firstClassify = 2, secondClassify = 119 }
         """
     )
 
