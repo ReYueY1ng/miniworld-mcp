@@ -178,9 +178,10 @@ Environment variables (override the file):
 | `session` | capability probe: which FGUI capture/wait paths exist; no control/observe gate |
 | `snapshot` / `find` / `hit` | tree, by-name lookup, and the topmost node at a screen point |
 | `act` | click / set text / focus / scroll / back (guarded words need `confirm=true`; set writes the widget text, numeric scene-editor fields commit via keypad or +/- steps; `op=back` only pops FGUI history, not the ESC key) |
-| `wait` | wait for exists / visible / gone / text |
-| `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first. `inline` defaults to true and returns an image block; `inline=false` keeps the path envelope |
-| `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer, and `op=list|open|close|show|hide` on the strata/root listing |
+| `probe` | one non-blocking exists / visible / gone / text check; accepts the same `text` parameter as `wait`, and stale refs return the standard `STALE_REF` error envelope |
+| `wait` | wait for exists / visible / gone / text; stale refs return `STALE_REF`; `condition=gone` reports `value=false` while the node still exists |
+| `shot` | PNG. `scope=ui` is the composited frame, `scope=screen` drops the UI only with `hide_ui=true`, `scope=node` rasterises one node; `overlay=true` draws numbered boxes first. `inline` defaults to true and returns an image block; `inline=false` keeps the path envelope with `stdio_root`/`path_note` (the path is game-side) |
+| `events` / `screen` | `op=poll|clear|subscribe|unsubscribe` on the click ring buffer, and `op=list|open|close|show|hide`; `list` returns `MiniUIManager` managed screens plus raw GRoot strata, and mutate ops return `NOT_FOUND` for unknown screens |
 | `key` | in-game keyboard input: `key`/`keys`/`text`, `via=engine|win_post_message|lua` (default `engine`: synthetic `Rainbow::InputEvent` -> `ClientCurGame:OnInputEvent`; `win_post_message`: `PostMessageA` WM_KEYDOWN/UP on Windows/Wine; `lua`: manually fire the Lua UI key listeners); `key="Escape"` runs the game's own ESC shortcut (right-side/pause menu) |
 
 With `inline` on by default the Lua client waits for the async writer, base64-encodes
@@ -194,15 +195,19 @@ The temporary capture files are deleted after the PNG has been read (the result
 carries `cleaned=true`), and a late fallback capture is suppressed. Failed or
 timed-out captures are left on disk for inspection.
 `inline=false` skips the wait and returns the `path`/`fallback_path` envelope
-without deleting the files, for callers that poll the game files themselves.
+without deleting the files, together with `stdio_root` and `host_access=false`;
+the path is game-side, so host callers should use `inline=true` for PNG bytes.
+`snapshot mode=diff` compares only snapshots with the same sampling scope
+(`max_nodes`/`max_depth`/root/filter); when the scope changes it returns
+`scope_changed=true, comparable=false` instead of false added/removed deltas.
 Details: `knowledge/ui-agent/`, served over MCP as
 `miniworld-mcp://knowledge/ui-agent/<name>`.
 
 ## Tool surface
 
 The live registry advertises **41 tools**. Under them sit the same
-**62 native** plugin handlers plus **68 tools bridged** from the official Mini
-World MCP catalog; those 130 handlers remain registered in the game for
+**63 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 131 handlers remain registered in the game for
 dispatch, while an MCP client sees one facade per entity and lifecycle. No
 name is registered twice. The 14 folded official names are never advertised,
 but a call using the old name is routed to its replacement (for example
@@ -210,9 +215,9 @@ but a call using the old name is routed to its replacement (for example
 keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
-(62) and `BRIDGED_TOOL_DEFS` (68, loaded from
+(63) and `BRIDGED_TOOL_DEFS` (68, loaded from
 `contract/official_catalog.json`); `merged_tools.py` defines the 29 facades and
-the retired names. `tests/test_contract.py` asserts the 130-handler union,
+the retired names. `tests/test_contract.py` asserts the 131-handler union,
 `tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
 the 41-tool advertised surface.
 
@@ -225,8 +230,9 @@ operation ran. Examples:
 - `prefab_node(action=add|update|list|get, ...)`
 - `node_component(action=add|list|info|schema|set, ...)`
 - `delete_asset(kind=prefab|resource|skill|timeline|node|component|ui_node, confirm=true)`
-- `ui_project` / `ui_node` / `ui_set`, `ai_tree` / `ai_node` /
-  `ai_node_param` / `ai_blackboard`, `skill`, `timeline`, `timeline_node`
+- `ui_project(action=create|open|save|close|save_template)` / `ui_node` / `ui_set`,
+  `ai_tree` / `ai_node` / `ai_node_param` / `ai_blackboard`, `skill`, `timeline`,
+  `timeline_node`
 - `validate(target=...)` and `accept(target=...)`
 - `exec_lua(mode=ugc|global, ...)`
 
@@ -255,9 +261,12 @@ that payload: pretty JSON for small results and a bounded summary with a
 preview for large ones. A client that only reads text can set
 `MINIWORLD_MCP_TEXT=json` to get the legacy one-line envelope back. A failed call
 keeps its `CODE: message` text and the structured `error` object. Business
-rejections (`INVALID_PARAMS`, `NOT_FOUND`, `CONFIRM_REQUIRED`, `STALE_REF`,
-`NOT_SUPPORTED`, `XPCALL_FAILED` ...) are normal results with `success=false`;
-only transport failures (`CLIENT_DISCONNECTED`,
+rejections (`INVALID_PARAMS`, `NOT_FOUND`, `CONFIRM_REQUIRED`, `VALIDATION_FAILED`,
+`STALE_REF`, `NOT_SUPPORTED`, `XPCALL_FAILED` ...) are normal results with
+`success=false`; official `APP_ERROR` business codes and messages (unknown
+`ui_type`, unsupported properties, missing AI node types, editor-not-ready,
+blackboard validation, `requires confirm=true`) are mapped into those business
+codes. Only transport failures (`CLIENT_DISCONNECTED`,
 `TIMEOUT`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`, `RAW_LOADER_MISSING`) set
 `isError=true`.
 

@@ -3,6 +3,6 @@
   "port": 11460,
   "token": "",
   "allowed_hosts": [],
-  "allow_global_exec": true,
+  "allow_global_exec": false,
   "text": "auto"
 }

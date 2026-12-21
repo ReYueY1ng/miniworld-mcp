@@ -18,6 +18,20 @@ local function make_success(result)
     return { success = true }
 end
 
+local EMPTY_ARRAY_MARKER = "__mcp_empty_array"
+
+--- Mark an empty list so the JSON bridge keeps it as [] instead of {}.
+--- Non-empty arrays already serialize as arrays and are returned unchanged.
+---@param values table|nil
+---@return table
+local function JsonArray(values)
+    if type(values) ~= "table" then return values or {} end
+    if next(values) == nil then
+        return { [EMPTY_ARRAY_MARKER] = true }
+    end
+    return values
+end
+
 --- Classify a resolver/session error string into an MCP error code.
 ---@param msg string|nil
 ---@return string
@@ -319,6 +333,8 @@ local function count_nodes(node)
 end
 
 M.make_success = make_success
+M.JsonArray = JsonArray
+M.EMPTY_ARRAY_MARKER = EMPTY_ARRAY_MARKER
 M.make_error = make_error
 M.error_code_for = error_code_for
 M.tool_unavailable = tool_unavailable
@@ -452,6 +468,7 @@ do
 local make_error = M.make_error
 local SanitizeForJson = M.SanitizeForJson
 local count_nodes = M.count_nodes
+local JsonArray = M.JsonArray
 
 local session_initialized = false
 
@@ -549,6 +566,12 @@ local function ensure_session()
 
     if owid ~= 0 then
         mgr:PlugMapDefaultLib(owid)
+        if type(M.ReloadPrefabLib) == "function" and mgr.GenMapDefaultLibDir then
+            local okDir, libdir = pcall(function() return mgr:GenMapDefaultLibDir(owid) end)
+            if okDir and libdir then
+                pcall(M.ReloadPrefabLib, mgr, libdir, owid)
+            end
+        end
 
         -- Once per world: called after the map library so the skill backend
         -- sees the same owid.  A later world change retries the bootstrap.
@@ -727,8 +750,8 @@ function Resolver.NodeMeta(node)
         name = node.name,
         active = node.active,
         parent_uuid = parent_uuid,
-        children = children,
-        components = components,
+        children = JsonArray(children),
+        components = JsonArray(components),
     }
 end
 
@@ -785,7 +808,7 @@ function Resolver.ComponentMeta(comp)
     return {
         name = comp.__name__ or comp.name,
         displayName = comp.displayName or comp.__name__ or comp.name,
-        properties = properties,
+        properties = JsonArray(properties),
     }
 end
 
@@ -828,6 +851,7 @@ local with_session = M.with_session
 local get_current_uin = M.get_current_uin
 local get_current_owid = M.get_current_owid
 local is_session_initialized = M.is_session_initialized
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register('get_state', function(args)
     local name = ""
@@ -864,7 +888,8 @@ MiniWorldMCP.register('get_component_info', function(args)
     if info then
         return make_success(info)
     else
-        return make_error("failed to read component info")
+        return make_error("failed to read component info: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -876,7 +901,8 @@ MiniWorldMCP.register('get_component_code', function(args)
     if info then
         return make_success(code)
     else
-        return make_error("failed to read component code")
+        return make_error("failed to read component code: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -894,7 +920,7 @@ MiniWorldMCP.register('save_component_code', function(args)
     local info = ComponentsMgr.scriptInfo[args.component_id]
 
     if not info then
-        return make_error("Component is not created. Please create new component first.")
+        return make_error("Component is not created. Please create new component first.", "NOT_FOUND")
     elseif info.sourceType ~= ComponentSourceType.ScriptDev then
         for k, v in pairs(ComponentSourceType) do
             if v == info.sourceType then
@@ -1075,6 +1101,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         if ok then session_owid = value end
     end
 
+    local skill_root_cause = nil
+    if type(skill_status.skill_session_error) == "string" then
+        skill_root_cause = skill_status.skill_session_error:match("^[^\n]*")
+    end
+
     return make_success({
         uin = uin,
         owid = owid,
@@ -1083,10 +1114,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         prefab_mgr_ready = prefab_mgr_ready,
         prefab_mgr_error = prefab_mgr_error,
         current_prefab = current_prefab,
-        libs = libs,
+        libs = JsonArray(libs),
         session_owid = session_owid,
         skill_session = skill_status.skill_session,
         skill_session_error = skill_status.skill_session_error,
+        skill_session_root_cause = skill_root_cause,
         skill_session_owid = skill_status.skill_session_owid,
     })
 end)
@@ -1136,6 +1168,7 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
         for i = 1, returned do
             components[i] = names[i]
         end
+        components = JsonArray(components)
     end
 
     return make_success({
@@ -1160,7 +1193,7 @@ MiniWorldMCP.register('list_scene_data_types', with_session(function(args)
         return make_error("BuildSceneDataTypeList returned nil")
     end
 
-    return make_success({ types = types })
+    return make_success({ types = JsonArray(types) })
 end))
 
 end
@@ -1184,6 +1217,7 @@ local safe_require = M.safe_require
 local tool_unavailable = M.tool_unavailable
 local with_session = M.with_session
 local Resolver = M.Resolver
+local JsonArray = M.JsonArray
 
 local function GetProjectMgr()
     local mgr = GetInst("SceneProjectMgr")
@@ -1192,6 +1226,53 @@ local function GetProjectMgr()
     end
     return mgr
 end
+
+local function ReloadPrefabLib(mgr, libdir, owid)
+    if not mgr or not libdir then return 0 end
+    mgr.LibDB = mgr.LibDB or {}
+    local bucket = mgr.LibDB[libdir]
+    if type(bucket) == "table" and next(bucket) ~= nil then
+        local count = 0
+        for _ in pairs(bucket) do count = count + 1 end
+        return count
+    end
+
+    local fileMgr = safe_instance("SceneTreeFileMgr", "SceneTreeFileMgr not available")
+    if not fileMgr or type(fileMgr.GetResListByType) ~= "function" then return 0 end
+    local assetType = UgcAssetType and UgcAssetType.PREFAB or 1
+    local ok, resList = pcall(function() return fileMgr:GetResListByType(assetType) end)
+    if not ok or type(resList) ~= "table" then return 0 end
+
+    bucket = {}
+    mgr.LibDB[libdir] = bucket
+    local loaded = 0
+    for i = 1, #resList do
+        local entry = resList[i]
+        local id = type(entry) == "table"
+            and (entry.id or entry.resourceID or entry.uuid or entry.resId) or entry
+        if id ~= nil and id ~= "" and type(mgr.LoadPrefab) == "function" then
+            local okLoad, prefab = pcall(function() return mgr:LoadPrefab(id) end)
+            if okLoad and prefab then
+                local added = false
+                if type(mgr.AddPrefab) == "function" then
+                    local okAdd, result = pcall(function() return mgr:AddPrefab(libdir, prefab) end)
+                    added = okAdd and result ~= false
+                elseif prefab.uuid then
+                    bucket[prefab.uuid] = prefab
+                    added = true
+                end
+                if added then loaded = loaded + 1 end
+                if type(mgr.OnPrefabLoaded) == "function" then
+                    pcall(function() mgr:OnPrefabLoaded(prefab) end)
+                end
+            end
+        end
+    end
+    local _ = owid
+    return loaded
+end
+
+M.ReloadPrefabLib = ReloadPrefabLib
 
 local function ResolveClassType(input)
     if input == nil then
@@ -1258,24 +1339,70 @@ end
 ---@param uuid string
 ---@return table|nil data
 ---@return string|nil source
-local function FindResourceById(uuid)
+local function DataMatchesResourceId(data, uuid)
+    if type(data) ~= "table" or uuid == nil then return false end
+    local target = tostring(uuid)
+    if target == "" then return false end
+    local candidates = {
+        data.resourceID, data.id, data.resId, data.uniqueID,
+    }
+    if type(data.uuid) == "table" then
+        candidates[#candidates + 1] = data.uuid.uuid
+    else
+        candidates[#candidates + 1] = data.uuid
+    end
+    for _, candidate in pairs(candidates) do
+        if candidate ~= nil and tostring(candidate) == target then
+            return true
+        end
+    end
+    return false
+end
+
+local function FindAllResourceRows(uuid)
+    local rows = {}
+    local seen = {}
     local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
     if not dataMgr and GetInst then
         dataMgr = GetInst("ResourceDataMgr")
     end
-    if dataMgr and dataMgr.GetResDataByuuid then
-        local data = dataMgr:GetResDataByuuid(uuid)
-        if data then return data, "ResourceDataMgr" end
+    if not dataMgr then return rows end
+
+    local function add(data)
+        if type(data) == "table" and not seen[data] then
+            seen[data] = true
+            rows[#rows + 1] = data
+        end
     end
+
+    if dataMgr.GetResDataByuuid then
+        local ok, direct = pcall(function() return dataMgr:GetResDataByuuid(uuid) end)
+        if ok and direct then add(direct) end
+    end
+    for _, data in pairs(dataMgr.datas or {}) do
+        if DataMatchesResourceId(data, uuid) then add(data) end
+    end
+    return rows
+end
+
+local function FindResourceById(uuid)
+    local rows = FindAllResourceRows(uuid)
+    local data
+    for _, row in ipairs(rows) do
+        if not data or ((data.assetType or data.Type) == nil and (row.assetType or row.Type) ~= nil) then
+            data = row
+        end
+    end
+    if data then return data, "ResourceDataMgr" end
 
     local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
     local curMap = mapMgr and mapMgr.GetCurMap and mapMgr:GetCurMap()
     if curMap and curMap.GetResourceBaseInfo then
-        local data = curMap:GetResourceBaseInfo(uuid)
-        if data then
-            data.resourceID = data.resourceID or data.id
-            data.resourceName = data.resourceName or data.name
-            return data, "UGCMapResource"
+        local found = curMap:GetResourceBaseInfo(uuid)
+        if found then
+            found.resourceID = found.resourceID or found.id
+            found.resourceName = found.resourceName or found.name
+            return found, "UGCMapResource"
         end
     end
 
@@ -1475,7 +1602,7 @@ MiniWorldMCP.register('list_prefabs', with_session(function(args)
     if not bucket then
         return make_success({
             libdir = libdir,
-            prefabs = {},
+            prefabs = JsonArray({}),
             total = 0,
             truncated = false
         })
@@ -1502,7 +1629,7 @@ MiniWorldMCP.register('list_prefabs', with_session(function(args)
 
     return make_success({
         libdir = libdir,
-        prefabs = page,
+        prefabs = JsonArray(page),
         total = total,
         truncated = total > #page
     })
@@ -1590,6 +1717,20 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         pcall(function() mgr:OnPrefabCreated(prefab) end)
     end
 
+    local saved = false
+    local saveError = nil
+    if type(_forceSavePrefab) == "function" then
+        local saveCalled, saveOk, saveInfoOrErr = pcall(_forceSavePrefab, mgr, prefab)
+        saved = saveCalled and saveOk == true
+        if not saved then
+            saveError = tostring(saveCalled and saveInfoOrErr or saveOk)
+        end
+    end
+    local savedResource = nil
+    if saved then
+        savedResource, _ = FindResourceById(prefab.uuid)
+    end
+
     return make_success({
         prefab = Resolver.PrefabMeta(prefab),
         created_from_template = createdFromTemplate,
@@ -1598,6 +1739,9 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
         official_mod_type = args.official_mod_type,
         official_cfgid = args.official_cfgid,
         official_fallback_template_id = args.official_fallback_template_id,
+        saved = saved,
+        save_error = saveError,
+        resource_created = savedResource ~= nil,
     })
 end))
 
@@ -1628,53 +1772,75 @@ MiniWorldMCP.register('delete_prefab', with_session(function(args)
         return make_error("delete_prefab requires confirm=true", "CONFIRM_REQUIRED")
     end
 
-    local mgr, err = Resolver.GetPrefabMgr()
-    if not mgr then return make_error(err, error_code_for(err)) end
-
-    local prefab, perr, libdir = Resolver.ResolvePrefab(args)
-    if not prefab then return make_error(perr, error_code_for(perr)) end
-
     local uuid = args.uuid or args.prefab_uuid
     if not uuid or uuid == "" then
         return make_error("Missing uuid", "INVALID_PARAMS")
     end
 
-    if prefab.uin and mgr.uin and prefab.uin ~= mgr.uin then
+    local mgr, err = Resolver.GetPrefabMgr()
+    if not mgr then return make_error(err, error_code_for(err)) end
+
+    local prefab, perr, libdir = Resolver.ResolvePrefab(args)
+    local data, dataSource = FindResourceById(uuid)
+    local prefabAssetType = UgcAssetType and UgcAssetType.PREFAB
+    local dataAssetType = data and (data.assetType or data.Type) or nil
+    local isPrefabResource = data ~= nil
+        and (dataAssetType == prefabAssetType or dataAssetType == nil)
+
+    if not prefab and not isPrefabResource then
+        local message = perr or ("prefab not found: " .. tostring(uuid))
+        return make_error(message, error_code_for(message))
+    end
+
+    if prefab and prefab.uin and mgr.uin and prefab.uin ~= mgr.uin then
         return make_error(string.format("ownership mismatch: prefab.uin=%s mgr.uin=%s",
             tostring(prefab.uin), tostring(mgr.uin)), "VALIDATION_FAILED")
     end
 
-    local data = FindResourceById(uuid)
-
-    mgr:DeletePrefab(libdir, uuid)
-
-    if mgr.curPrefab and tostring(mgr.curPrefab.uuid) == tostring(uuid) then
-        mgr.curPrefab = nil
+    local cascade
+    if type(M.DeleteResourceCascade) == "function" then
+        cascade = M.DeleteResourceCascade(args, data, {
+            uuid = uuid,
+            id = uuid,
+            name = prefab and prefab.name
+                or (data and (data.resourceName or data.name or data.Name)) or uuid,
+            assetType = "PREFAB",
+            assetTypeId = prefabAssetType or dataAssetType,
+            firstClassify = data and data.firstClassify or nil,
+            prefabType = data and (data.prefabType or data.pType) or nil,
+            source = dataSource,
+        }, { prefab = prefab, libdir = libdir })
+    else
+        mgr:DeletePrefab(libdir, uuid)
+        if mgr.curPrefab and tostring(mgr.curPrefab.uuid) == tostring(uuid) then
+            mgr.curPrefab = nil
+        end
+        cascade = { prefab_deleted = true, resource_cleaned = data ~= nil }
+        if data then
+            local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
+            if mapMgr and mapMgr.DeleteAsset and dataAssetType ~= nil then
+                pcall(function() mapMgr:DeleteAsset(uuid, dataAssetType) end)
+            end
+            local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
+            if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
+                pcall(function() dataMgr:DeleteResourceData({ data }, data.libraryId) end)
+            end
+        end
     end
 
-    local resourceCleaned = false
-    if data then
-        local assetType = data.assetType or data.Type
-        local mapMgr = UGCGetInst and UGCGetInst("UGCMapResourceMgr")
-        if mapMgr and mapMgr.DeleteAsset and assetType ~= nil then
-            local okAsset = pcall(function()
-                mapMgr:DeleteAsset(uuid, assetType)
-            end)
-            resourceCleaned = okAsset
-        end
-        local dataMgr = UGCGetInst and UGCGetInst("ResourceDataMgr")
-        if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
-            pcall(function()
-                dataMgr:DeleteResourceData({ data }, data.libraryId)
-            end)
-        end
-    end
-
+    local resourceCleaned = cascade.resource_cleaned == true or cascade.map_cleaned == true
+        or cascade.prefab_deleted == true
     return make_success({
         deleted = true,
         uuid = uuid,
-        libdir = libdir,
+        libdir = libdir or cascade.libdir,
         resource_cleaned = resourceCleaned,
+        prefab_deleted = cascade.prefab_deleted == true,
+        prefab_memory_deleted = cascade.prefab_memory_deleted == true,
+        map_cleaned = cascade.map_cleaned == true,
+        resource_rows_deleted = cascade.resource_rows_deleted or 0,
+        ui_project_cleaned = cascade.ui_project_cleaned == true,
+        ai_project_cleaned = cascade.ai_project_cleaned == true,
     })
 end))
 
@@ -1743,7 +1909,7 @@ MiniWorldMCP.register('get_prefab_dependencies', with_session(function(args)
 
     return make_success({
         uuid = prefab.uuid,
-        dependIds = list,
+        dependIds = JsonArray(list),
         total = #list,
     })
 end))
@@ -1885,11 +2051,13 @@ MiniWorldMCP.register('find_prefab_refers', with_session(function(args)
     walk(prefab.root)
 
     return make_success({
-        refers = out,
+        refers = JsonArray(out),
         total = #out,
     })
 end))
 M.FindResourceById = FindResourceById
+M.FindAllResourceRows = FindAllResourceRows
+M.ReloadPrefabLib = ReloadPrefabLib
 
 end
 
@@ -2074,6 +2242,7 @@ do
 local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
 local make_error = M.make_error
+local JsonArray = M.JsonArray
 local with_session = M.with_session
 local Resolver = M.Resolver
 
@@ -2267,7 +2436,7 @@ local function ItemValueForJson(item)
     return Resolver.SanitizeForJson(item)
 end
 
-local function ArrayMeta(property)
+local function ArrayMeta(property, includeCustomDef)
     local items = ArrayItems(property)
     local out = {}
     for i = 1, #items do
@@ -2286,23 +2455,29 @@ local function ArrayMeta(property)
     end
     itemType = itemType or property.itemtype or property.itemType
 
-    return {
+    local meta = {
         name = property.name,
         type = property.__type__,
         itemType = itemType,
-        customDef = Resolver.SanitizeForJson(property.customDef),
-        items = out,
+        items = JsonArray(out),
         total = #out,
     }
+    if includeCustomDef == true then
+        meta.customDef = Resolver.SanitizeForJson(property.customDef)
+    end
+    return meta
 end
 
-local function ValidateArrayIndex(index, required)
+local function ValidateArrayIndex(index, required, maxIndex)
     if index == nil then
         if required then return nil, "index required" end
         return nil
     end
     if type(index) ~= "number" or index < 1 or index ~= math.floor(index) then
         return nil, "index must be a 1-based positive integer"
+    end
+    if maxIndex ~= nil and index > maxIndex then
+        return nil, string.format("index %d out of range (array length %d)", index, maxIndex)
     end
     return index
 end
@@ -2370,11 +2545,96 @@ local PASS_THROUGH_TYPES = {
     Blueprint = true, CustomUI = true, Emitter = true, EntityModel = true,
 }
 
-local function ValidatePropertyValue(property, value)
+local function GetEnumDefForProperty(comp, componentName, propertyName, property)
+    local def = property and property.enumDef or nil
+    if type(def) == "table" and next(def) ~= nil then return def end
+
+    if comp and type(comp.enumDef) == "table" and next(comp.enumDef) ~= nil then
+        return comp.enumDef
+    end
+
+    local SchemaExporter = UGCGetInst("SchemaExporter")
+    if SchemaExporter and SchemaExporter.BuildComponentCatalog then
+        local ok, catalog = pcall(function() return SchemaExporter:BuildComponentCatalog() end)
+        local registry = ok and type(catalog) == "table" and catalog[componentName] or nil
+        local regProp = registry and registry.properties and registry.properties[propertyName] or nil
+        if type(regProp) == "table" and type(regProp.enumDef) == "table"
+            and next(regProp.enumDef) ~= nil then
+            return regProp.enumDef
+        end
+    end
+    return nil
+end
+
+local function ValidateEnumValue(enumDef, value, label)
+    local names = {}
+    local values = {}
+    local labels = {}
+
+    local function addPair(name, numeric)
+        if type(numeric) ~= "number" or numeric ~= numeric then return end
+        local key = tostring(numeric)
+        if values[key] == nil then values[key] = numeric end
+        if type(name) == "string" and name ~= "" then
+            names[string.lower(name)] = numeric
+            labels[#labels + 1] = string.format("%s(%s)", name, key)
+        elseif labels[#labels + 1] == nil then
+            labels[#labels + 1] = key
+        end
+    end
+
+    if type(enumDef) == "table" then
+        for key, entry in pairs(enumDef) do
+            if type(entry) == "number" then
+                addPair(type(key) == "string" and key or nil, entry)
+            elseif type(entry) == "string" and type(key) == "number" then
+                addPair(entry, key)
+            elseif type(entry) == "table" then
+                local numeric = entry.value or entry.Value or entry.id or entry.ID
+                local name = entry.name or entry.displayName or entry.Name
+                    or (type(key) == "string" and key or nil)
+                addPair(name, tonumber(numeric))
+            end
+        end
+    end
+
+    if next(values) == nil then
+        if not IsFiniteNumber(value) then
+            return nil, string.format("value for %s must be a number", label)
+        end
+        return value
+    end
+
+    if type(value) == "string" then
+        local mapped = names[string.lower(value)]
+        if mapped == nil then
+            local num = tonumber(value)
+            if num ~= nil then mapped = values[tostring(num)] end
+        end
+        if mapped ~= nil then return mapped end
+        return nil, string.format("value for %s is not a valid enum value; expected one of: %s",
+            label, table.concat(labels, ", "))
+    end
+
+    if not IsFiniteNumber(value) then
+        return nil, string.format("value for %s must be a number or enum name; expected one of: %s",
+            label, table.concat(labels, ", "))
+    end
+    if values[tostring(value)] == nil then
+        return nil, string.format("value %s for %s is outside the enum; expected one of: %s",
+            tostring(value), label, table.concat(labels, ", "))
+    end
+    return value
+end
+
+local function ValidatePropertyValue(property, value, enumDef)
     local typeName = property and property.__type__ or nil
     local label = string.format("'%s'", tostring(property and property.name or "?"))
 
-    if typeName == "Number" or typeName == "Enum" then
+    if typeName == "Enum" then
+        return ValidateEnumValue(enumDef, value, label)
+    end
+    if typeName == "Number" then
         if not IsFiniteNumber(value) then
             return nil, string.format("value for %s must be a number", label)
         end
@@ -2441,7 +2701,11 @@ MiniWorldMCP.register('set_property', with_session(function(args)
     end
 
     local previous = Resolver.PropertyValueForJson(property)
-    local value, valueErr = ValidatePropertyValue(property, args.value)
+    local enumDef = nil
+    if property.__type__ == "Enum" then
+        enumDef = GetEnumDefForProperty(comp, args.component_name, args.property_name, property)
+    end
+    local value, valueErr = ValidatePropertyValue(property, args.value, enumDef)
     if valueErr then
         return make_error(valueErr, "INVALID_PARAMS")
     end
@@ -2509,18 +2773,21 @@ MiniWorldMCP.register('array_op', with_session(function(args)
     local prefab, node, comp, property, err = ResolveArrayProperty(args or {})
     if err then return make_error(err) end
 
+    local includeCustomDef = args.include_custom_def == true
     local action = args.action
     if not action or action == "" then
-        return make_error("action required: add/set_member/remove/clear/list")
+        return make_error("action required: add/set_member/remove/clear/list", "INVALID_PARAMS")
     end
 
     if action == "list" then
-        return make_success({ array = ArrayMeta(property) })
+        return make_success({ array = ArrayMeta(property, includeCustomDef) })
     end
 
     if action == "add" then
-        local index, indexErr = ValidateArrayIndex(args.index, false)
-        if indexErr then return make_error(indexErr) end
+        local beforeItems = ArrayItems(property)
+        local beforeCount = #beforeItems
+        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1)
+        if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         local ok, itemOrErr = pcall(function()
             if index then
@@ -2531,8 +2798,14 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         if not ok then return make_error(tostring(itemOrErr)) end
         if not itemOrErr then return make_error("CreateItem returned nil") end
 
-        local items = ArrayItems(property)
-        local newIndex = index or #items
+        local afterItems = ArrayItems(property)
+        local afterCount = #afterItems
+        local newIndex = index or afterCount
+        if afterCount ~= beforeCount + 1 or afterItems[newIndex] == nil then
+            return make_error(string.format(
+                "CreateItem did not insert a contiguous item (before=%d, after=%d, index=%s)",
+                beforeCount, afterCount, tostring(newIndex)), "EXEC_FAILED")
+        end
 
         local valueApplied = false
         if args.value ~= nil then
@@ -2558,16 +2831,17 @@ MiniWorldMCP.register('array_op', with_session(function(args)
                 type = type(itemOrErr) == "table" and itemOrErr.__type__ or type(itemOrErr),
                 value = ItemValueForJson(itemOrErr),
             },
-            array = ArrayMeta(property),
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
     if action == "set_member" then
-        local index, indexErr = ValidateArrayIndex(args.index, true)
-        if indexErr then return make_error(indexErr) end
+        local beforeCount = #ArrayItems(property)
+        local index, indexErr = ValidateArrayIndex(args.index, true, beforeCount)
+        if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         if not args.member_name or args.member_name == "" then
-            return make_error("member_name required")
+            return make_error("member_name required", "INVALID_PARAMS")
         end
 
         local ok, result = pcall(function()
@@ -2581,13 +2855,14 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             index = index,
             member_name = args.member_name,
             value = Resolver.SanitizeForJson(args.value),
-            array = ArrayMeta(property),
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
     if action == "remove" then
-        local index, indexErr = ValidateArrayIndex(args.index, true)
-        if indexErr then return make_error(indexErr) end
+        local beforeCount = #ArrayItems(property)
+        local index, indexErr = ValidateArrayIndex(args.index, true, beforeCount)
+        if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         local ok, result = pcall(function()
             if property.RemoveItem then return property:RemoveItem(index) end
@@ -2595,22 +2870,31 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             return false
         end)
         if not ok then return make_error(tostring(result)) end
-        if result == false then return make_error("RemoveItem returned false") end
+        local afterCount = #ArrayItems(property)
+        if result == false and afterCount >= beforeCount then
+            return make_error("RemoveItem returned false", "EXEC_FAILED")
+        end
 
         return make_success({
             removed = true,
             index = index,
-            array = ArrayMeta(property),
+            runtime_synced = result ~= false,
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
     if action == "clear" then
         local before = #ArrayItems(property)
+        local runtimeSynced = true
         local ok, clearErr = pcall(function()
             if property.RemoveItem then
-                for i = before, 1, -1 do property:RemoveItem(i) end
+                for i = before, 1, -1 do
+                    local result = property:RemoveItem(i)
+                    if result == false then runtimeSynced = false end
+                end
             elseif property.ClearAllItem then
                 property:ClearAllItem()
+                runtimeSynced = false
             else
                 error("array property has no RemoveItem/ClearAllItem method")
             end
@@ -2620,11 +2904,12 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         return make_success({
             cleared = true,
             removed_count = before,
-            array = ArrayMeta(property),
+            runtime_synced = runtimeSynced,
+            array = ArrayMeta(property, includeCustomDef),
         })
     end
 
-    return make_error("unknown action: " .. tostring(action) .. "; expected: add/set_member/remove/clear/list")
+    return make_error("unknown action: " .. tostring(action) .. "; expected: add/set_member/remove/clear/list", "INVALID_PARAMS")
 end))
 
 end
@@ -2848,7 +3133,11 @@ end
 
 local function BuildEmitterData(args, version)
     local ok, EmitterEdit = pcall(require, "luascript.ugc.framework.mod.emmiter.EmitterEdit")
-    if not ok or not EmitterEdit or not EmitterEdit.GetDefaultData then
+    -- pcall returns true on success; when the module itself is a boolean or
+    -- another non-table value, checking only `not EmitterEdit` crashes on the
+    -- field access below.
+    if not ok or type(EmitterEdit) ~= "table"
+        or type(EmitterEdit.GetDefaultData) ~= "function" then
         return nil, "EmitterEdit.GetDefaultData not available", "TOOL_UNAVAILABLE"
     end
     local data = EmitterEdit:GetDefaultData(version)
@@ -2873,9 +3162,30 @@ end
 
 -- Resource metadata helpers
 
+local function LogicUuidFromData(data)
+    if not data then return nil end
+    local value = data.uuid
+    if type(value) == "table" then value = value.uuid end
+    if type(value) == "string" and value ~= "" then return value end
+    return nil
+end
+
+local function CfgIdFromData(data)
+    if not data then return nil end
+    local raw = data.resourceID or data.id or data.resId
+    if type(raw) == "number" then return raw end
+    if type(raw) == "string" and raw:match("^%d+$") then return tonumber(raw) end
+    return data.cfgId
+end
+
 local function ResourceIdFromData(data)
     if not data then return nil end
-    return data.resourceID or data.id or data.resId or data.uuid
+    local logic = LogicUuidFromData(data)
+    local raw = data.resourceID or data.id or data.resId or data.uuid
+    if logic and raw ~= nil and tostring(logic) ~= tostring(raw) then
+        return logic
+    end
+    return logic or raw
 end
 
 local function ResourceNameFromData(data)
@@ -2903,9 +3213,29 @@ end
 local function ToResourceMeta(data, source)
     if not data then return nil end
     local assetType = data.assetType or data.Type
+    local primary = ResourceIdFromData(data)
+    local aliases = {}
+    local function addAlias(value)
+        if value == nil or value == "" then return end
+        local text = tostring(value)
+        for i = 1, #aliases do
+            if tostring(aliases[i]) == text then return end
+        end
+        aliases[#aliases + 1] = value
+    end
+    addAlias(primary)
+    addAlias(LogicUuidFromData(data))
+    addAlias(data.resourceID)
+    addAlias(data.id)
+    addAlias(data.resId)
+    if type(data.uuid) == "table" then addAlias(data.uuid.uuid) else addAlias(data.uuid) end
+
     return {
-        uuid = ResourceIdFromData(data),
-        id = ResourceIdFromData(data),
+        uuid = primary,
+        id = primary,
+        resourceID = data.resourceID or data.id or data.resId,
+        cfgId = CfgIdFromData(data),
+        aliasIds = aliases,
         name = ResourceNameFromData(data),
         assetType = AssetTypeNameFor(assetType),
         assetTypeId = assetType,
@@ -2934,6 +3264,24 @@ local function ToResourceMeta(data, source)
         uniqueID = data.uniqueID,
         source = source,
     }
+end
+
+local function IsUiResource(data)
+    if type(data) ~= "table" then return false end
+    local firstClassify = data.firstClassify
+    local assetType = data.assetType or data.Type
+    local prefabType = data.prefabType or data.pType
+    if SceneEditorResourceDef and SceneEditorResourceDef.firstClassType
+        and firstClassify == SceneEditorResourceDef.firstClassType.UI then
+        return true
+    end
+    if firstClassify == 5 then return true end
+    if Mod_UI ~= nil and prefabType == Mod_UI then return true end
+    if UgcAssetType then
+        if UgcAssetType.UITEPLATE and assetType == UgcAssetType.UITEPLATE then return true end
+        if UgcAssetType.UITEMPLATE and assetType == UgcAssetType.UITEMPLATE then return true end
+    end
+    return false
 end
 
 -- Alias: FindResourceByIdLocal → FindResourceById (unified in 11_tools_prefab)
@@ -3280,6 +3628,9 @@ M.GetUGCCommon = GetUGCCommon
 M.GetCurMapLocal = GetCurMapLocal
 M.AssetTypeNameFor = AssetTypeNameFor
 M.ToResourceMeta = ToResourceMeta
+M.IsUiResource = IsUiResource
+M.LogicUuidFromData = LogicUuidFromData
+M.CfgIdFromData = CfgIdFromData
 M.FindResourceByIdLocal = FindResourceByIdLocal
 M.ReloadResource = ReloadResource
 M.NormalizeSelectType = NormalizeSelectType
@@ -3519,19 +3870,55 @@ end
 
 do
 -- 14_tools_ui.lua — UI project creation
--- Dependencies: 01_registry (MiniWorldMCP), 02_session (with_session),
---               21_bridge_dispatch (M.official_tool)
+-- Dependencies: 00_util (make_success, make_error), 02_session (with_session,
+--               get_current_owid), 14_tools_asset (ReloadResource),
+--               01_registry (MiniWorldMCP)
 -- Registers: create_ui_project
---
--- The official EditorProjectAssetTools.create_ui_project owns the complete
--- flow: globals/schema setup, editor guards, templates, resource registration,
--- map library refresh and editor state.  A second native implementation
--- created projects that UINodeTools could not edit (C++ exception) or that
--- wedged the client on add_ui_node, so every create call is delegated.
 
 local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
 local make_error = M.make_error
 local with_session = M.with_session
+local get_current_owid = M.get_current_owid
+local ReloadResource = M.ReloadResource
+
+-- Tools: create_ui_project
+---------------------------------------------------------------------------
+
+local function GetUIModelManager()
+    pcall(require, "miniui.module.ugc.uieditor.base.UIEditorDef")
+    pcall(require, "miniui.module.ugc.uieditor.base.UIEditorModelManager")
+
+    local mgr = GetInst and GetInst("UIEditorModelManager")
+    if not mgr or not mgr.addEditorModel then
+        return nil, "UIEditorModelManager not available"
+    end
+
+    if UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+        local mapType = UIEditorDef.UIEDITOR_LIB_TYPE.MAP
+        local hasMapLibrary = mgr.data and mgr.data.num and mgr.data.num[mapType] ~= nil
+
+        if not hasMapLibrary then
+            local owid = get_current_owid()
+            local ok, loadErr = pcall(function()
+                if mgr.LoadMapProject and owid then
+                    mgr:LoadMapProject(owid)
+                elseif mgr.initMapLibrary then
+                    mgr:initMapLibrary()
+                end
+            end)
+            if not ok then
+                return nil, "UIEditorModelManager map library init failed: " .. tostring(loadErr)
+            end
+        end
+
+        if not mgr.data or not mgr.data.num or mgr.data.num[mapType] == nil then
+            return nil, "UIEditorModelManager map library not initialized"
+        end
+    end
+
+    return mgr
+end
 
 MiniWorldMCP.register('create_ui_project', with_session(function(args)
     args = args or {}
@@ -3541,11 +3928,124 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
             "INVALID_PARAMS"
         )
     end
-    return M.official_tool(
+
+    local result = M.official_tool(
         "luascript.ugc.mcp.tools.EditorProjectAssetTools",
         "create_ui_project",
         args
     )
+    local body = type(result) == "table" and result.success == true and result.result or nil
+    local project = type(body) == "table" and body.ui_project or nil
+    local uiid = type(project) == "table" and project.uiid or nil
+    if uiid then
+        local modelMgr = GetUIModelManager()
+        if modelMgr then
+            local resource, source = ReloadResource(uiid)
+            body.resource_found = resource ~= nil
+            if body.resource == nil and resource ~= nil then body.resource = resource end
+            body.resource_source = body.resource_source or source
+            local found = false
+            if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
+                local okLookup, projectRef = pcall(function()
+                    return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
+                end)
+                found = okLookup and projectRef ~= nil
+            end
+            if not found and modelMgr.LoadMapProject then
+                local owid = args.owid or get_current_owid()
+                pcall(function() modelMgr:LoadMapProject(owid) end)
+                if UIProjectLibMgr and UIProjectLibMgr.GetProjcet and UILIBTYPE_MAP then
+                    local okLookup, projectRef = pcall(function()
+                        return UIProjectLibMgr:GetProjcet(UILIBTYPE_MAP, uiid)
+                    end)
+                    found = okLookup and projectRef ~= nil
+                end
+            end
+            if found then
+                project.map_library_project_found = true
+                if modelMgr.initLibrary and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+                    pcall(function()
+                        modelMgr:initLibrary(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, UILIBTYPE_MAP)
+                    end)
+                    project.map_library_refreshed = true
+                end
+            end
+        end
+    end
+    return result
+end))
+
+MiniWorldMCP.register('open_ui_project', with_session(function(args)
+    args = args or {}
+    if type(args.uiid) ~= "string" or args.uiid == "" then
+        return make_error("uiid required", "INVALID_PARAMS")
+    end
+
+    local modelMgr, mgrErr = GetUIModelManager()
+    if not modelMgr then return make_error(mgrErr, "NOT_SUPPORTED") end
+
+    local called, modelOrErr = pcall(function()
+        if modelMgr.openMapAndModModel then
+            return modelMgr:openMapAndModModel(args.uiid)
+        end
+        if modelMgr.openMapModel then
+            return modelMgr:openMapModel(args.uiid)
+        end
+        if modelMgr.openModel and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+            return modelMgr:openModel(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, args.uiid)
+        end
+    end)
+    if not called then
+        return make_error("open UI project failed: " .. tostring(modelOrErr), "EXEC_FAILED")
+    end
+
+    local model = modelOrErr
+    if not model then
+        if modelMgr.getModModel then
+            local ok, value = pcall(function() return modelMgr:getModModel(args.uiid) end)
+            if ok and value then model = value end
+        end
+        if not model and modelMgr.getMapModel then
+            local ok, value = pcall(function() return modelMgr:getMapModel(args.uiid) end)
+            if ok and value then model = value end
+        end
+        if not model and modelMgr.getEditorModel then
+            local ok, value = pcall(function() return modelMgr:getEditorModel(args.uiid) end)
+            if ok and value then model = value end
+        end
+    end
+    if not model then
+        return make_error("UI project not found: " .. tostring(args.uiid), "NOT_FOUND")
+    end
+
+    local openedEditor = false
+    if args.open_editor == true then
+        if g_developerUI and g_developerUI.showUiEditorNode then
+            local shown = pcall(function()
+                g_developerUI:showUiEditorNode({ isNew = false, uiid = args.uiid })
+            end)
+            openedEditor = shown
+        else
+            return make_error("g_developerUI.showUiEditorNode not available", "NOT_SUPPORTED")
+        end
+    end
+
+    local resource, source = ReloadResource(args.uiid)
+    return make_success({
+        ui_project = {
+            assetType = "PREFAB",
+            uiid = args.uiid,
+            uuid = args.uiid,
+            id = args.uiid,
+            name = model.getName and model:getName() or args.name,
+            opened_editor = openedEditor,
+            kept_open = true,
+            resource = resource,
+            resource_source = source,
+        },
+        opened = true,
+        resource_found = resource ~= nil,
+    })
 end))
 
 end
@@ -3729,14 +4229,21 @@ local PendingCreations = M.PendingCreations
 local ResourceNameFromData = M.ResourceNameFromData
 local ToResourceMeta = M.ToResourceMeta
 local FindResourceByIdLocal = M.FindResourceByIdLocal
+local FindAllResourceRows = M.FindAllResourceRows
+local JsonArray = M.JsonArray
 
--- Tools: list_resources, wait_saved, delete_resource
----------------------------------------------------------------------------
+local function IsUiResource(data)
+    if type(M.IsUiResource) == "function" then return M.IsUiResource(data) end
+    return false
+end
 
 local function ResolveAssetKindFilter(kind, rawAssetType)
     EnsureGlobals()
     if rawAssetType then return rawAssetType end
     if not kind or kind == "" or kind == "all" then return nil end
+    if kind == "ui" or kind == "ui_project" or kind == "ui_template" or kind == "uitemplate" then
+        return nil
+    end
     if not UgcAssetType then return nil end
 
     local map = {
@@ -3750,8 +4257,6 @@ local function ResolveAssetKindFilter(kind, rawAssetType)
         effect = UgcAssetType.EFFECT,
         script = UgcAssetType.SCRIPT,
         trigger = UgcAssetType.TRIGGER,
-        ui = UgcAssetType.UITEPLATE or UgcAssetType.UITEMPLATE,
-        ui_template = UgcAssetType.UITEPLATE or UgcAssetType.UITEMPLATE,
         ai = UgcAssetType.AI,
     }
     return map[kind]
@@ -3759,6 +4264,11 @@ end
 
 local function MatchesResourceFilter(data, args)
     args = args or {}
+
+    local rawKind = args.asset_kind
+    if rawKind == "ui" or rawKind == "ui_project" or rawKind == "ui_template" or rawKind == "uitemplate" then
+        if not IsUiResource(data) then return false end
+    end
 
     local assetType = ResolveAssetKindFilter(args.asset_kind, args.assetType)
     if assetType and (data.assetType or data.Type) ~= assetType then
@@ -3787,10 +4297,476 @@ local function MatchesResourceFilter(data, args)
     return true
 end
 
+local function AddUnique(list, value)
+    if value == nil or value == "" then return end
+    local text = tostring(value)
+    for i = 1, #list do
+        if tostring(list[i]) == text then return end
+    end
+    list[#list + 1] = value
+end
+
+local function PreferUuid(current, incoming)
+    if current == nil or current == "" then return incoming end
+    if incoming == nil or incoming == "" then return current end
+    local cur = tostring(current)
+    local inc = tostring(incoming)
+    if cur:match("^%d+$") and not inc:match("^%d+$") then return incoming end
+    if inc:match("^%d+$") and not cur:match("^%d+$") then return current end
+    return current
+end
+
+local function MergeResourceMeta(current, incoming)
+    if not current then return incoming end
+    if not incoming then return current end
+
+    current.sources = current.sources or {}
+    current.sourceIds = current.sourceIds or {}
+    current.aliasIds = current.aliasIds or {}
+
+    if current.source then
+        AddUnique(current.sources, current.source)
+        current.sourceIds[current.source] = current.sourceIds[current.source] or current.uuid
+    end
+    if incoming.source then
+        AddUnique(current.sources, incoming.source)
+        current.sourceIds[incoming.source] = incoming.sourceIds
+            and incoming.sourceIds[incoming.source] or incoming.uuid
+    end
+
+    for _, value in ipairs(incoming.aliasIds or {}) do AddUnique(current.aliasIds, value) end
+    for _, value in ipairs(current.aliasIds) do AddUnique(current.aliasIds, value) end
+    AddUnique(current.aliasIds, current.uuid)
+    AddUnique(current.aliasIds, current.id)
+    AddUnique(current.aliasIds, current.cfgId)
+    AddUnique(current.aliasIds, incoming.uuid)
+    AddUnique(current.aliasIds, incoming.id)
+    AddUnique(current.aliasIds, incoming.cfgId)
+
+    local preferred = incoming.source == "UGCMapResource" and incoming.uuid or PreferUuid(current.uuid, incoming.uuid)
+    current.uuid = preferred
+    current.id = preferred
+    if current.cfgId == nil then current.cfgId = incoming.cfgId end
+    if current.resourceID == nil then current.resourceID = incoming.resourceID end
+
+    local fields = {
+        "uniqueID", "name", "assetType", "assetTypeId", "resType",
+        "firstClassify", "firstClassifyString", "secondClassify", "secondClassifyString",
+        "folderIdx", "fileType", "fileName", "firstClassId", "prefabType",
+        "materialType", "editTypeStr", "isOwner", "resourceStatus", "sourceId",
+    }
+    for _, field in ipairs(fields) do
+        if (current[field] == nil or current[field] == "") and incoming[field] ~= nil then
+            current[field] = incoming[field]
+        end
+    end
+    current.source = table.concat(current.sources, ",")
+    return current
+end
+
+local function CandidateKeys(meta)
+    local keys = {}
+    local function add(key)
+        if key ~= nil and key ~= "" then keys[#keys + 1] = key end
+    end
+    for _, alias in ipairs(meta.aliasIds or {}) do add("id|" .. tostring(alias)) end
+    add("id|" .. tostring(meta.uuid))
+    add("id|" .. tostring(meta.id))
+    add("cfg|" .. tostring(meta.cfgId))
+
+    local name = meta.name and tostring(meta.name) or ""
+    if name ~= "" and meta.assetTypeId ~= nil then
+        add(table.concat({
+            "name", name, tostring(meta.assetTypeId), tostring(meta.firstClassify or ""),
+        }, "|"))
+        add(table.concat({
+            "name_type", name, tostring(meta.assetTypeId),
+        }, "|"))
+    end
+    return keys
+end
+
+local function DedupeMetas(candidates)
+    local groups = {}
+    local byKey = {}
+    for _, meta in ipairs(candidates) do
+        if meta.assetTypeId ~= nil and (meta.uuid ~= nil or meta.name ~= nil) then
+            local keys = CandidateKeys(meta)
+            local targetIndex
+            for _, key in ipairs(keys) do
+                local found = byKey[key]
+                if found and not targetIndex then targetIndex = found end
+            end
+            local group
+            if targetIndex then
+                group = groups[targetIndex]
+                MergeResourceMeta(group, meta)
+            else
+                meta.sources = {}
+                meta.sourceIds = meta.sourceIds or {}
+                meta.aliasIds = meta.aliasIds or {}
+                if meta.source then
+                    AddUnique(meta.sources, meta.source)
+                    meta.sourceIds[meta.source] = meta.uuid
+                end
+                if meta.uuid ~= nil and #meta.aliasIds == 0 then AddUnique(meta.aliasIds, meta.uuid) end
+                groups[#groups + 1] = meta
+                targetIndex = #groups
+                group = meta
+            end
+            for _, key in ipairs(keys) do
+                if byKey[key] == nil then byKey[key] = targetIndex end
+            end
+            if group.source and #group.sources <= 1 then
+                group.source = table.concat(group.sources, ",")
+            end
+        end
+    end
+    return groups
+end
+
+local function CollectAliases(data, meta)
+    local aliases = {}
+    local function add(value)
+        if value == nil or value == "" then return end
+        AddUnique(aliases, value)
+    end
+    if meta then
+        add(meta.uuid)
+        add(meta.id)
+        add(meta.resourceID)
+        add(meta.cfgId)
+        for _, value in ipairs(meta.aliasIds or {}) do add(value) end
+    end
+    if type(data) == "table" then
+        add(data.resourceID)
+        add(data.id)
+        add(data.resId)
+        if type(data.uuid) == "table" then add(data.uuid.uuid) else add(data.uuid) end
+    end
+    return aliases
+end
+
+local function AliasLookupSet(aliases)
+    local set = {}
+    for _, value in ipairs(aliases) do
+        if value ~= nil and value ~= "" then set[tostring(value)] = true end
+    end
+    return set
+end
+
+local function RowMatchesAliasSet(row, set)
+    if type(row) ~= "table" then return false end
+    local candidates = { row.resourceID, row.id, row.resId, row.uniqueID }
+    if type(row.uuid) == "table" then
+        candidates[#candidates + 1] = row.uuid.uuid
+    else
+        candidates[#candidates + 1] = row.uuid
+    end
+    for _, value in pairs(candidates) do
+        if value ~= nil and set[tostring(value)] then return true end
+    end
+    return false
+end
+
+local function GetCurrentOwidSafe(args)
+    if args and args.owid then return args.owid end
+    if type(M.get_current_owid) == "function" then
+        local ok, value = pcall(M.get_current_owid)
+        if ok and value then return value end
+    end
+    if WorldMgr and WorldMgr.getFromWorldID then
+        local ok, value = pcall(WorldMgr.getFromWorldID, WorldMgr)
+        if ok and value then return value end
+    end
+    return nil
+end
+
+local function DeletePrefabCascade(uuid, aliases, args, prefabHint)
+    local result = {
+        prefab_deleted = false,
+        prefab_memory_deleted = false,
+        libdir = args and args.libdir or nil,
+        disk_cleaned = false,
+    }
+    local mgr = safe_instance("ScenePrefabMgr", "ScenePrefabMgr not available")
+    local target = uuid ~= nil and tostring(uuid) or ""
+    if mgr and type(mgr.LibDB) == "table" then
+        for libdir, bucket in pairs(mgr.LibDB) do
+            if type(bucket) == "table" then
+                for key, prefab in pairs(bucket) do
+                    local candidate = type(prefab) == "table" and prefab.uuid or key
+                    if candidate ~= nil and tostring(candidate) == target then
+                        local ok, deleted = pcall(function()
+                            return mgr:DeletePrefab(libdir, candidate)
+                        end)
+                        result.libdir = result.libdir or libdir
+                        result.prefab_memory_deleted = ok
+                        result.prefab_deleted = ok and deleted ~= false
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if mgr and mgr.curPrefab and tostring(mgr.curPrefab.uuid) == target then
+        pcall(function() mgr.curPrefab = nil end)
+    end
+    if not result.prefab_deleted then
+        local fileMgr = safe_instance("SceneTreeFileMgr", "SceneTreeFileMgr not available")
+        if fileMgr and fileMgr.DeleteFile then
+            local ok = pcall(function()
+                return fileMgr:DeleteFile(uuid, UgcAssetType and UgcAssetType.PREFAB or 1)
+            end)
+            result.prefab_deleted = ok
+            result.disk_cleaned = ok
+        end
+    end
+    if prefabHint and prefabHint.libdir and not result.libdir then
+        result.libdir = prefabHint.libdir
+    end
+    return result
+end
+
+local function DeleteUiProjectCascade(uuid, args)
+    local result = { ui_project_cleaned = false, disk_cleaned = false, deleted_paths = {} }
+    if uuid == nil then return result end
+    local uiid = tostring(uuid)
+
+    local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
+    if modelMgr then
+        local ok1 = pcall(function()
+            if modelMgr.delModOrMapModel then modelMgr:delModOrMapModel(uiid) end
+        end)
+        local ok2 = pcall(function()
+            if modelMgr.delTotalModel then modelMgr:delTotalModel(uiid) end
+        end)
+        result.ui_project_cleaned = ok1 or ok2
+    end
+
+    local uiObjectMgr = safe_instance("UIObjectMgr", "UIObjectMgr not available")
+    if uiObjectMgr and uiObjectMgr.DeleteUIProject then
+        local ok = pcall(function() uiObjectMgr:DeleteUIProject(uiid) end)
+        if ok then result.ui_project_cleaned = true end
+    end
+
+    local owid = GetCurrentOwidSafe(args)
+    local paths = {}
+    if owid then
+        paths[#paths + 1] = string.format("data/w%s/customui/userdefault/%s", tostring(owid), uiid)
+        paths[#paths + 1] = string.format("w%s/customui/userdefault/%s", tostring(owid), uiid)
+    end
+    paths[#paths + 1] = "data/customui/userdefault/" .. uiid
+    paths[#paths + 1] = "customui/userdefault/" .. uiid
+
+    local fs = safe_instance("UgcFileSystem", "UgcFileSystem not available")
+    for _, path in ipairs(paths) do
+        local ok = false
+        if fs and fs.DeleteDir then
+            ok = pcall(function() fs:DeleteDir(path) end)
+        elseif gFunc_deleteStdioDir then
+            ok = pcall(gFunc_deleteStdioDir, path)
+        end
+        if ok then
+            result.disk_cleaned = true
+            result.deleted_paths[#result.deleted_paths + 1] = path
+        end
+    end
+    return result
+end
+
+local function DeleteAiProjectCascade(uuid, args)
+    local result = { ai_project_cleaned = false, disk_cleaned = false, libdir = nil }
+    if uuid == nil then return result end
+    local treeid = tostring(uuid)
+    local mgr = safe_instance("AIProjectManager", "AIProjectManager not available")
+    if mgr then
+        if type(mgr.LibDB) == "table" then
+            for libdir, libs in pairs(mgr.LibDB) do
+                if type(libs) == "table" then
+                    for _, project in pairs(libs) do
+                        local pid = type(project) == "table"
+                            and (project.uuid or (project.GetUUID and project:GetUUID())) or nil
+                        if pid ~= nil and tostring(pid) == treeid then
+                            result.libdir = libdir
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        local libdir = result.libdir or (args and args.libdir)
+            or (type(mgr.GetProjectDirByTreeid) == "function"
+                and select(2, pcall(function() return mgr:GetProjectDirByTreeid(treeid) end)) or nil)
+        if libdir and mgr.DeleteProject then
+            local ok = pcall(function() return mgr:DeleteProject(libdir, treeid) end)
+            result.ai_project_cleaned = ok
+            result.disk_cleaned = ok
+        end
+    end
+
+    local owid = GetCurrentOwidSafe(args)
+    local paths = {}
+    if result.libdir then paths[#paths + 1] = tostring(result.libdir) .. "/" .. treeid end
+    if owid then
+        paths[#paths + 1] = string.format("data/w%s/CustomAI/%s", tostring(owid), treeid)
+        paths[#paths + 1] = string.format("w%s/CustomAI/%s", tostring(owid), treeid)
+    end
+    paths[#paths + 1] = "data/CustomAI/" .. treeid
+    paths[#paths + 1] = "CustomAI/" .. treeid
+
+    local fs = safe_instance("UgcFileSystem", "UgcFileSystem not available")
+    for _, path in ipairs(paths) do
+        if fs and fs.DeleteDir then pcall(function() fs:DeleteDir(path) end) end
+    end
+
+    local dataMgr = GetResourceDataMgrLocal()
+    if dataMgr and dataMgr.LoadAiTreeData then pcall(function() dataMgr:LoadAiTreeData() end) end
+    return result
+end
+
+local function DeleteResourceCascade(args, data, meta, extra)
+    args = args or {}
+    extra = extra or {}
+    EnsureGlobals()
+    meta = meta or ToResourceMeta(data, nil) or {}
+    local uuid = args.uuid or meta.uuid or meta.id or (data and (data.resourceID or data.id or data.resId))
+    local aliases = CollectAliases(data, meta)
+    local aliasSet = AliasLookupSet(aliases)
+    if uuid ~= nil then aliasSet[tostring(uuid)] = true end
+
+    local assetTypeId = meta.assetTypeId or (data and (data.assetType or data.Type)) or nil
+    local isPrefab = extra.prefab ~= nil or (UgcAssetType and assetTypeId == UgcAssetType.PREFAB)
+    local isUi = IsUiResource(meta) or IsUiResource(data or {})
+    local isAi = UgcAssetType and assetTypeId == UgcAssetType.AI
+
+    local result = {
+        uuid = uuid,
+        aliases = aliases,
+        resource_cleaned = false,
+        map_cleaned = false,
+        prefab_deleted = false,
+        prefab_memory_deleted = false,
+        ui_project_cleaned = false,
+        ai_project_cleaned = false,
+        disk_cleaned = false,
+        resource_rows_deleted = 0,
+        libdir = args.libdir or extra.libdir,
+    }
+
+    if isPrefab then
+        local prefabResult = DeletePrefabCascade(uuid, aliases, args, extra)
+        result.prefab_deleted = prefabResult.prefab_deleted
+        result.prefab_memory_deleted = prefabResult.prefab_memory_deleted
+        result.disk_cleaned = result.disk_cleaned or prefabResult.disk_cleaned
+        result.libdir = result.libdir or prefabResult.libdir
+        if prefabResult.prefab_deleted then result.resource_cleaned = true end
+    end
+
+    if isUi then
+        local uiResult = DeleteUiProjectCascade(uuid, args)
+        result.ui_project_cleaned = uiResult.ui_project_cleaned
+        result.disk_cleaned = result.disk_cleaned or uiResult.disk_cleaned
+        result.deleted_paths = uiResult.deleted_paths
+    end
+
+    if isAi then
+        local aiResult = DeleteAiProjectCascade(uuid, args)
+        result.ai_project_cleaned = aiResult.ai_project_cleaned
+        result.disk_cleaned = result.disk_cleaned or aiResult.disk_cleaned
+    end
+
+    local mapMgr = safe_instance("UGCMapResourceMgr", "UGCMapResourceMgr not available")
+    if mapMgr and mapMgr.DeleteAsset then
+        local mapOk = false
+        for _, alias in ipairs(aliases) do
+            local ok = pcall(function()
+                mapMgr:DeleteAsset(alias, assetTypeId or (UgcAssetType and UgcAssetType.PREFAB) or 1)
+            end)
+            if ok then mapOk = true end
+        end
+        if uuid ~= nil then
+            local ok = pcall(function()
+                mapMgr:DeleteAsset(uuid, assetTypeId or (UgcAssetType and UgcAssetType.PREFAB) or 1)
+            end)
+            if ok then mapOk = true end
+        end
+        result.map_cleaned = mapOk
+        result.resource_cleaned = result.resource_cleaned or mapOk
+    end
+
+    local dataMgr = GetResourceDataMgrLocal()
+    if dataMgr then
+        local rows = {}
+        local seen = {}
+        local function addRow(row)
+            if type(row) == "table" and not seen[row] then
+                seen[row] = true
+                rows[#rows + 1] = row
+            end
+        end
+        if type(dataMgr.datas) == "table" then
+            for _, row in pairs(dataMgr.datas) do
+                if RowMatchesAliasSet(row, aliasSet) then addRow(row) end
+            end
+        end
+        local found = FindAllResourceRows(uuid)
+        for _, row in ipairs(found or {}) do addRow(row) end
+        if type(data) == "table" then addRow(data) end
+
+        for _, row in ipairs(rows) do
+            local libraryId = row.libraryId or dataMgr.curLibrary
+            local removed = false
+            if dataMgr.DeleteResourceData and row.uniqueID and row.resourceID then
+                local ok = pcall(function()
+                    dataMgr:DeleteResourceData({ row }, libraryId)
+                end)
+                removed = ok
+            end
+            if not removed and dataMgr.DeleteResDataByuniqueID and row.uniqueID then
+                local ok = pcall(function()
+                    dataMgr:DeleteResDataByuniqueID(
+                        row.uniqueID, libraryId, row.firstClassify, row.secondClassify)
+                end)
+                removed = ok
+            end
+            if type(dataMgr.datas) == "table" then
+                local stillThere = false
+                for _, current in pairs(dataMgr.datas) do
+                    if current == row then stillThere = true break end
+                end
+                if stillThere then
+                    for key, current in pairs(dataMgr.datas) do
+                        if current == row then
+                            dataMgr.datas[key] = nil
+                            removed = true
+                            break
+                        end
+                    end
+                end
+            end
+            if removed then
+                result.resource_rows_deleted = result.resource_rows_deleted + 1
+                result.resource_cleaned = true
+            end
+        end
+    end
+
+    if not result.resource_cleaned then
+        result.resource_cleaned = result.prefab_deleted == true
+            or result.prefab_memory_deleted == true
+            or result.ui_project_cleaned == true
+            or result.ai_project_cleaned == true
+    end
+    return result
+end
+
+M.DeleteResourceCascade = DeleteResourceCascade
+M.IsUiResource = M.IsUiResource or IsUiResource
+
 MiniWorldMCP.register('list_resources', with_session(function(args)
     args = args or {}
 
-    -- Folded get_resource_info: a uuid selects one resource.
     if args.uuid and args.uuid ~= "" then
         local data, source = FindResourceByIdLocal(args.uuid)
         if not data then
@@ -3800,7 +4776,7 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
             found = true,
             uuid = args.uuid,
             source = source,
-            resource = ToResourceMeta(data),
+            resource = ToResourceMeta(data, source),
         }
         if args.include_fileData == true then
             out.fileData = data.fileData
@@ -3814,29 +4790,25 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     end
 
     local dedupe = args.dedupe ~= false
-    local list = {}
-    local seen = {}
-    local seenIdentity = {}
-
-    local function identityKey(meta)
-        if not meta then return nil end
-        return string.format("%s|%s|%s", tostring(meta.name), tostring(meta.assetTypeId), tostring(meta.folderIdx))
-    end
+    local candidates = {}
 
     for uuid, data in pairs(dataMgr.datas or {}) do
         if type(data) == "table" and MatchesResourceFilter(data, args) then
             local meta = ToResourceMeta(data, "ResourceDataMgr")
-            local id = meta and tostring(meta.uuid)
-            local identity = identityKey(meta)
-            if dedupe then
-                if id then seen[id] = true end
-                if identity then seenIdentity[identity] = true end
+            if meta then
+                if dedupe then
+                    local assetType = meta.assetTypeId
+                    if assetType ~= nil then
+                        candidates[#candidates + 1] = meta
+                    end
+                else
+                    candidates[#candidates + 1] = meta
+                end
             end
-            list[#list + 1] = meta
+            local _ = uuid
         end
     end
 
-    -- Also check UGCMapResource
     local curMap = GetCurMapLocal()
     local resPoint = curMap and curMap.GetMapResPoint and curMap:GetMapResPoint()
     if resPoint and UgcAssetType then
@@ -3855,20 +4827,16 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
                         end
                         if type(data) == "table" and MatchesResourceFilter(data, args) then
                             local meta = ToResourceMeta(data, "UGCMapResource")
-                            local id = meta and tostring(meta.uuid)
-                            local identity = identityKey(meta)
-                            local hidden = dedupe and ((id and seen[id]) or (identity and seenIdentity[identity]))
-                            if not hidden then
-                                if dedupe and id then seen[id] = true end
-                                if dedupe and identity then seenIdentity[identity] = true end
-                                list[#list + 1] = meta
-                            end
+                            if meta then candidates[#candidates + 1] = meta end
                         end
                     end
                 end
             end
         end
     end
+
+    local rawTotal = #candidates
+    local list = dedupe and DedupeMetas(candidates) or candidates
 
     table.sort(list, function(a, b)
         return tostring(a.name or a.uuid or "") < tostring(b.name or b.uuid or "")
@@ -3887,8 +4855,9 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     end
 
     return make_success({
-        resources = out,
+        resources = JsonArray(out),
         total = total,
+        raw_total = rawTotal,
         returned = #out,
         offset = offset,
         deduped = dedupe,
@@ -3898,7 +4867,6 @@ end))
 MiniWorldMCP.register('wait_saved', with_session(function(args)
     args = args or {}
 
-    -- Check by request_id (async creation tracking)
     if args.request_id and args.request_id ~= "" then
         local creation = PendingCreations[args.request_id]
         if not creation then
@@ -3923,18 +4891,16 @@ MiniWorldMCP.register('wait_saved', with_session(function(args)
         return make_success(out)
     end
 
-    -- Check by uuid
     if args.uuid and args.uuid ~= "" then
         local data, source = FindResourceByIdLocal(args.uuid)
         return make_success({
             ready = data ~= nil,
             found = data ~= nil,
             source = source,
-            resource = ToResourceMeta(data),
+            resource = ToResourceMeta(data, source),
         })
     end
 
-    -- Search by filters
     local dataMgr = GetResourceDataMgrLocal()
     if not dataMgr then
         return make_error("ResourceDataMgr not available")
@@ -3967,7 +4933,7 @@ MiniWorldMCP.register('wait_saved', with_session(function(args)
 
     return make_success({
         ready = #list > 0,
-        resources = out,
+        resources = JsonArray(out),
         total = #list,
         returned = #out,
     })
@@ -3979,14 +4945,14 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     end
 
     if not args.uuid or args.uuid == "" then
-        return make_error("uuid required")
+        return make_error("uuid required", "INVALID_PARAMS")
     end
 
     EnsureGlobals()
 
     local data, source = FindResourceByIdLocal(args.uuid)
     if not data then
-        return make_error("resource not found: " .. tostring(args.uuid))
+        return make_error("resource not found: " .. tostring(args.uuid), "NOT_FOUND")
     end
 
     local meta = ToResourceMeta(data, source)
@@ -4005,30 +4971,23 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     if args.safe_name_prefix and args.safe_name_prefix ~= "" then
         local name = tostring(meta.name or "")
         if string.sub(name, 1, #args.safe_name_prefix) ~= args.safe_name_prefix then
-            return make_error("resource name does not match safe_name_prefix: " .. tostring(args.safe_name_prefix))
+            return make_error("resource name does not match safe_name_prefix: "
+                .. tostring(args.safe_name_prefix), "INVALID_PARAMS")
         end
     end
 
-    local mapMgr, mapErr = safe_instance("UGCMapResourceMgr", "UGCMapResourceMgr not available")
-    if not mapMgr or not mapMgr.DeleteAsset then
-        return tool_unavailable(mapErr or "UGCMapResourceMgr.DeleteAsset not available")
-    end
-
-    local ok, err = pcall(function()
-        mapMgr:DeleteAsset(args.uuid, meta.assetTypeId)
-    end)
-    if not ok then return make_error(tostring(err)) end
-
-    local dataMgr = GetResourceDataMgrLocal()
-    if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
-        pcall(function()
-            dataMgr:DeleteResourceData({ data }, data.libraryId)
-        end)
-    end
-
+    local cascade = DeleteResourceCascade(args, data, meta)
     return make_success({
         deleted = true,
         resource = meta,
+        prefab_deleted = cascade.prefab_deleted,
+        prefab_memory_deleted = cascade.prefab_memory_deleted,
+        map_cleaned = cascade.map_cleaned,
+        resource_cleaned = cascade.resource_cleaned,
+        resource_rows_deleted = cascade.resource_rows_deleted,
+        ui_project_cleaned = cascade.ui_project_cleaned,
+        ai_project_cleaned = cascade.ai_project_cleaned,
+        disk_cleaned = cascade.disk_cleaned,
     })
 end))
 
@@ -4048,6 +5007,7 @@ local make_success = M.make_success
 local make_error = M.make_error
 local DeepCopy = M.DeepCopy
 local with_session = M.with_session
+local JsonArray = M.JsonArray
 
 local _presetDefModule = nil
 local _presetDefLoaded = false
@@ -4259,7 +5219,7 @@ MiniWorldMCP.register('get_preset', with_session(function(args)
 
     local preset = PresetDef.Find(args.preset_id)
     if not preset then
-        return make_error("unknown preset_id: " .. tostring(args.preset_id))
+        return make_error("preset not found: " .. tostring(args.preset_id), "NOT_FOUND")
     end
 
     if args.include_defaults == false then
@@ -4281,7 +5241,7 @@ local function CreateFromPresetInternal(args)
 
     local preset = PresetDef.Find(args.preset_id)
     if not preset then
-        return nil, "unknown preset_id: " .. tostring(args.preset_id)
+        return nil, "preset not found: " .. tostring(args.preset_id)
     end
 
     if not IsPrefabPreset(preset) then
@@ -4434,7 +5394,7 @@ local function CreateFromPresetInternal(args)
                     prefab = { uuid = prefabUuid, root_uuid = rootUuid },
                     validation = vr,
                     applied = report,
-                    warnings = report.warnings,
+                    warnings = JsonArray(report.warnings),
                     saved = false,
                     save_skipped_reason = "validation failed"
                 }
@@ -4467,7 +5427,18 @@ local function CreateFromPresetInternal(args)
 
     local waitResult = nil
     if args.wait_saved == true then
-        local waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+        -- wait_prefab_saved checks ScenePrefabMgr plus resource data for a
+        -- prefab UUID; fall back to the resource wait_saved for builds without
+        -- the bridged PrefabTools module/stubs.
+        local waited, waitErr
+        if MiniWorldMCP.tools.wait_prefab_saved ~= nil then
+            waited, waitErr = CallRegisteredTool("wait_prefab_saved", {
+                owid = args.owid, libdir = args.libdir, uuid = prefabUuid,
+            })
+        end
+        if not waited then
+            waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+        end
         if waited and waited.result then
             waitResult = waited.result
         else
@@ -4491,7 +5462,7 @@ local function CreateFromPresetInternal(args)
         saved = saved,
         acceptance = acceptance,
         wait_saved = waitResult,
-        warnings = report.warnings,
+        warnings = JsonArray(report.warnings),
     }
 end
 
@@ -4506,7 +5477,12 @@ MiniWorldMCP.register('create_from_preset', with_session(function(args)
 
     local result, err = CreateFromPresetInternal(args)
     if not result then
-        return make_error(err)
+        local code = "NOT_FOUND"
+        if err and not string.find(err, "preset not found", 1, true)
+            and not string.find(err, "unknown preset", 1, true) then
+            code = "EXEC_FAILED"
+        end
+        return make_error(err, code)
     end
     return make_success(result)
 end))
@@ -4580,6 +5556,8 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         end
     end
 
+    out.items = JsonArray(out.items)
+    out.warnings = JsonArray(out.warnings)
     return make_success(out)
 end))
 M.LoadPresetDef = LoadPresetDef
@@ -4604,6 +5582,7 @@ local Resolver = M.Resolver
 local error_code_for = M.error_code_for
 local LoadPresetDef = M.LoadPresetDef
 local CallRegisteredTool = M.CallRegisteredTool
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register('validate_prefab', with_session(function(args)
     args = args or {}
@@ -4736,9 +5715,9 @@ MiniWorldMCP.register('validate_prefab', with_session(function(args)
             errors = #report.errors,
             warnings = #report.warnings,
         },
-        errors = report.errors,
-        warnings = report.warnings,
-        info = report.info,
+        errors = JsonArray(report.errors),
+        warnings = JsonArray(report.warnings),
+        info = JsonArray(report.info),
     })
 end))
 
@@ -4799,6 +5778,9 @@ local function AcceptPrefabCheck(args)
     if not report.uuid or report.uuid == "" then
         addCheck("prefab_identity", false, "uuid or resolvable name required")
         report.ok = false
+        report.checks = JsonArray(report.checks)
+        report.errors = JsonArray(report.errors)
+        report.warnings = JsonArray(report.warnings)
         return report
     end
 
@@ -4885,6 +5867,9 @@ local function AcceptPrefabCheck(args)
 
     report.expected = expected
     report.ok = #report.errors == 0
+    report.checks = JsonArray(report.checks)
+    report.errors = JsonArray(report.errors)
+    report.warnings = JsonArray(report.warnings)
     return report
 end
 
@@ -4924,6 +5909,9 @@ local function AcceptResourceCheck(args, item)
     end
 
     report.ok = #report.errors == 0
+    report.checks = JsonArray(report.checks)
+    report.errors = JsonArray(report.errors)
+    report.warnings = JsonArray(report.warnings)
     return report
 end
 
@@ -4994,7 +5982,7 @@ MiniWorldMCP.register('accept_resources_by_prefix', with_session(function(args)
     if args.strict == true and out.summary.manual_required > 0 then
         out.ok = false
     end
-
+    out.resources = JsonArray(out.resources)
     return make_success(out)
 end))
 
@@ -5046,7 +6034,7 @@ MiniWorldMCP.register('run_acceptance_batch', with_session(function(args)
             if item.manual_required then out.ok = false end
         end
     end
-
+    out.items = JsonArray(out.items)
     return make_success(out)
 end))
 
@@ -5065,6 +6053,94 @@ local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
 local make_error = M.make_error
 local with_session = M.with_session
+local JsonArray = M.JsonArray
+
+local BlueprintNameCache = {}
+local BlueprintDimCache = {}
+
+local function BlueprintCacheKey(typeId, key, modPath)
+    return tostring(typeId) .. "|" .. tostring(key) .. "|" .. tostring(modPath or "")
+end
+
+local function LooksGeneratedBlueprintName(name, key)
+    if type(name) ~= "string" or name == "" then return true end
+    if key ~= nil and name == tostring(key) then return true end
+    if name:match("^_?%d+_%d+_?$") or name:match("^bp%d+_") or name:match("^%d+$") then
+        return true
+    end
+    return false
+end
+
+local function BlueprintDescName(typeId, key)
+    local getInst = rawget(_G, "GetInst")
+    if type(getInst) ~= "function" then return nil end
+    local okDesc, descMgr = pcall(getInst, "UgcBluePrintListDesc")
+    if okDesc and type(descMgr) == "table" then
+        if type(descMgr.GetBluePrintDescDB) == "function" then
+            local ok, db = pcall(function() return descMgr:GetBluePrintDescDB(typeId) end)
+            if ok and type(db) == "table" then
+                for _, desc in ipairs(db) do
+                    if desc.key ~= nil and tostring(desc.key) == tostring(key)
+                        and type(desc.name) == "string" and desc.name ~= "" then
+                        return desc.name
+                    end
+                end
+            end
+        end
+        if type(descMgr.GetBluePrintDesc) == "function" then
+            local ok, desc = pcall(function() return descMgr:GetBluePrintDesc(key) end)
+            if ok and type(desc) == "table" and type(desc.name) == "string" and desc.name ~= "" then
+                return desc.name
+            end
+        end
+    end
+    local okSvc, service = pcall(getInst, "UgcBluePrintService")
+    if okSvc and type(service) == "table" then
+        for _, getter in ipairs({ "GetUploadList", "GetOfficeList" }) do
+            if type(service[getter]) == "function" then
+                local ok, list = pcall(function() return service[getter](service) end)
+                if ok and type(list) == "table" then
+                    for _, entry in ipairs(list) do
+                        local entryKey = entry.id or entry.localId or entry.key or entry.uuid
+                        if entryKey ~= nil and tostring(entryKey) == tostring(key)
+                            and type(entry.name) == "string" and entry.name ~= "" then
+                            return entry.name
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function IsPlaceholderDim(dim)
+    return type(dim) == "table" and dim.x == 1 and dim.y == 1 and dim.z == 1
+end
+
+local function BetterDim(current, candidate)
+    if type(candidate) ~= "table" then return current end
+    if type(current) ~= "table" then return candidate end
+    if IsPlaceholderDim(current) and not IsPlaceholderDim(candidate) then return candidate end
+    return current
+end
+
+local function ResolveBlueprintName(typeId, key, modPath, liveName)
+    local cacheKey = BlueprintCacheKey(typeId, key, modPath)
+    if not LooksGeneratedBlueprintName(liveName, key) then
+        BlueprintNameCache[cacheKey] = liveName
+    end
+    local descName = BlueprintDescName(typeId, key)
+    if descName and not LooksGeneratedBlueprintName(descName, key) then
+        BlueprintNameCache[cacheKey] = descName
+        return descName
+    end
+    local cached = BlueprintNameCache[cacheKey]
+    if cached ~= nil and LooksGeneratedBlueprintName(liveName, key) then
+        return cached
+    end
+    return liveName
+end
 
 local function BlueprintTypeDefs()
     local function gnum(name, fallback)
@@ -5127,17 +6203,27 @@ end
 local function BpMeta(blueprint, typeId, index)
     if not blueprint then return nil end
     local key = (type(blueprint.GetKey) == "function" and blueprint:GetKey()) or blueprint.key
-    local name = (type(blueprint.GetName) == "function" and blueprint:GetName()) or blueprint.name
+    local liveName = (type(blueprint.GetName) == "function" and blueprint:GetName()) or blueprint.name
     local modPath = (type(blueprint.GetModPath) == "function" and blueprint:GetModPath()) or blueprint.modPath or ""
     local dim
     if type(blueprint.GetDim) == "function" then
         local d = blueprint:GetDim()
         if d then dim = { x = tonumber(d.x) or 0, y = tonumber(d.y) or 0, z = tonumber(d.z) or 0 } end
     end
+    local cacheKey = BlueprintCacheKey(typeId, key, modPath)
+    local cachedDim = BlueprintDimCache[cacheKey]
+    if type(dim) == "table" and not IsPlaceholderDim(dim) then
+        BlueprintDimCache[cacheKey] = dim
+    else
+        dim = BetterDim(dim, cachedDim)
+    end
+    local name = ResolveBlueprintName(typeId, key, modPath, liveName)
     return {
         key = key, uuid = key, name = name, type = typeId,
         blueprint_type = BpTypeName(typeId), index = index,
-        modPath = modPath, dim = dim
+        modPath = modPath, dim = dim,
+        dim_loaded = dim ~= nil and not IsPlaceholderDim(dim),
+        dim_placeholder = IsPlaceholderDim(dim),
     }
 end
 
@@ -5165,6 +6251,25 @@ local function ListBlueprintsInternal(args)
             local ok2, bp = pcall(function() return UGCBluePrintMgrIns:GetBluePrint(typeId, index) end)
             if ok2 and bp then
                 local meta = BpMeta(bp, typeId, index)
+                if meta and (meta.dim_placeholder or LooksGeneratedBlueprintName(meta.name, meta.key))
+                    and type(UGCBluePrintMgrIns.GetBluePrintByKey) == "function" then
+                    local ok3, loaded = pcall(function()
+                        return UGCBluePrintMgrIns:GetBluePrintByKey(
+                            typeId, tostring(meta.key), meta.modPath or "")
+                    end)
+                    if ok3 and loaded and loaded ~= bp then
+                        local loadedMeta = BpMeta(loaded, typeId, index)
+                        if loadedMeta then
+                            meta.dim = BetterDim(meta.dim, loadedMeta.dim)
+                            meta.dim_loaded = meta.dim ~= nil and not IsPlaceholderDim(meta.dim)
+                            meta.dim_placeholder = IsPlaceholderDim(meta.dim)
+                            if LooksGeneratedBlueprintName(meta.name, meta.key)
+                                and not LooksGeneratedBlueprintName(loadedMeta.name, meta.key) then
+                                meta.name = loadedMeta.name
+                            end
+                        end
+                    end
+                end
                 if BpMatches(meta, args) then
                     out[#out + 1] = meta
                 end
@@ -5216,7 +6321,7 @@ MiniWorldMCP.register('list_blueprints', with_session(function(args)
     for i = 1, math.min(limit, total) do out[i] = list[i] end
 
     return make_success({
-        blueprints = out, total = total, returned = #out
+        blueprints = JsonArray(out), total = total, returned = #out
     })
 end))
 
@@ -5304,6 +6409,27 @@ MiniWorldMCP.register('place_blueprint', with_session(function(args)
         )
     end)
     if not ok then return make_error(tostring(ret)) end
+
+    if type(meta.key) ~= "nil" and type(UGCBluePrintMgrIns.GetBluePrintByKey) == "function" then
+        local okReload, refreshed = pcall(function()
+            return UGCBluePrintMgrIns:GetBluePrintByKey(
+                tonumber(meta.type), tostring(meta.key), meta.modPath or "")
+        end)
+        if okReload and refreshed then
+            local refreshedMeta = BpMeta(refreshed, tonumber(meta.type), meta.index)
+            if refreshedMeta then
+                meta.name = ResolveBlueprintName(tonumber(meta.type), meta.key, meta.modPath,
+                    refreshedMeta.name)
+                local liveDim = refreshedMeta.dim
+                if type(liveDim) == "table" and not IsPlaceholderDim(liveDim) then
+                    meta.dim = liveDim
+                    meta.dim_loaded = true
+                    meta.dim_placeholder = false
+                    BlueprintDimCache[BlueprintCacheKey(meta.type, meta.key, meta.modPath)] = liveDim
+                end
+            end
+        end
+    end
 
     local pending = ret ~= true and meta.blueprint_type == "official"
 
@@ -6061,15 +7187,15 @@ function ui.resolve(ref, root)
     end
     if target == nil then
         if wantUid and not wantPath then
-            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from ui_snapshot/find"
+            return nil, "STALE_REF: ref not found; pass the fresh {ref, path} from fgui action=snapshot/find"
         end
-        return nil, "STALE_REF: node is gone; call ui_snapshot again"
+        return nil, "STALE_REF: node is gone; call fgui action=snapshot again"
     end
     if not ui.is_valid(target) then
-        return nil, "STALE_REF: node was destroyed; call ui_snapshot again"
+        return nil, "STALE_REF: node was destroyed; call fgui action=snapshot again"
     end
     if wantUid and ui.uid(target) ~= wantUid then
-        return nil, "STALE_REF: uid mismatch; call ui_snapshot again"
+        return nil, "STALE_REF: uid mismatch; call fgui action=snapshot again"
     end
     return target
 end
@@ -6165,8 +7291,23 @@ do
 -- Exports via M: ui_snapshot
 
 local ui = M.ui
+local JsonArray = M.JsonArray
 
-local snapshot = { epoch = 0, last = nil }
+local snapshot = { epoch = 0, last = nil, last_scope = nil, last_truncated = false }
+
+local function scope_key(opts, maxNodes, maxDepth)
+    local ref = opts.ref
+    local refKey = ""
+    if type(ref) == "table" then
+        refKey = tostring(ref.ref or ref.uid or "") .. "|" .. tostring(ref.path or "")
+    elseif ref ~= nil then
+        refKey = tostring(ref)
+    end
+    return table.concat({
+        tostring(opts.root or ""), refKey, tostring(opts.filter or ""),
+        tostring(maxNodes), tostring(maxDepth),
+    }, ";")
+end
 
 local INTERACTIVE_HINTS = { "Button", "TextInput", "List", "ComboBox", "Slider", "Tree" }
 
@@ -6256,13 +7397,15 @@ function snapshot.build(opts)
     end
 
     snapshot.epoch = snapshot.epoch + 1
+    local maxNodes = math.max(1, tonumber(opts.max_nodes) or 250)
     local budget = {
-        left = math.max(1, tonumber(opts.max_nodes) or 250),
+        left = maxNodes,
         truncated = false,
     }
     local nodes = {}
     local maxDepth = tonumber(opts.max_depth) or 6
     local started = os.clock()
+    local currentScope = scope_key(opts, maxNodes, maxDepth)
 
     if opts.filter == "interactive" then
         local matches = ui.find({ limit = budget.left, depth = maxDepth }, root)
@@ -6300,20 +7443,48 @@ function snapshot.build(opts)
     end
 
     local diff = nil
+    local scopeChanged = snapshot.last ~= nil and snapshot.last_scope ~= nil
+        and snapshot.last_scope ~= currentScope
     if opts.mode == "diff" and snapshot.last ~= nil then
-        diff = { added = {}, removed = {}, changed = {} }
-        for uid, value in pairs(flat) do
-            local before = snapshot.last[uid]
-            if before == nil then
-                diff.added[#diff.added + 1] = uid
-            elseif before ~= value then
-                diff.changed[#diff.changed + 1] = uid
+        if scopeChanged then
+            diff = {
+                added = JsonArray({}),
+                removed = JsonArray({}),
+                changed = JsonArray({}),
+                comparable = false,
+                scope_changed = true,
+                previous_scope = snapshot.last_scope,
+                scope = currentScope,
+            }
+        else
+            local partial = snapshot.last_truncated or budget.truncated
+            diff = {
+                added = {},
+                removed = {},
+                changed = {},
+                comparable = true,
+                partial = partial,
+            }
+            for uid, value in pairs(flat) do
+                local before = snapshot.last[uid]
+                if before == nil then
+                    if not snapshot.last_truncated then
+                        diff.added[#diff.added + 1] = uid
+                    end
+                elseif before ~= value then
+                    diff.changed[#diff.changed + 1] = uid
+                end
             end
-        end
-        for uid in pairs(snapshot.last) do
-            if flat[uid] == nil then
-                diff.removed[#diff.removed + 1] = uid
+            if not budget.truncated then
+                for uid in pairs(snapshot.last) do
+                    if flat[uid] == nil then
+                        diff.removed[#diff.removed + 1] = uid
+                    end
+                end
             end
+            diff.added = JsonArray(diff.added)
+            diff.removed = JsonArray(diff.removed)
+            diff.changed = JsonArray(diff.changed)
         end
     end
 
@@ -6333,22 +7504,13 @@ function snapshot.build(opts)
         size = size,
         count = #nodes,
         truncated = budget.truncated,
-        nodes = nodes,
+        nodes = JsonArray(nodes),
         diff = diff,
     }
 
-    if opts.mode ~= "diff" or snapshot.last == nil then
-        snapshot.last = flat
-    else
-        for uid, value in pairs(flat) do
-            snapshot.last[uid] = value
-        end
-        for uid in pairs(snapshot.last) do
-            if flat[uid] == nil and (diff and diff.removed) then
-                snapshot.last[uid] = nil
-            end
-        end
-    end
+    snapshot.last = flat
+    snapshot.last_scope = currentScope
+    snapshot.last_truncated = budget.truncated
 
     if opts.filter == "interactive" then
         result.count = #nodes
@@ -6758,6 +7920,11 @@ local function pool()
     return nil
 end
 
+local function clean_stale_message(err)
+    local message = tostring(err or "STALE_REF")
+    return (message:gsub("^STALE_REF:%s*", ""))
+end
+
 ---@param args table
 ---@return table
 local function probe(args)
@@ -6769,28 +7936,42 @@ local function probe(args)
     end
     local node, err = ui.resolve(args.target)
     if node == nil then
-        if condition == "gone" then
-            return { ok = true, condition = "gone" }
+        if condition == "gone" and (not err or string.find(err, "STALE_REF", 1, true)) then
+            return { ok = true, condition = "gone", value = true, exists = false }
         end
-        return { ok = false, error = err or "STALE_REF", missing = true }
+        if err then
+            local code = "STALE_REF"
+            if not string.find(err, "STALE_REF", 1, true) then
+                code = err == "missing ref" and "INVALID_PARAMS" or "NOT_SUPPORTED"
+            end
+            return {
+                ok = false,
+                error = code == "STALE_REF" and clean_stale_message(err) or err,
+                raw_error = err,
+                code = code,
+                missing = true,
+                condition = condition,
+            }
+        end
+        return { ok = false, error = "STALE_REF", code = "STALE_REF", missing = true }
     end
     if condition == "exists" then
-        return { ok = true, condition = condition }
+        return { ok = true, condition = condition, exists = true }
     end
     if condition == "visible" then
         local visible = ui.call(node, "isVisible") ~= false
-        return { ok = visible, condition = condition, value = visible }
+        return { ok = visible, condition = condition, value = visible, exists = true }
     end
     if condition == "gone" then
-        return { ok = false, condition = condition, value = true }
+        return { ok = false, condition = condition, value = false, exists = true }
     end
     if condition == "text" then
         local text = ui.text(node)
         local want = args.text
         local matched = want == nil or string.find(text, want, 1, true) ~= nil
-        return { ok = matched, condition = condition, value = text }
+        return { ok = matched, condition = condition, value = text, exists = true }
     end
-    return { ok = false, condition = condition }
+    return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
 end
 
 ---@param args table
@@ -6822,10 +8003,10 @@ function M.ui_wait_run(args)
 
     for index = 1, iterations do
         last = probe(args)
-        if last.error and last.code then
-            return M.make_error(last.error, last.code)
-        end
-        if last.ok then
+        if last.ok or (last.error and last.code) then
+            if last.error and last.code then
+                return M.make_error(last.error, last.code)
+            end
             return M.make_success(last)
         end
         if scheduler ~= nil then
@@ -7136,7 +8317,7 @@ end
 local function wait_png(pool, primary, fallback, seconds)
     local start = os.time()
     local polls = 0
-    local max_polls = math.max(1, math.floor(seconds * 10))
+    local max_polls = math.max(1, math.floor(seconds * 20))
     while true do
         local data = read_png(primary)
         if data ~= nil then
@@ -7150,7 +8331,7 @@ local function wait_png(pool, primary, fallback, seconds)
             break
         end
         polls = polls + 1
-        pump(pool, 2)
+        pump(pool, 1)
     end
     data = read_png(primary)
     if data ~= nil then
@@ -7363,6 +8544,9 @@ function M.ui_shot_run(args)
             scope = scope,
             path = full,
             relative = relative,
+            stdio_root = root,
+            host_access = false,
+            path_note = "path is the game-side capture path; use inline=true so the host receives PNG bytes",
             pending = true,
             via = scope == "node" and "capture_node" or (with_ui and "snapshot_with_ui" or "snapshot_no_ui"),
             with_ui = with_ui,
@@ -7600,7 +8784,7 @@ function events.run(args)
     events.dropped = 0
     return M.make_success({
         subscribed = events.listener ~= nil,
-        events = drained,
+        events = M.JsonArray(drained),
         dropped = dropped,
     })
 end
@@ -7654,6 +8838,98 @@ local function ui_manager()
     return nil
 end
 
+local function screen_name_of(className, info)
+    if type(info) == "table" then
+        local cfg = info.uiCfg or info.cfg
+        if type(cfg) == "table" then
+            local name = cfg.uiName or cfg.fgui_fix_ui_name
+            if type(name) == "string" and name ~= "" then return name end
+        end
+    end
+    return tostring(className):gsub("AutoGen$", "")
+end
+
+local function open_lists(manager)
+    local lists = {}
+    if type(manager.GetFGUIMgr) == "function" then
+        local ok, fgui = pcall(function() return manager:GetFGUIMgr() end)
+        if ok and type(fgui) == "table" and type(fgui.uiOpenList) == "table" then
+            lists[#lists + 1] = { source = "fgui", map = fgui.uiOpenList }
+        end
+    end
+    if type(manager.GetLegacyUIMgr) == "function" then
+        local ok, legacy = pcall(function() return manager:GetLegacyUIMgr() end)
+        if ok and type(legacy) == "table" and type(legacy.uiOpenList) == "table" then
+            lists[#lists + 1] = { source = "legacy", map = legacy.uiOpenList }
+        end
+    end
+    return lists
+end
+
+local function find_screen(manager, name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local wanted = tostring(name)
+    for _, item in ipairs(open_lists(manager)) do
+        for className, info in pairs(item.map) do
+            if tostring(className) == wanted or screen_name_of(className, info) == wanted then
+                return className, info, item.source
+            end
+        end
+    end
+    return nil
+end
+
+local function is_open(manager, name)
+    if type(manager.GetUIIsOpen) == "function" then
+        local ok, value = pcall(function() return manager:GetUIIsOpen(name) end)
+        if ok then return value == true end
+    end
+    return find_screen(manager, name) ~= nil
+end
+
+local function is_shown(manager, name)
+    if type(manager.GetUIIsShown) == "function" then
+        local ok, value = pcall(function() return manager:GetUIIsShown(name) end)
+        if ok then return value == true end
+    end
+    local _, info = find_screen(manager, name)
+    if type(info) == "table" and info.uiRoot ~= nil then
+        local ok, visible = pcall(function() return info.uiRoot:isVisible() end)
+        if ok then return visible ~= false end
+    end
+    return nil
+end
+
+local function collect_managed(manager)
+    local screens = {}
+    for _, item in ipairs(open_lists(manager)) do
+        for className, info in pairs(item.map) do
+            local root = type(info) == "table" and info.uiRoot or nil
+            local entry = {
+                name = screen_name_of(className, info),
+                classlua = className,
+                source = item.source,
+                visible = nil,
+            }
+            if root ~= nil then
+                pcall(function() entry.visible = root:isVisible() ~= false end)
+                local live = ui.make(root, ui.groot())
+                if live ~= nil then
+                    entry.ref = live.ref
+                    entry.path = live.path
+                    entry.rect = live.rect
+                    entry.children = live.children
+                end
+            end
+            screens[#screens + 1] = entry
+        end
+    end
+    table.sort(screens, function(a, b)
+        return tostring(a.name) < tostring(b.name)
+    end)
+    return screens
+end
+
 ---@param action string
 ---@param args table
 ---@return table
@@ -7676,17 +8952,57 @@ local function mutate(action, args)
         if not ok then
             return M.make_error("OpenUI failed: " .. tostring(err), "XPCALL_FAILED")
         end
-        return M.make_success({ action = "open", name = name })
+        return M.make_success({
+            action = "open",
+            name = name,
+            opened = true,
+            visible = is_shown(manager, classlua),
+        })
     end
     local method = ({ close = "CloseUI", show = "ShowUI", hide = "HideUI" })[action]
     if method == nil or type(manager[method]) ~= "function" then
         return M.make_error("unsupported action: " .. tostring(action), "INVALID_PARAMS")
     end
-    local ok, err = pcall(manager[method], manager, name)
-    if not ok then
-        return M.make_error(method .. " failed: " .. tostring(err), "XPCALL_FAILED")
+
+    local foundName, _, source = find_screen(manager, name)
+    local knownLists = #open_lists(manager) > 0
+    if knownLists then
+        if not foundName then
+            return M.make_error("screen not found: " .. tostring(name), "NOT_FOUND")
+        end
+        name = foundName
+    elseif action ~= "open" and type(manager.GetUIIsOpen) == "function" then
+        if not is_open(manager, name) then
+            return M.make_error("screen not found: " .. tostring(name), "NOT_FOUND")
+        end
     end
-    return M.make_success({ action = action, name = name })
+
+    local ok, result, err = pcall(manager[method], manager, name)
+    if not ok then
+        return M.make_error(method .. " failed: " .. tostring(result), "XPCALL_FAILED")
+    end
+    if result == false then
+        return M.make_error(method .. " returned false for " .. tostring(name), "EXEC_FAILED")
+    end
+
+    local outcome = { action = action, name = name, source = source }
+    if action == "close" then
+        local closed = not is_open(manager, name)
+        outcome.closed = closed
+        outcome.visible = false
+        if knownLists and closed == false then
+            return M.make_error("screen is still open after CloseUI: " .. tostring(name), "EXEC_FAILED")
+        end
+    elseif action == "show" or action == "hide" then
+        local visible = is_shown(manager, name)
+        outcome.visible = visible
+        local expected = action == "show"
+        if visible ~= nil and visible ~= expected then
+            return M.make_error(method .. " did not change visibility for " .. tostring(name),
+                "EXEC_FAILED")
+        end
+    end
+    return M.make_success(outcome)
 end
 
 ---@param args table
@@ -7705,7 +9021,7 @@ function M.ui_screen_run(args)
     if root == nil then
         return M.make_error("no GRoot", "NOT_SUPPORTED")
     end
-    local screens = {}
+    local strata = {}
     local count = ui.call(root, "numChildren") or 0
     for index = 0, count - 1 do
         local child = ui.call(root, "getChildAt", index)
@@ -7713,11 +9029,18 @@ function M.ui_screen_run(args)
             local entry = ui.make(child, root)
             if entry ~= nil then
                 entry.index = index
-                screens[#screens + 1] = entry
+                strata[#strata + 1] = entry
             end
         end
     end
-    return M.make_success({ screens = screens, count = #screens })
+    local manager = ui_manager()
+    local screens = manager ~= nil and collect_managed(manager) or {}
+    return M.make_success({
+        screens = M.JsonArray(screens),
+        strata = M.JsonArray(strata),
+        count = #screens,
+        strata_count = #strata,
+    })
 end
 
 end
@@ -16339,6 +17662,13 @@ local SKILL_MODULES = {
     ["luascript.ugc.mcp.tools.SkillTools"] = true,
 }
 
+-- Read-only catalog queries that never touch the Skill config backend.
+local SKILL_SESSION_EXEMPT = {
+    list_skill_capabilities = true,
+    list_timeline_node_types = true,
+    get_timeline_node_schema = true,
+}
+
 -- These official modules locate the prefab library themselves, so the plugin
 -- session must be ready before their def.run is called.  Modules with their
 -- own session models (SkillTools, AITreeTools, UINodeTools, SessionTools,
@@ -16379,6 +17709,65 @@ local function contains(text, needle)
     return text ~= nil and string.find(text, needle, 1, true) ~= nil
 end
 
+local load_tool
+
+local function mapped_with_upstream(message, mapped, business_code, code)
+    local out = make_error(message, mapped)
+    out.error.upstream_code = business_code ~= nil and business_code or code
+    out.error.upstream_message = message
+    return out
+end
+
+local function map_business_failure(upper_business, lower_message)
+    if contains(upper_business, "REVISION") or contains(lower_message, "revision") then
+        return "REVISION_MISMATCH"
+    end
+    if contains(upper_business, "CONFIRM") or contains(lower_message, "requires confirm=true") then
+        return "CONFIRM_REQUIRED"
+    end
+    if contains(upper_business, "SESSION") and contains(upper_business, "UNAVAILABLE") then
+        return "SESSION_UNAVAILABLE"
+    end
+    if contains(lower_message, "skill session") or contains(lower_message, "session is not initialized") then
+        return "SESSION_UNAVAILABLE"
+    end
+    if contains(upper_business, "NOT_FOUND") or contains(upper_business, "NOT_PRESENT") then
+        return "NOT_FOUND"
+    end
+    if contains(lower_message, "not found") or contains(lower_message, "not present in the catalog")
+        or contains(lower_message, "not resolvable") or contains(lower_message, "does not exist") then
+        return "NOT_FOUND"
+    end
+    if upper_business == "AI_MODULE_UNAVAILABLE" then
+        return "EXEC_FAILED"
+    end
+    if contains(upper_business, "AI_TREE_EDITOR_")
+        or contains(lower_message, "not open in the editor")
+        or contains(lower_message, "editor conflict")
+        or contains(lower_message, "project_is_dirty")
+        or contains(lower_message, "project is dirty") then
+        return "VALIDATION_FAILED"
+    end
+    if contains(upper_business, "VALIDATION_FAILED") or contains(lower_message, "validation failed") then
+        return "VALIDATION_FAILED"
+    end
+    if contains(upper_business, "UNSUPPORTED") or contains(lower_message, "not supported") then
+        return "NOT_SUPPORTED"
+    end
+    if contains(upper_business, "INVALID") or contains(upper_business, "EXISTS")
+        or contains(upper_business, "REQUIRED") or contains(upper_business, "MISSING")
+        or contains(upper_business, "MISMATCH") then
+        return "INVALID_PARAMS"
+    end
+    if contains(lower_message, "unknown ui_type") or contains(lower_message, "unsupported property")
+        or contains(lower_message, "unknown parameter") or contains(lower_message, "unknown action")
+        or contains(lower_message, "must be a ") or contains(lower_message, "must be an ")
+        or contains(lower_message, "is not allowed") then
+        return "INVALID_PARAMS"
+    end
+    return nil
+end
+
 local function rpc_error_result(err)
     if type(err) ~= "table" then
         err = { code = "UNKNOWN", message = tostring(err) }
@@ -16398,13 +17787,11 @@ local function rpc_error_result(err)
         message = tostring(message)
     end
 
-    -- Official modules use the JSON-RPC code for the transport error and put
-    -- the business code (revision/session/validation) in ``data.code``.
     local raw_code = code == nil and "" or tostring(code)
     local business_text = business_code == nil and "" or tostring(business_code)
     local mapped = RPC_CODE_MAP[raw_code] or RPC_CODE_MAP[business_text]
     if mapped ~= nil then
-        return make_error(message, mapped)
+        return mapped_with_upstream(message, mapped, business_code, code)
     end
 
     local upper_code = string.upper(raw_code)
@@ -16414,7 +17801,7 @@ local function rpc_error_result(err)
         or contains(upper_business, "REVISION")
         or contains(lower_message, "revision")
     if revision then
-        return make_error(message, "REVISION_MISMATCH")
+        return mapped_with_upstream(message, "REVISION_MISMATCH", business_code, code)
     end
     local session_missing = contains(upper_code, "SESSION_UNAVAILABLE")
         or contains(upper_business, "SESSION_UNAVAILABLE")
@@ -16422,7 +17809,11 @@ local function rpc_error_result(err)
         or contains(lower_message, "session is not initialized")
         or contains(lower_message, "already opening a project")
     if session_missing then
-        return make_error(message, "SESSION_UNAVAILABLE")
+        return mapped_with_upstream(message, "SESSION_UNAVAILABLE", business_code, code)
+    end
+    local business_mapped = map_business_failure(upper_business, lower_message)
+    if business_mapped ~= nil then
+        return mapped_with_upstream(message, business_mapped, business_code, code)
     end
     if contains(lower_message, "not resolvable")
         or contains(lower_message, "not found")
@@ -16434,6 +17825,224 @@ local function rpc_error_result(err)
     out.error.upstream_code = business_code ~= nil and business_code or code
     out.error.upstream_message = message
     return out
+end
+
+local AI_VAR_TYPE_ALIASES = {
+    number = 1005, num = 1005, int = 1005, integer = 1005, float = 1005,
+    string = 1010, str = 1010, text = 1010,
+    bool = 1014, boolean = 1014,
+    vector3 = 1002, vec3 = 1002, position = 1002,
+    area = 1001, effect = 1045, block = 1025, item = 1028,
+    mobtype = 1032, mob = 1031, player = 1018, sound = 1046,
+    arraynumber = 1064, arraystring = 1065, arraybool = 1066,
+    arrayblock = 1067, arrayitem = 1068, arraymobtype = 1069, arraysound = 3078,
+}
+
+local function normalize_ai_var_type(args)
+    if type(args) ~= "table" or args.var_type == nil then return args end
+    local raw = args.var_type
+    local value = raw
+    if type(raw) == "string" then
+        local key = string.lower(string.gsub(raw, "[%s_%-]", ""))
+        value = AI_VAR_TYPE_ALIASES[key] or tonumber(raw)
+    end
+    if type(value) ~= "number" or value ~= math.floor(value) then
+        return nil, "var_type must be a numeric AIDefine.VarDatacfg key or a type name (number, string, bool, ...)"
+    end
+    local define = rawget(_G, "AIDefine")
+    local catalog = type(define) == "table" and define.VarDatacfg or nil
+    if type(catalog) == "table" and catalog[value] == nil then
+        return nil, string.format(
+            "var_type %s is not defined by AIDefine.VarDatacfg; use e.g. 1005 (number), 1010 (string), 1014 (bool)",
+            tostring(value))
+    end
+    local copy = {}
+    for key, item in pairs(args) do copy[key] = item end
+    copy.var_type = value
+    return copy
+end
+
+local function resolve_ai_project(args)
+    local okResolver, resolver = pcall(require, "luascript.ugc.mcp.tools.AITreeResolver")
+    if okResolver and type(resolver) == "table" and type(resolver.ResolveProject) == "function" then
+        local ok, project = pcall(resolver.ResolveProject, {}, {
+            project_uuid = args.tree_uuid,
+            owid = args.owid,
+            write = true,
+        })
+        if ok and project then return project end
+    end
+    local getter = rawget(_G, "GetInst")
+    if type(getter) ~= "function" then return nil end
+    local okMgr, mgr = pcall(getter, "AIProjectManager")
+    if not okMgr or type(mgr) ~= "table" then return nil end
+    local libdir = args.libdir
+    if (not libdir or libdir == "") and type(mgr.LibDB) == "table" then
+        for dir, libs in pairs(mgr.LibDB) do
+            if type(libs) == "table" then
+                for _, project in pairs(libs) do
+                    local uuid = type(project) == "table"
+                        and (project.uuid or (project.GetUUID and project:GetUUID())) or nil
+                    if uuid ~= nil and tostring(uuid) == tostring(args.tree_uuid) then
+                        libdir = dir
+                        break
+                    end
+                end
+            end
+            if libdir and libdir ~= "" then break end
+        end
+    end
+    libdir = libdir or mgr.curLibdir
+    if libdir and type(mgr.GetProjectByUUID) == "function" then
+        local ok, project = pcall(function() return mgr:GetProjectByUUID(libdir, args.tree_uuid) end)
+        if ok and project then return project end
+    end
+    return nil
+end
+
+local function build_tool3_blackboard_property(bb, varType, name, defaultValue, uuid)
+    local property
+    local getter = rawget(_G, "GetInst")
+    local ok = false
+    if type(getter) == "function" then
+        ok = pcall(function()
+            local selectorData = getter("VisualCodeSelectorVarlibData")
+            local templetCfg = selectorData and selectorData.GetCheckTypeByNameID
+                and selectorData:GetCheckTypeByNameID(varType)
+            if templetCfg == nil then error("check type missing") end
+            local attrDef = rawget(_G, "UGCAttributeEditorDef")
+            local paramMgr = getter("UGCAttributeEditorParamMgr")
+            local paramHelper = rawget(_G, "ParamHelper")
+            if not attrDef or not paramMgr or not paramHelper then error("param helpers missing") end
+            property = paramMgr:NewDataByEnum(
+                paramHelper.CheckTypeToEnum(templetCfg), attrDef.scene.AI)
+            if type(property) ~= "table" then error("property unavailable") end
+            if paramMgr.FillParamConfig then
+                local typeDef = rawget(_G, "ParamTypeDef")
+                local preview = typeDef and typeDef.PropertyType and typeDef.PropertyType.TriggerPreview or 1
+                paramMgr:FillParamConfig(property, {}, preview)
+            end
+        end)
+    end
+    bb.propertys = bb.propertys or {}
+    if not ok or type(property) ~= "table" then
+        local id = 1
+        while bb.propertys[id] ~= nil do id = id + 1 end
+        local define = rawget(_G, "AIDefine")
+        local cfg = type(define) == "table" and define.VarDatacfg and define.VarDatacfg[varType] or nil
+        property = {
+            propertyId = id,
+            type = (cfg and (cfg.checktype or cfg.type)) or 6,
+            varType = varType,
+            displayName = name,
+            default = defaultValue,
+            uuid = uuid,
+        }
+    end
+    property.displayName = name
+    property.default = defaultValue
+    property.uuid = uuid
+    property.varType = varType
+    if property.propertyId == nil then
+        local id = 1
+        while bb.propertys[id] ~= nil do id = id + 1 end
+        property.propertyId = id
+    end
+    bb.propertys[property.propertyId] = property
+    return property.propertyId
+end
+
+local function compute_ai_revision(project)
+    local okMod, mod = pcall(require, "luascript.ugc.mcp.tools.AITreeEditingAdapter")
+    if okMod and type(mod) == "table" and type(mod.new) == "function" then
+        local ok, revision = pcall(function()
+            local adapter = mod.new({ project = project, catalog = { nodes = {} } })
+            return adapter:GetRevision()
+        end)
+        if ok then return revision end
+    end
+    return nil
+end
+
+local function fallback_blackboard_create(args, err)
+    local message = type(err) == "table" and tostring(err.message or "") or tostring(err or "")
+    local lower = string.lower(message)
+    if not (contains(lower, "blackboard rejected")
+        or contains(lower, "tool3 blackboard property")
+        or contains(lower, "blackboard creation api")
+        or contains(lower, "blackboard did not persist")) then
+        return nil
+    end
+    local project = resolve_ai_project(args)
+    if not project or type(project.blackboard) ~= "table" then return nil end
+    local bb = project.blackboard
+    if type(bb.CreateVariable) ~= "function" then return nil end
+    local called, uuid = pcall(function()
+        return bb:CreateVariable(args.var_type, args.name, args.default_value, args.uuid)
+    end)
+    if not called or uuid == nil or uuid == false or uuid == "" then return nil end
+
+    local tool3 = false
+    local getter = rawget(_G, "UGCGetInst")
+    if type(getter) == "function" then
+        local okMgr, mgr = pcall(getter, "UGCMgr")
+        if okMgr and type(mgr) == "table" and type(mgr.CurWorldIsTool3) == "function" then
+            local ok, value = pcall(function() return mgr:CurWorldIsTool3() end)
+            tool3 = ok and value == true
+        end
+    end
+    if tool3 then
+        build_tool3_blackboard_property(bb, args.var_type, args.name, args.default_value, uuid)
+    end
+    local revision = compute_ai_revision(project) or args.expected_revision
+    pcall(function()
+        project.dirty = true
+        if type(project.SetDirty) == "function" then project:SetDirty(true) end
+    end)
+    return {
+        ok = true,
+        variable_uuid = uuid,
+        tree_uuid = args.tree_uuid,
+        previous_revision = args.expected_revision,
+        revision = revision,
+        dirty = true,
+        saved = false,
+        changed_node_uuids = {},
+        warnings = {},
+        fallback = "direct_blackboard_create",
+    }
+end
+
+local function fallback_arrange_to_finalize(name, args, result)
+    if name ~= "arrange_ai_tree" or type(result) ~= "table" or result.__rpc_error == nil then
+        return nil
+    end
+    local err = result.__rpc_error
+    local data = type(err.data) == "table" and err.data or {}
+    local code = data.code ~= nil and tostring(data.code) or ""
+    local message = tostring(err.message or "")
+    if code ~= "AI_TREE_EDITOR_NOT_READY" and not contains(string.lower(message), "not open in the editor") then
+        return nil
+    end
+    local entry = tools["finalize_ai_tree"]
+    if type(entry) ~= "table" then return nil end
+    local def = load_tool(entry, "finalize_ai_tree")
+    if not def then return nil end
+    local finalizeArgs = {
+        tree_uuid = args.tree_uuid,
+        expected_revision = args.expected_revision,
+        layout_mode = "headless_exact",
+        save = false,
+    }
+    if args.owid ~= nil then finalizeArgs.owid = args.owid end
+    local ok, finalized = pcall(def.run, finalizeArgs)
+    if not ok or type(finalized) ~= "table" or finalized.__rpc_error ~= nil then
+        return nil
+    end
+    finalized.fallback = "headless_finalize"
+    finalized.arrange_fallback = true
+    finalized.original_error = message
+    return finalized
 end
 
 local function validate_args(entry, args)
@@ -16539,26 +18148,6 @@ local function skill_failure_reason(base, status)
     return base
 end
 
-local function skill_session_ready()
-    local ok, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
-    if not ok or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
-        return false, "Skill session is not initialized"
-    end
-    -- Bootstrap the shared session once if skill has not been started yet:
-    -- a valid backend starts here, and a missing backend records its root
-    -- cause in M.get_skill_session_status() for the error message below.
-    local status_ok, status = pcall(bridge.GetStatus)
-    if not (status_ok and type(status) == "table" and status.ok == true)
-        and type(M.ensure_session) == "function" then
-        pcall(M.ensure_session)
-        status_ok, status = pcall(bridge.GetStatus)
-    end
-    if not status_ok or type(status) ~= "table" or status.ok ~= true then
-        return false, skill_failure_reason("Skill session is not initialized", status)
-    end
-    return true
-end
-
 local UI_TOOL_MODULE = "luascript.ugc.mcp.tools.UINodeTools"
 local UI_MUTATION_TOOLS = {
     add_ui_node = true,
@@ -16661,7 +18250,24 @@ local function first_line(text)
     return value:match("^[^\n]*") or value
 end
 
-local function load_tool(entry, name)
+local function skill_session_ready()
+    local ok, bridge = pcall(require, SKILL_CONFIG_BRIDGE)
+    if not ok or type(bridge) ~= "table" or type(bridge.GetStatus) ~= "function" then
+        return false, "Skill session is not initialized: " .. first_line(tostring(bridge))
+    end
+    local status_ok, status = pcall(bridge.GetStatus)
+    if not (status_ok and type(status) == "table" and status.ok == true)
+        and type(M.ensure_session) == "function" then
+        pcall(M.ensure_session)
+        status_ok, status = pcall(bridge.GetStatus)
+    end
+    if not status_ok or type(status) ~= "table" or status.ok ~= true then
+        return false, skill_failure_reason("Skill session is not initialized", status)
+    end
+    return true
+end
+
+function load_tool(entry, name)
     local ok, module = pcall(require, entry.module)
     if not ok then
         local detail = tostring(module)
@@ -16770,6 +18376,50 @@ local function init_session_payload(fallback_owid)
     }
 end
 
+local function ui_editor_view()
+    local dev = rawget(_G, "g_developerUI")
+    if type(dev) == "table" then
+        local node = dev.uiEditorNode
+        if type(node) == "table" and node._exited ~= true then
+            return node, dev
+        end
+    end
+    return nil, dev
+end
+
+local function ui_model_manager()
+    local getter = rawget(_G, "GetInst")
+    if type(getter) ~= "function" then return nil end
+    local ok, mgr = pcall(getter, "UIEditorModelManager")
+    if ok and type(mgr) == "table" then return mgr end
+    return nil
+end
+
+local function ui_close_pending()
+    local mgr = ui_model_manager()
+    if not mgr then return false end
+    return mgr.isWaitingClose == true or mgr._pendingProjectClose ~= nil
+end
+
+local function validate_ui_parent(args)
+    if type(args.parent_id) ~= "string" or args.parent_id == "" then
+        return true
+    end
+    local ok, resolver = pcall(require, "luascript.ugc.mcp.tools.UIEditorResolver")
+    if not ok or type(resolver) ~= "table" or type(resolver.FindNode) ~= "function" then
+        return true
+    end
+    local called, model = pcall(resolver.ResolveModel, args.uiid)
+    if not called or type(model) ~= "table" then
+        return true
+    end
+    local foundOk, found = pcall(resolver.FindNode, model, args.parent_id)
+    if foundOk and found == nil then
+        return false, "parent_id not found: " .. tostring(args.parent_id)
+    end
+    return true
+end
+
 local function make_handler(name, entry)
     return function(args)
         args = DeepNullToNil(args) or {}
@@ -16790,7 +18440,7 @@ local function make_handler(name, entry)
                 return make_error(err, "SESSION_UNAVAILABLE")
             end
         end
-        if SKILL_MODULES[entry.module] then
+        if SKILL_MODULES[entry.module] and not SKILL_SESSION_EXEMPT[name] then
             local ready, err = skill_session_ready()
             if not ready then
                 return make_error(err, "SESSION_UNAVAILABLE")
@@ -16802,9 +18452,76 @@ local function make_handler(name, entry)
                 return make_error(err, code or "SESSION_UNAVAILABLE")
             end
         end
+
+
+        if name == "create_ai_blackboard_variable" or name == "update_ai_blackboard_variable" then
+            local normalized, typeErr = normalize_ai_var_type(args)
+            if not normalized then
+                return make_error(typeErr, "INVALID_PARAMS")
+            end
+            args = normalized
+        end
+
         local def, load_error = load_tool(entry, name)
         if not def then
             return tool_unavailable(load_error)
+        end
+
+        if name == "add_ui_node" then
+            local parentOk, parentErr = validate_ui_parent(args)
+            if not parentOk then
+                return make_error(parentErr, "NOT_FOUND")
+            end
+        end
+
+        if name == "close_ui_project" then
+            local view = ui_editor_view()
+            local pool = rawget(_G, "threadpool")
+            local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+                and type(pool.wait) == "function"
+            if view ~= nil then
+                if not hasWorker then
+                    return make_error(
+                        "UI editor window is open; close the editor window before releasing the model",
+                        "NOT_SUPPORTED")
+                end
+                return {
+                    __deferred = function(reply)
+                        local okStart, started, startError = pcall(pool.work, pool, function()
+                            local okWork, failure = pcall(function()
+                                if type(view.closeNode) ~= "function" then
+                                    error("UIEditorNode.closeNode unavailable")
+                                end
+                                view:closeNode({ ok = true })
+                                local deadline = os.time() + 12
+                                while os.time() < deadline do
+                                    if ui_editor_view() ~= view and not ui_close_pending() then break end
+                                    pool.wait(pool, 0.05)
+                                end
+                                if ui_editor_view() == view or ui_close_pending() then
+                                    reply(make_error(
+                                        "UI editor close did not finish before timeout", "TIMEOUT"))
+                                    return
+                                end
+                                reply(make_success({
+                                    closed = true,
+                                    saved = true,
+                                    editor_closed = true,
+                                    uiid = args.uiid,
+                                }))
+                            end)
+                            if not okWork then
+                                reply(make_error("close_ui_project failed: " .. tostring(failure),
+                                    "EXEC_FAILED"))
+                            end
+                        end)
+                        if not okStart or started == false then
+                            reply(make_error("close worker failed to start: "
+                                .. tostring(startError or started), "EXEC_FAILED"))
+                        end
+                    end,
+                }
+            end
         end
 
         local ok, result = pcall(def.run, args)
@@ -16815,6 +18532,67 @@ local function make_handler(name, entry)
             and result.prefab.uuid ~= nil and result.prefab.nodecount ~= nil then
             refresh_prefab_nodecount(result, args)
         end
+        if name == "get_ui_tree" and type(result) == "table" and result.__rpc_error == nil then
+            local root = type(result.root) == "table" and result.root or nil
+            local children = root and (root.children or root.nodes) or nil
+            if type(root) == "table" and (type(children) ~= "table" or next(children) == nil) then
+                local mgr = ui_model_manager()
+                if mgr and type(mgr.openMapAndModModel) == "function" then
+                    local okOpen, model = pcall(function() return mgr:openMapAndModModel(args.uiid) end)
+                    if okOpen and model then
+                        local okRetry, retried = pcall(def.run, args)
+                        if okRetry and type(retried) == "table" and retried.__rpc_error == nil then
+                            local retriedRoot = type(retried.root) == "table" and retried.root or nil
+                            local retriedChildren = retriedRoot
+                                and (retriedRoot.children or retriedRoot.nodes) or nil
+                            if type(retriedChildren) == "table" and next(retriedChildren) ~= nil then
+                                retried.reopened = true
+                                return make_success(retried)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if name == "close_ui_project" and type(result) == "table" and result.__rpc_error == nil
+            and ui_close_pending() then
+            local pool = rawget(_G, "threadpool")
+            local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+                and type(pool.wait) == "function"
+            if hasWorker then
+                return {
+                    __deferred = function(reply)
+                        local okStart, started, startError = pcall(pool.work, pool, function()
+                            local deadline = os.time() + 12
+                            while os.time() < deadline and ui_close_pending() do
+                                pool.wait(pool, 0.05)
+                            end
+                            if ui_close_pending() then
+                                reply(make_error(
+                                    "UI project close did not finish before timeout", "TIMEOUT"))
+                                return
+                            end
+                            local body = type(result) == "table" and result or {}
+                            local resultTable = type(body.result) == "table" and body.result or {}
+                            resultTable.closed = true
+                            resultTable.pending_close = false
+                            resultTable.waited_for_close = true
+                            reply(make_success(resultTable))
+                        end)
+                        if not okStart or started == false then
+                            reply(make_error("close worker failed to start: "
+                                .. tostring(startError or started), "EXEC_FAILED"))
+                        end
+                    end,
+                }
+            end
+            if type(result.result) == "table" then
+                result.result.closed = false
+                result.result.pending_close = true
+                result.result.waited_for_close = false
+            end
+        end
         if type(result) == "table" and result.__rpc_error ~= nil then
             if name == "init_session" then
                 local skill_error = tostring((result.__rpc_error and result.__rpc_error.message) or "")
@@ -16824,6 +18602,17 @@ local function make_handler(name, entry)
                     payload.partial = true
                     payload.official_error = skill_error
                     return make_success(payload)
+
+                end
+            end
+            local arranged = fallback_arrange_to_finalize(name, args, result)
+            if arranged ~= nil then
+                return make_success(arranged)
+            end
+            if name == "create_ai_blackboard_variable" then
+                local fallback = fallback_blackboard_create(args, result.__rpc_error)
+                if fallback ~= nil then
+                    return make_success(fallback)
                 end
             end
             return rpc_error_result(result.__rpc_error)

@@ -284,7 +284,7 @@ end
 local function wait_png(pool, primary, fallback, seconds)
     local start = os.time()
     local polls = 0
-    local max_polls = math.max(1, math.floor(seconds * 10))
+    local max_polls = math.max(1, math.floor(seconds * 20))
     while true do
         local data = read_png(primary)
         if data ~= nil then
@@ -298,7 +298,7 @@ local function wait_png(pool, primary, fallback, seconds)
             break
         end
         polls = polls + 1
-        pump(pool, 2)
+        pump(pool, 1)
     end
     data = read_png(primary)
     if data ~= nil then
@@ -511,6 +511,9 @@ function M.ui_shot_run(args)
             scope = scope,
             path = full,
             relative = relative,
+            stdio_root = root,
+            host_access = false,
+            path_note = "path is the game-side capture path; use inline=true so the host receives PNG bytes",
             pending = true,
             via = scope == "node" and "capture_node" or (with_ui and "snapshot_with_ui" or "snapshot_no_ui"),
             with_ui = with_ui,

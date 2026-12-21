@@ -3,8 +3,23 @@
 -- Exports via M: ui_snapshot
 
 local ui = M.ui
+local JsonArray = M.JsonArray
 
-local snapshot = { epoch = 0, last = nil }
+local snapshot = { epoch = 0, last = nil, last_scope = nil, last_truncated = false }
+
+local function scope_key(opts, maxNodes, maxDepth)
+    local ref = opts.ref
+    local refKey = ""
+    if type(ref) == "table" then
+        refKey = tostring(ref.ref or ref.uid or "") .. "|" .. tostring(ref.path or "")
+    elseif ref ~= nil then
+        refKey = tostring(ref)
+    end
+    return table.concat({
+        tostring(opts.root or ""), refKey, tostring(opts.filter or ""),
+        tostring(maxNodes), tostring(maxDepth),
+    }, ";")
+end
 
 local INTERACTIVE_HINTS = { "Button", "TextInput", "List", "ComboBox", "Slider", "Tree" }
 
@@ -94,13 +109,15 @@ function snapshot.build(opts)
     end
 
     snapshot.epoch = snapshot.epoch + 1
+    local maxNodes = math.max(1, tonumber(opts.max_nodes) or 250)
     local budget = {
-        left = math.max(1, tonumber(opts.max_nodes) or 250),
+        left = maxNodes,
         truncated = false,
     }
     local nodes = {}
     local maxDepth = tonumber(opts.max_depth) or 6
     local started = os.clock()
+    local currentScope = scope_key(opts, maxNodes, maxDepth)
 
     if opts.filter == "interactive" then
         local matches = ui.find({ limit = budget.left, depth = maxDepth }, root)
@@ -138,20 +155,48 @@ function snapshot.build(opts)
     end
 
     local diff = nil
+    local scopeChanged = snapshot.last ~= nil and snapshot.last_scope ~= nil
+        and snapshot.last_scope ~= currentScope
     if opts.mode == "diff" and snapshot.last ~= nil then
-        diff = { added = {}, removed = {}, changed = {} }
-        for uid, value in pairs(flat) do
-            local before = snapshot.last[uid]
-            if before == nil then
-                diff.added[#diff.added + 1] = uid
-            elseif before ~= value then
-                diff.changed[#diff.changed + 1] = uid
+        if scopeChanged then
+            diff = {
+                added = JsonArray({}),
+                removed = JsonArray({}),
+                changed = JsonArray({}),
+                comparable = false,
+                scope_changed = true,
+                previous_scope = snapshot.last_scope,
+                scope = currentScope,
+            }
+        else
+            local partial = snapshot.last_truncated or budget.truncated
+            diff = {
+                added = {},
+                removed = {},
+                changed = {},
+                comparable = true,
+                partial = partial,
+            }
+            for uid, value in pairs(flat) do
+                local before = snapshot.last[uid]
+                if before == nil then
+                    if not snapshot.last_truncated then
+                        diff.added[#diff.added + 1] = uid
+                    end
+                elseif before ~= value then
+                    diff.changed[#diff.changed + 1] = uid
+                end
             end
-        end
-        for uid in pairs(snapshot.last) do
-            if flat[uid] == nil then
-                diff.removed[#diff.removed + 1] = uid
+            if not budget.truncated then
+                for uid in pairs(snapshot.last) do
+                    if flat[uid] == nil then
+                        diff.removed[#diff.removed + 1] = uid
+                    end
+                end
             end
+            diff.added = JsonArray(diff.added)
+            diff.removed = JsonArray(diff.removed)
+            diff.changed = JsonArray(diff.changed)
         end
     end
 
@@ -171,22 +216,13 @@ function snapshot.build(opts)
         size = size,
         count = #nodes,
         truncated = budget.truncated,
-        nodes = nodes,
+        nodes = JsonArray(nodes),
         diff = diff,
     }
 
-    if opts.mode ~= "diff" or snapshot.last == nil then
-        snapshot.last = flat
-    else
-        for uid, value in pairs(flat) do
-            snapshot.last[uid] = value
-        end
-        for uid in pairs(snapshot.last) do
-            if flat[uid] == nil and (diff and diff.removed) then
-                snapshot.last[uid] = nil
-            end
-        end
-    end
+    snapshot.last = flat
+    snapshot.last_scope = currentScope
+    snapshot.last_truncated = budget.truncated
 
     if opts.filter == "interactive" then
         result.count = #nodes

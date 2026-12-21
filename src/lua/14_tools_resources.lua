@@ -17,14 +17,21 @@ local PendingCreations = M.PendingCreations
 local ResourceNameFromData = M.ResourceNameFromData
 local ToResourceMeta = M.ToResourceMeta
 local FindResourceByIdLocal = M.FindResourceByIdLocal
+local FindAllResourceRows = M.FindAllResourceRows
+local JsonArray = M.JsonArray
 
--- Tools: list_resources, wait_saved, delete_resource
----------------------------------------------------------------------------
+local function IsUiResource(data)
+    if type(M.IsUiResource) == "function" then return M.IsUiResource(data) end
+    return false
+end
 
 local function ResolveAssetKindFilter(kind, rawAssetType)
     EnsureGlobals()
     if rawAssetType then return rawAssetType end
     if not kind or kind == "" or kind == "all" then return nil end
+    if kind == "ui" or kind == "ui_project" or kind == "ui_template" or kind == "uitemplate" then
+        return nil
+    end
     if not UgcAssetType then return nil end
 
     local map = {
@@ -38,8 +45,6 @@ local function ResolveAssetKindFilter(kind, rawAssetType)
         effect = UgcAssetType.EFFECT,
         script = UgcAssetType.SCRIPT,
         trigger = UgcAssetType.TRIGGER,
-        ui = UgcAssetType.UITEPLATE or UgcAssetType.UITEMPLATE,
-        ui_template = UgcAssetType.UITEPLATE or UgcAssetType.UITEMPLATE,
         ai = UgcAssetType.AI,
     }
     return map[kind]
@@ -47,6 +52,11 @@ end
 
 local function MatchesResourceFilter(data, args)
     args = args or {}
+
+    local rawKind = args.asset_kind
+    if rawKind == "ui" or rawKind == "ui_project" or rawKind == "ui_template" or rawKind == "uitemplate" then
+        if not IsUiResource(data) then return false end
+    end
 
     local assetType = ResolveAssetKindFilter(args.asset_kind, args.assetType)
     if assetType and (data.assetType or data.Type) ~= assetType then
@@ -75,10 +85,476 @@ local function MatchesResourceFilter(data, args)
     return true
 end
 
+local function AddUnique(list, value)
+    if value == nil or value == "" then return end
+    local text = tostring(value)
+    for i = 1, #list do
+        if tostring(list[i]) == text then return end
+    end
+    list[#list + 1] = value
+end
+
+local function PreferUuid(current, incoming)
+    if current == nil or current == "" then return incoming end
+    if incoming == nil or incoming == "" then return current end
+    local cur = tostring(current)
+    local inc = tostring(incoming)
+    if cur:match("^%d+$") and not inc:match("^%d+$") then return incoming end
+    if inc:match("^%d+$") and not cur:match("^%d+$") then return current end
+    return current
+end
+
+local function MergeResourceMeta(current, incoming)
+    if not current then return incoming end
+    if not incoming then return current end
+
+    current.sources = current.sources or {}
+    current.sourceIds = current.sourceIds or {}
+    current.aliasIds = current.aliasIds or {}
+
+    if current.source then
+        AddUnique(current.sources, current.source)
+        current.sourceIds[current.source] = current.sourceIds[current.source] or current.uuid
+    end
+    if incoming.source then
+        AddUnique(current.sources, incoming.source)
+        current.sourceIds[incoming.source] = incoming.sourceIds
+            and incoming.sourceIds[incoming.source] or incoming.uuid
+    end
+
+    for _, value in ipairs(incoming.aliasIds or {}) do AddUnique(current.aliasIds, value) end
+    for _, value in ipairs(current.aliasIds) do AddUnique(current.aliasIds, value) end
+    AddUnique(current.aliasIds, current.uuid)
+    AddUnique(current.aliasIds, current.id)
+    AddUnique(current.aliasIds, current.cfgId)
+    AddUnique(current.aliasIds, incoming.uuid)
+    AddUnique(current.aliasIds, incoming.id)
+    AddUnique(current.aliasIds, incoming.cfgId)
+
+    local preferred = incoming.source == "UGCMapResource" and incoming.uuid or PreferUuid(current.uuid, incoming.uuid)
+    current.uuid = preferred
+    current.id = preferred
+    if current.cfgId == nil then current.cfgId = incoming.cfgId end
+    if current.resourceID == nil then current.resourceID = incoming.resourceID end
+
+    local fields = {
+        "uniqueID", "name", "assetType", "assetTypeId", "resType",
+        "firstClassify", "firstClassifyString", "secondClassify", "secondClassifyString",
+        "folderIdx", "fileType", "fileName", "firstClassId", "prefabType",
+        "materialType", "editTypeStr", "isOwner", "resourceStatus", "sourceId",
+    }
+    for _, field in ipairs(fields) do
+        if (current[field] == nil or current[field] == "") and incoming[field] ~= nil then
+            current[field] = incoming[field]
+        end
+    end
+    current.source = table.concat(current.sources, ",")
+    return current
+end
+
+local function CandidateKeys(meta)
+    local keys = {}
+    local function add(key)
+        if key ~= nil and key ~= "" then keys[#keys + 1] = key end
+    end
+    for _, alias in ipairs(meta.aliasIds or {}) do add("id|" .. tostring(alias)) end
+    add("id|" .. tostring(meta.uuid))
+    add("id|" .. tostring(meta.id))
+    add("cfg|" .. tostring(meta.cfgId))
+
+    local name = meta.name and tostring(meta.name) or ""
+    if name ~= "" and meta.assetTypeId ~= nil then
+        add(table.concat({
+            "name", name, tostring(meta.assetTypeId), tostring(meta.firstClassify or ""),
+        }, "|"))
+        add(table.concat({
+            "name_type", name, tostring(meta.assetTypeId),
+        }, "|"))
+    end
+    return keys
+end
+
+local function DedupeMetas(candidates)
+    local groups = {}
+    local byKey = {}
+    for _, meta in ipairs(candidates) do
+        if meta.assetTypeId ~= nil and (meta.uuid ~= nil or meta.name ~= nil) then
+            local keys = CandidateKeys(meta)
+            local targetIndex
+            for _, key in ipairs(keys) do
+                local found = byKey[key]
+                if found and not targetIndex then targetIndex = found end
+            end
+            local group
+            if targetIndex then
+                group = groups[targetIndex]
+                MergeResourceMeta(group, meta)
+            else
+                meta.sources = {}
+                meta.sourceIds = meta.sourceIds or {}
+                meta.aliasIds = meta.aliasIds or {}
+                if meta.source then
+                    AddUnique(meta.sources, meta.source)
+                    meta.sourceIds[meta.source] = meta.uuid
+                end
+                if meta.uuid ~= nil and #meta.aliasIds == 0 then AddUnique(meta.aliasIds, meta.uuid) end
+                groups[#groups + 1] = meta
+                targetIndex = #groups
+                group = meta
+            end
+            for _, key in ipairs(keys) do
+                if byKey[key] == nil then byKey[key] = targetIndex end
+            end
+            if group.source and #group.sources <= 1 then
+                group.source = table.concat(group.sources, ",")
+            end
+        end
+    end
+    return groups
+end
+
+local function CollectAliases(data, meta)
+    local aliases = {}
+    local function add(value)
+        if value == nil or value == "" then return end
+        AddUnique(aliases, value)
+    end
+    if meta then
+        add(meta.uuid)
+        add(meta.id)
+        add(meta.resourceID)
+        add(meta.cfgId)
+        for _, value in ipairs(meta.aliasIds or {}) do add(value) end
+    end
+    if type(data) == "table" then
+        add(data.resourceID)
+        add(data.id)
+        add(data.resId)
+        if type(data.uuid) == "table" then add(data.uuid.uuid) else add(data.uuid) end
+    end
+    return aliases
+end
+
+local function AliasLookupSet(aliases)
+    local set = {}
+    for _, value in ipairs(aliases) do
+        if value ~= nil and value ~= "" then set[tostring(value)] = true end
+    end
+    return set
+end
+
+local function RowMatchesAliasSet(row, set)
+    if type(row) ~= "table" then return false end
+    local candidates = { row.resourceID, row.id, row.resId, row.uniqueID }
+    if type(row.uuid) == "table" then
+        candidates[#candidates + 1] = row.uuid.uuid
+    else
+        candidates[#candidates + 1] = row.uuid
+    end
+    for _, value in pairs(candidates) do
+        if value ~= nil and set[tostring(value)] then return true end
+    end
+    return false
+end
+
+local function GetCurrentOwidSafe(args)
+    if args and args.owid then return args.owid end
+    if type(M.get_current_owid) == "function" then
+        local ok, value = pcall(M.get_current_owid)
+        if ok and value then return value end
+    end
+    if WorldMgr and WorldMgr.getFromWorldID then
+        local ok, value = pcall(WorldMgr.getFromWorldID, WorldMgr)
+        if ok and value then return value end
+    end
+    return nil
+end
+
+local function DeletePrefabCascade(uuid, aliases, args, prefabHint)
+    local result = {
+        prefab_deleted = false,
+        prefab_memory_deleted = false,
+        libdir = args and args.libdir or nil,
+        disk_cleaned = false,
+    }
+    local mgr = safe_instance("ScenePrefabMgr", "ScenePrefabMgr not available")
+    local target = uuid ~= nil and tostring(uuid) or ""
+    if mgr and type(mgr.LibDB) == "table" then
+        for libdir, bucket in pairs(mgr.LibDB) do
+            if type(bucket) == "table" then
+                for key, prefab in pairs(bucket) do
+                    local candidate = type(prefab) == "table" and prefab.uuid or key
+                    if candidate ~= nil and tostring(candidate) == target then
+                        local ok, deleted = pcall(function()
+                            return mgr:DeletePrefab(libdir, candidate)
+                        end)
+                        result.libdir = result.libdir or libdir
+                        result.prefab_memory_deleted = ok
+                        result.prefab_deleted = ok and deleted ~= false
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if mgr and mgr.curPrefab and tostring(mgr.curPrefab.uuid) == target then
+        pcall(function() mgr.curPrefab = nil end)
+    end
+    if not result.prefab_deleted then
+        local fileMgr = safe_instance("SceneTreeFileMgr", "SceneTreeFileMgr not available")
+        if fileMgr and fileMgr.DeleteFile then
+            local ok = pcall(function()
+                return fileMgr:DeleteFile(uuid, UgcAssetType and UgcAssetType.PREFAB or 1)
+            end)
+            result.prefab_deleted = ok
+            result.disk_cleaned = ok
+        end
+    end
+    if prefabHint and prefabHint.libdir and not result.libdir then
+        result.libdir = prefabHint.libdir
+    end
+    return result
+end
+
+local function DeleteUiProjectCascade(uuid, args)
+    local result = { ui_project_cleaned = false, disk_cleaned = false, deleted_paths = {} }
+    if uuid == nil then return result end
+    local uiid = tostring(uuid)
+
+    local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
+    if modelMgr then
+        local ok1 = pcall(function()
+            if modelMgr.delModOrMapModel then modelMgr:delModOrMapModel(uiid) end
+        end)
+        local ok2 = pcall(function()
+            if modelMgr.delTotalModel then modelMgr:delTotalModel(uiid) end
+        end)
+        result.ui_project_cleaned = ok1 or ok2
+    end
+
+    local uiObjectMgr = safe_instance("UIObjectMgr", "UIObjectMgr not available")
+    if uiObjectMgr and uiObjectMgr.DeleteUIProject then
+        local ok = pcall(function() uiObjectMgr:DeleteUIProject(uiid) end)
+        if ok then result.ui_project_cleaned = true end
+    end
+
+    local owid = GetCurrentOwidSafe(args)
+    local paths = {}
+    if owid then
+        paths[#paths + 1] = string.format("data/w%s/customui/userdefault/%s", tostring(owid), uiid)
+        paths[#paths + 1] = string.format("w%s/customui/userdefault/%s", tostring(owid), uiid)
+    end
+    paths[#paths + 1] = "data/customui/userdefault/" .. uiid
+    paths[#paths + 1] = "customui/userdefault/" .. uiid
+
+    local fs = safe_instance("UgcFileSystem", "UgcFileSystem not available")
+    for _, path in ipairs(paths) do
+        local ok = false
+        if fs and fs.DeleteDir then
+            ok = pcall(function() fs:DeleteDir(path) end)
+        elseif gFunc_deleteStdioDir then
+            ok = pcall(gFunc_deleteStdioDir, path)
+        end
+        if ok then
+            result.disk_cleaned = true
+            result.deleted_paths[#result.deleted_paths + 1] = path
+        end
+    end
+    return result
+end
+
+local function DeleteAiProjectCascade(uuid, args)
+    local result = { ai_project_cleaned = false, disk_cleaned = false, libdir = nil }
+    if uuid == nil then return result end
+    local treeid = tostring(uuid)
+    local mgr = safe_instance("AIProjectManager", "AIProjectManager not available")
+    if mgr then
+        if type(mgr.LibDB) == "table" then
+            for libdir, libs in pairs(mgr.LibDB) do
+                if type(libs) == "table" then
+                    for _, project in pairs(libs) do
+                        local pid = type(project) == "table"
+                            and (project.uuid or (project.GetUUID and project:GetUUID())) or nil
+                        if pid ~= nil and tostring(pid) == treeid then
+                            result.libdir = libdir
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        local libdir = result.libdir or (args and args.libdir)
+            or (type(mgr.GetProjectDirByTreeid) == "function"
+                and select(2, pcall(function() return mgr:GetProjectDirByTreeid(treeid) end)) or nil)
+        if libdir and mgr.DeleteProject then
+            local ok = pcall(function() return mgr:DeleteProject(libdir, treeid) end)
+            result.ai_project_cleaned = ok
+            result.disk_cleaned = ok
+        end
+    end
+
+    local owid = GetCurrentOwidSafe(args)
+    local paths = {}
+    if result.libdir then paths[#paths + 1] = tostring(result.libdir) .. "/" .. treeid end
+    if owid then
+        paths[#paths + 1] = string.format("data/w%s/CustomAI/%s", tostring(owid), treeid)
+        paths[#paths + 1] = string.format("w%s/CustomAI/%s", tostring(owid), treeid)
+    end
+    paths[#paths + 1] = "data/CustomAI/" .. treeid
+    paths[#paths + 1] = "CustomAI/" .. treeid
+
+    local fs = safe_instance("UgcFileSystem", "UgcFileSystem not available")
+    for _, path in ipairs(paths) do
+        if fs and fs.DeleteDir then pcall(function() fs:DeleteDir(path) end) end
+    end
+
+    local dataMgr = GetResourceDataMgrLocal()
+    if dataMgr and dataMgr.LoadAiTreeData then pcall(function() dataMgr:LoadAiTreeData() end) end
+    return result
+end
+
+local function DeleteResourceCascade(args, data, meta, extra)
+    args = args or {}
+    extra = extra or {}
+    EnsureGlobals()
+    meta = meta or ToResourceMeta(data, nil) or {}
+    local uuid = args.uuid or meta.uuid or meta.id or (data and (data.resourceID or data.id or data.resId))
+    local aliases = CollectAliases(data, meta)
+    local aliasSet = AliasLookupSet(aliases)
+    if uuid ~= nil then aliasSet[tostring(uuid)] = true end
+
+    local assetTypeId = meta.assetTypeId or (data and (data.assetType or data.Type)) or nil
+    local isPrefab = extra.prefab ~= nil or (UgcAssetType and assetTypeId == UgcAssetType.PREFAB)
+    local isUi = IsUiResource(meta) or IsUiResource(data or {})
+    local isAi = UgcAssetType and assetTypeId == UgcAssetType.AI
+
+    local result = {
+        uuid = uuid,
+        aliases = aliases,
+        resource_cleaned = false,
+        map_cleaned = false,
+        prefab_deleted = false,
+        prefab_memory_deleted = false,
+        ui_project_cleaned = false,
+        ai_project_cleaned = false,
+        disk_cleaned = false,
+        resource_rows_deleted = 0,
+        libdir = args.libdir or extra.libdir,
+    }
+
+    if isPrefab then
+        local prefabResult = DeletePrefabCascade(uuid, aliases, args, extra)
+        result.prefab_deleted = prefabResult.prefab_deleted
+        result.prefab_memory_deleted = prefabResult.prefab_memory_deleted
+        result.disk_cleaned = result.disk_cleaned or prefabResult.disk_cleaned
+        result.libdir = result.libdir or prefabResult.libdir
+        if prefabResult.prefab_deleted then result.resource_cleaned = true end
+    end
+
+    if isUi then
+        local uiResult = DeleteUiProjectCascade(uuid, args)
+        result.ui_project_cleaned = uiResult.ui_project_cleaned
+        result.disk_cleaned = result.disk_cleaned or uiResult.disk_cleaned
+        result.deleted_paths = uiResult.deleted_paths
+    end
+
+    if isAi then
+        local aiResult = DeleteAiProjectCascade(uuid, args)
+        result.ai_project_cleaned = aiResult.ai_project_cleaned
+        result.disk_cleaned = result.disk_cleaned or aiResult.disk_cleaned
+    end
+
+    local mapMgr = safe_instance("UGCMapResourceMgr", "UGCMapResourceMgr not available")
+    if mapMgr and mapMgr.DeleteAsset then
+        local mapOk = false
+        for _, alias in ipairs(aliases) do
+            local ok = pcall(function()
+                mapMgr:DeleteAsset(alias, assetTypeId or (UgcAssetType and UgcAssetType.PREFAB) or 1)
+            end)
+            if ok then mapOk = true end
+        end
+        if uuid ~= nil then
+            local ok = pcall(function()
+                mapMgr:DeleteAsset(uuid, assetTypeId or (UgcAssetType and UgcAssetType.PREFAB) or 1)
+            end)
+            if ok then mapOk = true end
+        end
+        result.map_cleaned = mapOk
+        result.resource_cleaned = result.resource_cleaned or mapOk
+    end
+
+    local dataMgr = GetResourceDataMgrLocal()
+    if dataMgr then
+        local rows = {}
+        local seen = {}
+        local function addRow(row)
+            if type(row) == "table" and not seen[row] then
+                seen[row] = true
+                rows[#rows + 1] = row
+            end
+        end
+        if type(dataMgr.datas) == "table" then
+            for _, row in pairs(dataMgr.datas) do
+                if RowMatchesAliasSet(row, aliasSet) then addRow(row) end
+            end
+        end
+        local found = FindAllResourceRows(uuid)
+        for _, row in ipairs(found or {}) do addRow(row) end
+        if type(data) == "table" then addRow(data) end
+
+        for _, row in ipairs(rows) do
+            local libraryId = row.libraryId or dataMgr.curLibrary
+            local removed = false
+            if dataMgr.DeleteResourceData and row.uniqueID and row.resourceID then
+                local ok = pcall(function()
+                    dataMgr:DeleteResourceData({ row }, libraryId)
+                end)
+                removed = ok
+            end
+            if not removed and dataMgr.DeleteResDataByuniqueID and row.uniqueID then
+                local ok = pcall(function()
+                    dataMgr:DeleteResDataByuniqueID(
+                        row.uniqueID, libraryId, row.firstClassify, row.secondClassify)
+                end)
+                removed = ok
+            end
+            if type(dataMgr.datas) == "table" then
+                local stillThere = false
+                for _, current in pairs(dataMgr.datas) do
+                    if current == row then stillThere = true break end
+                end
+                if stillThere then
+                    for key, current in pairs(dataMgr.datas) do
+                        if current == row then
+                            dataMgr.datas[key] = nil
+                            removed = true
+                            break
+                        end
+                    end
+                end
+            end
+            if removed then
+                result.resource_rows_deleted = result.resource_rows_deleted + 1
+                result.resource_cleaned = true
+            end
+        end
+    end
+
+    if not result.resource_cleaned then
+        result.resource_cleaned = result.prefab_deleted == true
+            or result.prefab_memory_deleted == true
+            or result.ui_project_cleaned == true
+            or result.ai_project_cleaned == true
+    end
+    return result
+end
+
+M.DeleteResourceCascade = DeleteResourceCascade
+M.IsUiResource = M.IsUiResource or IsUiResource
+
 MiniWorldMCP.register('list_resources', with_session(function(args)
     args = args or {}
 
-    -- Folded get_resource_info: a uuid selects one resource.
     if args.uuid and args.uuid ~= "" then
         local data, source = FindResourceByIdLocal(args.uuid)
         if not data then
@@ -88,7 +564,7 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
             found = true,
             uuid = args.uuid,
             source = source,
-            resource = ToResourceMeta(data),
+            resource = ToResourceMeta(data, source),
         }
         if args.include_fileData == true then
             out.fileData = data.fileData
@@ -102,29 +578,25 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     end
 
     local dedupe = args.dedupe ~= false
-    local list = {}
-    local seen = {}
-    local seenIdentity = {}
-
-    local function identityKey(meta)
-        if not meta then return nil end
-        return string.format("%s|%s|%s", tostring(meta.name), tostring(meta.assetTypeId), tostring(meta.folderIdx))
-    end
+    local candidates = {}
 
     for uuid, data in pairs(dataMgr.datas or {}) do
         if type(data) == "table" and MatchesResourceFilter(data, args) then
             local meta = ToResourceMeta(data, "ResourceDataMgr")
-            local id = meta and tostring(meta.uuid)
-            local identity = identityKey(meta)
-            if dedupe then
-                if id then seen[id] = true end
-                if identity then seenIdentity[identity] = true end
+            if meta then
+                if dedupe then
+                    local assetType = meta.assetTypeId
+                    if assetType ~= nil then
+                        candidates[#candidates + 1] = meta
+                    end
+                else
+                    candidates[#candidates + 1] = meta
+                end
             end
-            list[#list + 1] = meta
+            local _ = uuid
         end
     end
 
-    -- Also check UGCMapResource
     local curMap = GetCurMapLocal()
     local resPoint = curMap and curMap.GetMapResPoint and curMap:GetMapResPoint()
     if resPoint and UgcAssetType then
@@ -143,20 +615,16 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
                         end
                         if type(data) == "table" and MatchesResourceFilter(data, args) then
                             local meta = ToResourceMeta(data, "UGCMapResource")
-                            local id = meta and tostring(meta.uuid)
-                            local identity = identityKey(meta)
-                            local hidden = dedupe and ((id and seen[id]) or (identity and seenIdentity[identity]))
-                            if not hidden then
-                                if dedupe and id then seen[id] = true end
-                                if dedupe and identity then seenIdentity[identity] = true end
-                                list[#list + 1] = meta
-                            end
+                            if meta then candidates[#candidates + 1] = meta end
                         end
                     end
                 end
             end
         end
     end
+
+    local rawTotal = #candidates
+    local list = dedupe and DedupeMetas(candidates) or candidates
 
     table.sort(list, function(a, b)
         return tostring(a.name or a.uuid or "") < tostring(b.name or b.uuid or "")
@@ -175,8 +643,9 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     end
 
     return make_success({
-        resources = out,
+        resources = JsonArray(out),
         total = total,
+        raw_total = rawTotal,
         returned = #out,
         offset = offset,
         deduped = dedupe,
@@ -186,7 +655,6 @@ end))
 MiniWorldMCP.register('wait_saved', with_session(function(args)
     args = args or {}
 
-    -- Check by request_id (async creation tracking)
     if args.request_id and args.request_id ~= "" then
         local creation = PendingCreations[args.request_id]
         if not creation then
@@ -211,18 +679,16 @@ MiniWorldMCP.register('wait_saved', with_session(function(args)
         return make_success(out)
     end
 
-    -- Check by uuid
     if args.uuid and args.uuid ~= "" then
         local data, source = FindResourceByIdLocal(args.uuid)
         return make_success({
             ready = data ~= nil,
             found = data ~= nil,
             source = source,
-            resource = ToResourceMeta(data),
+            resource = ToResourceMeta(data, source),
         })
     end
 
-    -- Search by filters
     local dataMgr = GetResourceDataMgrLocal()
     if not dataMgr then
         return make_error("ResourceDataMgr not available")
@@ -255,7 +721,7 @@ MiniWorldMCP.register('wait_saved', with_session(function(args)
 
     return make_success({
         ready = #list > 0,
-        resources = out,
+        resources = JsonArray(out),
         total = #list,
         returned = #out,
     })
@@ -267,14 +733,14 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     end
 
     if not args.uuid or args.uuid == "" then
-        return make_error("uuid required")
+        return make_error("uuid required", "INVALID_PARAMS")
     end
 
     EnsureGlobals()
 
     local data, source = FindResourceByIdLocal(args.uuid)
     if not data then
-        return make_error("resource not found: " .. tostring(args.uuid))
+        return make_error("resource not found: " .. tostring(args.uuid), "NOT_FOUND")
     end
 
     local meta = ToResourceMeta(data, source)
@@ -293,29 +759,22 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     if args.safe_name_prefix and args.safe_name_prefix ~= "" then
         local name = tostring(meta.name or "")
         if string.sub(name, 1, #args.safe_name_prefix) ~= args.safe_name_prefix then
-            return make_error("resource name does not match safe_name_prefix: " .. tostring(args.safe_name_prefix))
+            return make_error("resource name does not match safe_name_prefix: "
+                .. tostring(args.safe_name_prefix), "INVALID_PARAMS")
         end
     end
 
-    local mapMgr, mapErr = safe_instance("UGCMapResourceMgr", "UGCMapResourceMgr not available")
-    if not mapMgr or not mapMgr.DeleteAsset then
-        return tool_unavailable(mapErr or "UGCMapResourceMgr.DeleteAsset not available")
-    end
-
-    local ok, err = pcall(function()
-        mapMgr:DeleteAsset(args.uuid, meta.assetTypeId)
-    end)
-    if not ok then return make_error(tostring(err)) end
-
-    local dataMgr = GetResourceDataMgrLocal()
-    if dataMgr and dataMgr.DeleteResourceData and data.uniqueID then
-        pcall(function()
-            dataMgr:DeleteResourceData({ data }, data.libraryId)
-        end)
-    end
-
+    local cascade = DeleteResourceCascade(args, data, meta)
     return make_success({
         deleted = true,
         resource = meta,
+        prefab_deleted = cascade.prefab_deleted,
+        prefab_memory_deleted = cascade.prefab_memory_deleted,
+        map_cleaned = cascade.map_cleaned,
+        resource_cleaned = cascade.resource_cleaned,
+        resource_rows_deleted = cascade.resource_rows_deleted,
+        ui_project_cleaned = cascade.ui_project_cleaned,
+        ai_project_cleaned = cascade.ai_project_cleaned,
+        disk_cleaned = cascade.disk_cleaned,
     })
 end))

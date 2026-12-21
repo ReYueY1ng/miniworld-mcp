@@ -77,6 +77,8 @@ def test_shared_property_types_survive_the_union() -> None:
             ]
             types = {spec.get("type") for spec in declarations if spec.get("type") is not None}
             all_typed = declarations and all(spec.get("type") is not None for spec in declarations)
+            if merged.get("anyOf") or merged.get("oneOf"):
+                continue
             if all_typed and len(types) == 1 and merged.get("type") not in types:
                 offenders.append((facade.name, name))
     assert not offenders, f"merged properties lost a shared type: {offenders}"
@@ -90,6 +92,7 @@ def test_only_genuinely_untyped_properties_stay_untyped() -> None:
         if name != facade.selector
         and "type" not in spec
         and "oneOf" not in spec
+        and "anyOf" not in spec
         and "$ref" not in spec
         and "items" not in spec
     }
@@ -251,6 +254,81 @@ def test_open_probe_transport_failure_is_not_not_found() -> None:
     result = _call(session, rm, action="open", uuid="p1")
     assert _envelope(result)["success"] is True
     assert [event for event, _ in rm.calls] == ["wait_prefab_saved", "open_prefab"]
+
+
+def test_ai_tree_finalize_persists_by_default_in_the_facade() -> None:
+    tree = _facade("ai_tree")
+    rm = _RM()
+    result = _call(tree, rm, action="finalize", tree_uuid="t1", expected_revision="r1")
+    assert _envelope(result)["success"] is True
+    assert rm.calls[0][0] == "finalize_ai_tree"
+    assert rm.calls[0][1]["save"] is True
+
+    rm_explicit = _RM()
+    _call(tree, rm_explicit, action="finalize", tree_uuid="t1", expected_revision="r1", save=False)
+    assert rm_explicit.calls[0][1]["save"] is False
+
+
+def test_init_requires_owid_and_rejects_partial_success() -> None:
+    init = _facade("init")
+    assert "owid" in init.parameters["required"]
+
+    missing = _call(init, _RM(), target="prefab")
+    assert missing.structured_content["error"]["code"] == "INVALID_PARAMS"
+
+    partial = _call(
+        init,
+        _RM(
+            [
+                {
+                    "success": True,
+                    "result": {
+                        "partial": True,
+                        "skill_session_error": "SkillConfigBridge unavailable",
+                    },
+                }
+            ]
+        ),
+        target="prefab",
+        owid=1001,
+    )
+    envelope = _envelope(partial)
+    assert envelope["success"] is False
+    assert envelope["error"]["code"] == "SESSION_UNAVAILABLE"
+    assert "SkillConfigBridge" in envelope["error"]["message"]
+
+
+def test_union_schema_marks_selector_specific_parameters() -> None:
+    catalog = _facade("list_editor_catalog")
+    limit_desc = catalog.parameters["properties"]["limit"]["description"]
+    assert "Applies to:" in limit_desc
+    assert "section=component" in limit_desc
+    assert "section=ui_type" not in limit_desc
+
+    tree = _facade("ai_tree")
+    assert "persists by default" in tree.description
+    assert "falls back to headless finalize" in tree.description
+
+    blackboard = _facade("ai_blackboard")
+    var_type = blackboard.parameters["properties"]["var_type"]
+    assert "anyOf" in var_type
+    assert "1005=number" in var_type["description"]
+
+    fgui = _facade("fgui")
+    probe_text = _call(
+        fgui, _RM(), action="probe", target={"ref": "x"}, condition="text", text="hi"
+    )
+    assert _envelope(probe_text)["success"] is True
+    assert "action=probe" in fgui.parameters["properties"]["text"]["description"]
+
+    ui_project = _facade("ui_project")
+    opened = _call(ui_project, _RM(), action="open", uiid="ui-1")
+    assert _envelope(opened)["success"] is True
+    assert ui_project.resolved["open"]["target"] == "open_ui_project"
+
+    prefab_node = _facade("prefab_node")
+    assert "action=update" in prefab_node.parameters["properties"]["position"]["description"]
+    assert "action=add" not in prefab_node.parameters["properties"]["position"]["description"]
 
 
 def test_open_probe_confirmed_missing_stops_before_open() -> None:

@@ -12,6 +12,11 @@ local function pool()
     return nil
 end
 
+local function clean_stale_message(err)
+    local message = tostring(err or "STALE_REF")
+    return (message:gsub("^STALE_REF:%s*", ""))
+end
+
 ---@param args table
 ---@return table
 local function probe(args)
@@ -23,28 +28,42 @@ local function probe(args)
     end
     local node, err = ui.resolve(args.target)
     if node == nil then
-        if condition == "gone" then
-            return { ok = true, condition = "gone" }
+        if condition == "gone" and (not err or string.find(err, "STALE_REF", 1, true)) then
+            return { ok = true, condition = "gone", value = true, exists = false }
         end
-        return { ok = false, error = err or "STALE_REF", missing = true }
+        if err then
+            local code = "STALE_REF"
+            if not string.find(err, "STALE_REF", 1, true) then
+                code = err == "missing ref" and "INVALID_PARAMS" or "NOT_SUPPORTED"
+            end
+            return {
+                ok = false,
+                error = code == "STALE_REF" and clean_stale_message(err) or err,
+                raw_error = err,
+                code = code,
+                missing = true,
+                condition = condition,
+            }
+        end
+        return { ok = false, error = "STALE_REF", code = "STALE_REF", missing = true }
     end
     if condition == "exists" then
-        return { ok = true, condition = condition }
+        return { ok = true, condition = condition, exists = true }
     end
     if condition == "visible" then
         local visible = ui.call(node, "isVisible") ~= false
-        return { ok = visible, condition = condition, value = visible }
+        return { ok = visible, condition = condition, value = visible, exists = true }
     end
     if condition == "gone" then
-        return { ok = false, condition = condition, value = true }
+        return { ok = false, condition = condition, value = false, exists = true }
     end
     if condition == "text" then
         local text = ui.text(node)
         local want = args.text
         local matched = want == nil or string.find(text, want, 1, true) ~= nil
-        return { ok = matched, condition = condition, value = text }
+        return { ok = matched, condition = condition, value = text, exists = true }
     end
-    return { ok = false, condition = condition }
+    return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
 end
 
 ---@param args table
@@ -76,10 +95,10 @@ function M.ui_wait_run(args)
 
     for index = 1, iterations do
         last = probe(args)
-        if last.error and last.code then
-            return M.make_error(last.error, last.code)
-        end
-        if last.ok then
+        if last.ok or (last.error and last.code) then
+            if last.error and last.code then
+                return M.make_error(last.error, last.code)
+            end
             return M.make_success(last)
         end
         if scheduler ~= nil then

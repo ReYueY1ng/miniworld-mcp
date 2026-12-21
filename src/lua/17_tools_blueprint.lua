@@ -10,6 +10,94 @@ local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
 local make_error = M.make_error
 local with_session = M.with_session
+local JsonArray = M.JsonArray
+
+local BlueprintNameCache = {}
+local BlueprintDimCache = {}
+
+local function BlueprintCacheKey(typeId, key, modPath)
+    return tostring(typeId) .. "|" .. tostring(key) .. "|" .. tostring(modPath or "")
+end
+
+local function LooksGeneratedBlueprintName(name, key)
+    if type(name) ~= "string" or name == "" then return true end
+    if key ~= nil and name == tostring(key) then return true end
+    if name:match("^_?%d+_%d+_?$") or name:match("^bp%d+_") or name:match("^%d+$") then
+        return true
+    end
+    return false
+end
+
+local function BlueprintDescName(typeId, key)
+    local getInst = rawget(_G, "GetInst")
+    if type(getInst) ~= "function" then return nil end
+    local okDesc, descMgr = pcall(getInst, "UgcBluePrintListDesc")
+    if okDesc and type(descMgr) == "table" then
+        if type(descMgr.GetBluePrintDescDB) == "function" then
+            local ok, db = pcall(function() return descMgr:GetBluePrintDescDB(typeId) end)
+            if ok and type(db) == "table" then
+                for _, desc in ipairs(db) do
+                    if desc.key ~= nil and tostring(desc.key) == tostring(key)
+                        and type(desc.name) == "string" and desc.name ~= "" then
+                        return desc.name
+                    end
+                end
+            end
+        end
+        if type(descMgr.GetBluePrintDesc) == "function" then
+            local ok, desc = pcall(function() return descMgr:GetBluePrintDesc(key) end)
+            if ok and type(desc) == "table" and type(desc.name) == "string" and desc.name ~= "" then
+                return desc.name
+            end
+        end
+    end
+    local okSvc, service = pcall(getInst, "UgcBluePrintService")
+    if okSvc and type(service) == "table" then
+        for _, getter in ipairs({ "GetUploadList", "GetOfficeList" }) do
+            if type(service[getter]) == "function" then
+                local ok, list = pcall(function() return service[getter](service) end)
+                if ok and type(list) == "table" then
+                    for _, entry in ipairs(list) do
+                        local entryKey = entry.id or entry.localId or entry.key or entry.uuid
+                        if entryKey ~= nil and tostring(entryKey) == tostring(key)
+                            and type(entry.name) == "string" and entry.name ~= "" then
+                            return entry.name
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function IsPlaceholderDim(dim)
+    return type(dim) == "table" and dim.x == 1 and dim.y == 1 and dim.z == 1
+end
+
+local function BetterDim(current, candidate)
+    if type(candidate) ~= "table" then return current end
+    if type(current) ~= "table" then return candidate end
+    if IsPlaceholderDim(current) and not IsPlaceholderDim(candidate) then return candidate end
+    return current
+end
+
+local function ResolveBlueprintName(typeId, key, modPath, liveName)
+    local cacheKey = BlueprintCacheKey(typeId, key, modPath)
+    if not LooksGeneratedBlueprintName(liveName, key) then
+        BlueprintNameCache[cacheKey] = liveName
+    end
+    local descName = BlueprintDescName(typeId, key)
+    if descName and not LooksGeneratedBlueprintName(descName, key) then
+        BlueprintNameCache[cacheKey] = descName
+        return descName
+    end
+    local cached = BlueprintNameCache[cacheKey]
+    if cached ~= nil and LooksGeneratedBlueprintName(liveName, key) then
+        return cached
+    end
+    return liveName
+end
 
 local function BlueprintTypeDefs()
     local function gnum(name, fallback)
@@ -72,17 +160,27 @@ end
 local function BpMeta(blueprint, typeId, index)
     if not blueprint then return nil end
     local key = (type(blueprint.GetKey) == "function" and blueprint:GetKey()) or blueprint.key
-    local name = (type(blueprint.GetName) == "function" and blueprint:GetName()) or blueprint.name
+    local liveName = (type(blueprint.GetName) == "function" and blueprint:GetName()) or blueprint.name
     local modPath = (type(blueprint.GetModPath) == "function" and blueprint:GetModPath()) or blueprint.modPath or ""
     local dim
     if type(blueprint.GetDim) == "function" then
         local d = blueprint:GetDim()
         if d then dim = { x = tonumber(d.x) or 0, y = tonumber(d.y) or 0, z = tonumber(d.z) or 0 } end
     end
+    local cacheKey = BlueprintCacheKey(typeId, key, modPath)
+    local cachedDim = BlueprintDimCache[cacheKey]
+    if type(dim) == "table" and not IsPlaceholderDim(dim) then
+        BlueprintDimCache[cacheKey] = dim
+    else
+        dim = BetterDim(dim, cachedDim)
+    end
+    local name = ResolveBlueprintName(typeId, key, modPath, liveName)
     return {
         key = key, uuid = key, name = name, type = typeId,
         blueprint_type = BpTypeName(typeId), index = index,
-        modPath = modPath, dim = dim
+        modPath = modPath, dim = dim,
+        dim_loaded = dim ~= nil and not IsPlaceholderDim(dim),
+        dim_placeholder = IsPlaceholderDim(dim),
     }
 end
 
@@ -110,6 +208,25 @@ local function ListBlueprintsInternal(args)
             local ok2, bp = pcall(function() return UGCBluePrintMgrIns:GetBluePrint(typeId, index) end)
             if ok2 and bp then
                 local meta = BpMeta(bp, typeId, index)
+                if meta and (meta.dim_placeholder or LooksGeneratedBlueprintName(meta.name, meta.key))
+                    and type(UGCBluePrintMgrIns.GetBluePrintByKey) == "function" then
+                    local ok3, loaded = pcall(function()
+                        return UGCBluePrintMgrIns:GetBluePrintByKey(
+                            typeId, tostring(meta.key), meta.modPath or "")
+                    end)
+                    if ok3 and loaded and loaded ~= bp then
+                        local loadedMeta = BpMeta(loaded, typeId, index)
+                        if loadedMeta then
+                            meta.dim = BetterDim(meta.dim, loadedMeta.dim)
+                            meta.dim_loaded = meta.dim ~= nil and not IsPlaceholderDim(meta.dim)
+                            meta.dim_placeholder = IsPlaceholderDim(meta.dim)
+                            if LooksGeneratedBlueprintName(meta.name, meta.key)
+                                and not LooksGeneratedBlueprintName(loadedMeta.name, meta.key) then
+                                meta.name = loadedMeta.name
+                            end
+                        end
+                    end
+                end
                 if BpMatches(meta, args) then
                     out[#out + 1] = meta
                 end
@@ -161,7 +278,7 @@ MiniWorldMCP.register('list_blueprints', with_session(function(args)
     for i = 1, math.min(limit, total) do out[i] = list[i] end
 
     return make_success({
-        blueprints = out, total = total, returned = #out
+        blueprints = JsonArray(out), total = total, returned = #out
     })
 end))
 
@@ -249,6 +366,27 @@ MiniWorldMCP.register('place_blueprint', with_session(function(args)
         )
     end)
     if not ok then return make_error(tostring(ret)) end
+
+    if type(meta.key) ~= "nil" and type(UGCBluePrintMgrIns.GetBluePrintByKey) == "function" then
+        local okReload, refreshed = pcall(function()
+            return UGCBluePrintMgrIns:GetBluePrintByKey(
+                tonumber(meta.type), tostring(meta.key), meta.modPath or "")
+        end)
+        if okReload and refreshed then
+            local refreshedMeta = BpMeta(refreshed, tonumber(meta.type), meta.index)
+            if refreshedMeta then
+                meta.name = ResolveBlueprintName(tonumber(meta.type), meta.key, meta.modPath,
+                    refreshedMeta.name)
+                local liveDim = refreshedMeta.dim
+                if type(liveDim) == "table" and not IsPlaceholderDim(liveDim) then
+                    meta.dim = liveDim
+                    meta.dim_loaded = true
+                    meta.dim_placeholder = false
+                    BlueprintDimCache[BlueprintCacheKey(meta.type, meta.key, meta.modPath)] = liveDim
+                end
+            end
+        end
+    end
 
     local pending = ret ~= true and meta.blueprint_type == "official"
 

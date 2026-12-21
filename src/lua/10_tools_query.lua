@@ -17,6 +17,7 @@ local with_session = M.with_session
 local get_current_uin = M.get_current_uin
 local get_current_owid = M.get_current_owid
 local is_session_initialized = M.is_session_initialized
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register('get_state', function(args)
     local name = ""
@@ -53,7 +54,8 @@ MiniWorldMCP.register('get_component_info', function(args)
     if info then
         return make_success(info)
     else
-        return make_error("failed to read component info")
+        return make_error("failed to read component info: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -65,7 +67,8 @@ MiniWorldMCP.register('get_component_code', function(args)
     if info then
         return make_success(code)
     else
-        return make_error("failed to read component code")
+        return make_error("failed to read component code: component not found: "
+            .. tostring(args.component_id), "NOT_FOUND")
     end
 end)
 
@@ -83,7 +86,7 @@ MiniWorldMCP.register('save_component_code', function(args)
     local info = ComponentsMgr.scriptInfo[args.component_id]
 
     if not info then
-        return make_error("Component is not created. Please create new component first.")
+        return make_error("Component is not created. Please create new component first.", "NOT_FOUND")
     elseif info.sourceType ~= ComponentSourceType.ScriptDev then
         for k, v in pairs(ComponentSourceType) do
             if v == info.sourceType then
@@ -264,6 +267,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         if ok then session_owid = value end
     end
 
+    local skill_root_cause = nil
+    if type(skill_status.skill_session_error) == "string" then
+        skill_root_cause = skill_status.skill_session_error:match("^[^\n]*")
+    end
+
     return make_success({
         uin = uin,
         owid = owid,
@@ -272,10 +280,11 @@ MiniWorldMCP.register('mcp_status', function(args)
         prefab_mgr_ready = prefab_mgr_ready,
         prefab_mgr_error = prefab_mgr_error,
         current_prefab = current_prefab,
-        libs = libs,
+        libs = JsonArray(libs),
         session_owid = session_owid,
         skill_session = skill_status.skill_session,
         skill_session_error = skill_status.skill_session_error,
+        skill_session_root_cause = skill_root_cause,
         skill_session_owid = skill_status.skill_session_owid,
     })
 end)
@@ -325,6 +334,7 @@ MiniWorldMCP.register('list_component_types', with_session(function(args)
         for i = 1, returned do
             components[i] = names[i]
         end
+        components = JsonArray(components)
     end
 
     return make_success({
@@ -349,5 +359,5 @@ MiniWorldMCP.register('list_scene_data_types', with_session(function(args)
         return make_error("BuildSceneDataTypeList returned nil")
     end
 
-    return make_success({ types = types })
+    return make_success({ types = JsonArray(types) })
 end))

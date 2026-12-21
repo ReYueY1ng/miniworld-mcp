@@ -38,6 +38,178 @@ def _dispatch(client: SimpleNamespace, tool: str, args: dict[str, Any] | None = 
     return client.mw.dispatch(tool, client.lua.table_from(args or {}))
 
 
+def _install_fake_ui(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        local function make_node(uid, name, text, visible, children)
+            local node = {
+                uid = uid, name = name, text = text, visible = visible,
+                children = children or {},
+            }
+            for _, child in ipairs(node.children) do child.parent = node end
+            function node:getUid() return self.uid end
+            function node:getName() return self.name end
+            function node:getId() return self.name end
+            function node:getText() return self.text end
+            function node:isVisible() return self.visible ~= false end
+            function node:isTouchable() return true end
+            function node:getSize() return { x = 800, y = 600, width = 800, height = 600 } end
+            function node:getPosition() return { x = 0, y = 0 } end
+            function node:getParent() return self.parent end
+            function node:numChildren() return #self.children end
+            function node:getChildAt(index)
+                return self.children[index + 1]
+            end
+            function node:getChildIndex(child)
+                for i, c in ipairs(self.children) do
+                    if c == child then return i - 1 end
+                end
+                return 0
+            end
+            return node
+        end
+        local button = make_node("btn1", "startBtn", "Start", true)
+        local label = make_node("lbl1", "title", "Hello", true)
+        FGUI_ROOT = make_node("root1", "root", "", true, { button, label })
+        GRoot = { getInstance = function() return FGUI_ROOT end }
+        FGUI_NODES = { btn1 = button, lbl1 = label }
+        """
+    )
+
+
+def _numeric_count(value: Any) -> int:
+    count = 0
+    for key in value.keys() if hasattr(value, "keys") else []:
+        if isinstance(key, int):
+            count += 1
+    return count
+
+
+def test_fgui_probe_and_wait_return_stale_ref_and_clear_gone(client: SimpleNamespace) -> None:
+    _install_fake_ui(client)
+
+    matched = _dispatch(
+        client,
+        "fgui_probe",
+        {"target": "btn1", "condition": "text", "text": "Sta"},
+    )
+    assert matched.success is True, matched.result
+    assert matched.result.ok is True
+    assert matched.result.value == "Start"
+
+    stale_probe = _dispatch(client, "fgui_probe", {"target": "nope", "condition": "visible"})
+    assert stale_probe.success is False
+    assert stale_probe.error.code == "STALE_REF"
+    assert "fgui action=snapshot" in stale_probe.error.message
+
+    stale_wait = _dispatch(
+        client, "fgui_wait", {"target": "nope", "condition": "visible", "timeout_ms": 0}
+    )
+    assert stale_wait.success is False
+    assert stale_wait.error.code == "STALE_REF"
+
+    gone_wait = _dispatch(
+        client, "fgui_wait", {"target": "btn1", "condition": "gone", "timeout_ms": 0}
+    )
+    assert gone_wait.success is True
+    assert gone_wait.result.ok is False
+    assert gone_wait.result.value is False
+    assert gone_wait.result.exists is True
+    assert gone_wait.result.timed_out is True
+
+
+def test_fgui_snapshot_diff_marks_scope_changes_instead_of_fake_deltas(
+    client: SimpleNamespace,
+) -> None:
+    _install_fake_ui(client)
+
+    baseline = _dispatch(client, "fgui_snapshot", {"max_nodes": 10, "max_depth": 4})
+    assert baseline.success is True
+    diff = _dispatch(client, "fgui_snapshot", {"max_nodes": 1, "max_depth": 4, "mode": "diff"})
+    assert diff.success is True
+    assert diff.result.diff.scope_changed is True
+    assert diff.result.diff.comparable is False
+    assert _numeric_count(diff.result.diff.added) == 0
+    assert _numeric_count(diff.result.diff.removed) == 0
+    assert _numeric_count(diff.result.diff.changed) == 0
+
+    same_scope = _dispatch(
+        client, "fgui_snapshot", {"max_nodes": 1, "max_depth": 4, "mode": "diff"}
+    )
+    assert same_scope.result.diff.comparable is True
+    client.lua.execute("FGUI_NODES.btn1.text = 'Stop'")
+    changed = _dispatch(client, "fgui_snapshot", {"max_nodes": 1, "max_depth": 4, "mode": "diff"})
+    assert changed.result.diff.comparable is True
+    assert _numeric_count(changed.result.diff.changed) >= 1
+
+
+def test_fgui_screen_lists_managed_screens_and_checks_existence(
+    client: SimpleNamespace,
+) -> None:
+    _install_fake_ui(client)
+    client.lua.execute(
+        r"""
+        local hud = { uiCfg = { uiName = "hud" }, uiRoot = FGUI_NODES.btn1 }
+        local uiOpenList = { HudPanel = hud }
+        local fguiMgr = { uiOpenList = uiOpenList }
+        local manager = {}
+        function manager:GetFGUIMgr() return fguiMgr end
+        function manager:GetUIIsOpen(name)
+            return name == "HudPanel" and uiOpenList[name] ~= nil
+        end
+        function manager:GetUIIsShown(name)
+            local entry = uiOpenList[name]
+            return entry ~= nil and entry.uiRoot:isVisible()
+        end
+        function manager:CloseUI(name)
+            uiOpenList[name] = nil
+        end
+        function manager:ShowUI(name)
+            if uiOpenList[name] then uiOpenList[name].uiRoot.visible = true end
+        end
+        function manager:HideUI(name)
+            if uiOpenList[name] then uiOpenList[name].uiRoot.visible = false end
+        end
+        FAKE_ENGINE.instances["MiniUIManager"] = manager
+        """
+    )
+
+    listed = _dispatch(client, "fgui_screen", {"op": "list"})
+    assert listed.success is True, listed.result
+    screens = [listed.result["screens"][i] for i in range(1, len(listed.result["screens"]) + 1)]
+    assert any(entry.name == "hud" for entry in screens)
+    assert len(listed.result["strata"]) >= 1
+
+    missing = _dispatch(client, "fgui_screen", {"op": "close", "name": "no-such-screen"})
+    assert missing.success is False
+    assert missing.error.code == "NOT_FOUND"
+
+    hidden = _dispatch(client, "fgui_screen", {"op": "hide", "name": "hud"})
+    assert hidden.success is True, hidden.result
+    assert hidden.result.visible is False
+    shown = _dispatch(client, "fgui_screen", {"op": "show", "name": "hud"})
+    assert shown.success is True, shown.result
+    assert shown.result.visible is True
+
+    closed = _dispatch(client, "fgui_screen", {"op": "close", "name": "hud"})
+    assert closed.success is True, closed.result
+    assert closed.result.closed is True
+    after = _dispatch(client, "fgui_screen", {"op": "list"})
+    assert len(after.result["screens"]) == 0
+
+
+def test_fgui_shot_inline_false_exposes_stdio_root_and_host_note(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute('LuaInterface = { getStdioRoot = function() return "/game/" end }')
+    result = _dispatch(client, "fgui_shot", {"scope": "ui", "inline": False})
+    assert result.success is True, result.result
+    assert result.result.stdio_root == "/game/"
+    assert str(result.result.relative).startswith("data/http/")
+    assert result.result.host_access is False
+    assert "inline=true" in result.result.path_note
+
+
 def test_fgui_session_is_a_capability_probe(client: SimpleNamespace) -> None:
     result = _dispatch(client, "fgui_session")
 

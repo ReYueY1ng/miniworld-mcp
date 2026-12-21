@@ -14,6 +14,7 @@ local Resolver = M.Resolver
 local error_code_for = M.error_code_for
 local LoadPresetDef = M.LoadPresetDef
 local CallRegisteredTool = M.CallRegisteredTool
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register('validate_prefab', with_session(function(args)
     args = args or {}
@@ -146,9 +147,9 @@ MiniWorldMCP.register('validate_prefab', with_session(function(args)
             errors = #report.errors,
             warnings = #report.warnings,
         },
-        errors = report.errors,
-        warnings = report.warnings,
-        info = report.info,
+        errors = JsonArray(report.errors),
+        warnings = JsonArray(report.warnings),
+        info = JsonArray(report.info),
     })
 end))
 
@@ -209,6 +210,9 @@ local function AcceptPrefabCheck(args)
     if not report.uuid or report.uuid == "" then
         addCheck("prefab_identity", false, "uuid or resolvable name required")
         report.ok = false
+        report.checks = JsonArray(report.checks)
+        report.errors = JsonArray(report.errors)
+        report.warnings = JsonArray(report.warnings)
         return report
     end
 
@@ -295,6 +299,9 @@ local function AcceptPrefabCheck(args)
 
     report.expected = expected
     report.ok = #report.errors == 0
+    report.checks = JsonArray(report.checks)
+    report.errors = JsonArray(report.errors)
+    report.warnings = JsonArray(report.warnings)
     return report
 end
 
@@ -334,6 +341,9 @@ local function AcceptResourceCheck(args, item)
     end
 
     report.ok = #report.errors == 0
+    report.checks = JsonArray(report.checks)
+    report.errors = JsonArray(report.errors)
+    report.warnings = JsonArray(report.warnings)
     return report
 end
 
@@ -404,7 +414,7 @@ MiniWorldMCP.register('accept_resources_by_prefix', with_session(function(args)
     if args.strict == true and out.summary.manual_required > 0 then
         out.ok = false
     end
-
+    out.resources = JsonArray(out.resources)
     return make_success(out)
 end))
 
@@ -456,6 +466,6 @@ MiniWorldMCP.register('run_acceptance_batch', with_session(function(args)
             if item.manual_required then out.ok = false end
         end
     end
-
+    out.items = JsonArray(out.items)
     return make_success(out)
 end))

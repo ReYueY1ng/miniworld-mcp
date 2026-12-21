@@ -1,6 +1,6 @@
 """Merged MCP surface: one advertised tool per entity + lifecycle.
 
-The underlying registry keeps its 62 native and 68 bridged handlers (130 in
+The underlying registry keeps its 63 native and 68 bridged handlers (131 in
 total), so the Lua dispatcher and the official-parity tests still see every
 original tool.  This module only decides what an MCP client can *see*: a facade
 tool selects an underlying target through an ``action``/``kind``/``section``
@@ -61,6 +61,7 @@ class Facade:
     selector: str
     targets: tuple[tuple[str, Target], ...]
     extra: tuple[tuple[str, dict[str, Any]], ...] = ()
+    common_required: tuple[str, ...] = ()
     parameters: dict[str, Any] = field(default_factory=dict)
     resolved: dict[str, dict[str, Any]] = field(default_factory=dict)
     timeout: int = 30
@@ -110,6 +111,7 @@ FACADES: tuple[Facade, ...] = (
             ("prefab", Target("init_session")),
             ("ai", Target("init_ai_session")),
         ),
+        common_required=("owid",),
     ),
     Facade(
         name="create_prefab",
@@ -280,10 +282,16 @@ FACADES: tuple[Facade, ...] = (
     ),
     Facade(
         name="ui_project",
-        description="UI projects: action=create|save|close|save_template.",
+        description=(
+            "UI projects: action=create|open|save|close|save_template. "
+            "close waits for the async model close and closes an open editor "
+            "window before releasing the resident model; open reloads a closed "
+            "project for further editing."
+        ),
         selector="action",
         targets=(
             ("create", Target("create_ui_project")),
+            ("open", Target("open_ui_project")),
             ("save", Target("save_ui_project")),
             ("close", Target("close_ui_project")),
             ("save_template", Target("create_ui_template_from_node")),
@@ -328,8 +336,11 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="ai_tree",
         description=(
-            "AI behaviour trees: action=create|init|list|get|save|finalize|arrange. save "
-            "auto-finalizes an unfinalized MCP-generated tree."
+            "AI behaviour trees: action=create|init|list|get|save|finalize|arrange. "
+            "create defaults to a headless project; finalize runs headless_exact layout "
+            "and persists by default (pass save=false to leave it dirty); arrange uses "
+            "the open editor canvas and falls back to headless finalize when the tree is "
+            "not open. save auto-finalizes an unfinalized MCP-generated tree."
         ),
         selector="action",
         targets=(
@@ -366,13 +377,29 @@ FACADES: tuple[Facade, ...] = (
     ),
     Facade(
         name="ai_blackboard",
-        description="AI blackboard variables: action=create|list|update|delete.",
+        description=(
+            "AI blackboard variables: action=create|list|update|delete. "
+            "var_type accepts a numeric AIDefine.VarDatacfg key (1005 number, "
+            "1010 string, 1014 bool, ...) or a type name."
+        ),
         selector="action",
         targets=(
             ("create", Target("create_ai_blackboard_variable")),
             ("list", Target("list_ai_blackboard_variables")),
             ("update", Target("update_ai_blackboard_variable")),
             ("delete", Target("delete_ai_blackboard_variable")),
+        ),
+        extra=(
+            (
+                "var_type",
+                {
+                    "anyOf": [{"type": "integer"}, {"type": "string"}],
+                    "description": (
+                        "AIDefine.VarDatacfg key (1005=number, 1010=string, 1014=bool) "
+                        "or a type name (number, string, bool, ...)."
+                    ),
+                },
+            ),
         ),
     ),
     Facade(
@@ -559,6 +586,9 @@ def _merge_property(left: dict, right: dict) -> dict:
         return left
 
     merged: dict[str, Any] = {}
+    for keyword in ("anyOf", "oneOf"):
+        if keyword in left:
+            merged[keyword] = copy.deepcopy(left[keyword])
     for key in (
         "type",
         "items",
@@ -618,10 +648,35 @@ def _build_parameters(
                 properties[name] = spec
         for name, spec in (entry.get("defs") or {}).items():
             defs.setdefault(name, spec)
+    required = [facade.selector]
+    for name in facade.common_required:
+        if name not in required:
+            required.append(name)
+
+    for prop_name, spec in list(properties.items()):
+        if prop_name == facade.selector or not isinstance(spec, dict):
+            continue
+        selectors = [
+            selector
+            for selector, entry in resolved.items()
+            if prop_name in (entry.get("properties") or {})
+        ]
+        if selectors and len(selectors) < len(resolved):
+            suffix = (
+                " Applies to: "
+                + ", ".join(f"{facade.selector}={selector}" for selector in selectors)
+                + "."
+            )
+            description = str(spec.get("description") or "")
+            if suffix.strip() not in description:
+                updated = dict(spec)
+                updated["description"] = (description + suffix).strip()
+                properties[prop_name] = updated
+
     out: dict[str, Any] = {
         "type": "object",
         "properties": properties,
-        "required": [facade.selector],
+        "required": required,
         "additionalProperties": False,
     }
     if defs:
@@ -721,6 +776,7 @@ def build_facades(
                 selector=facade.selector,
                 targets=facade.targets,
                 extra=facade.extra,
+                common_required=facade.common_required,
                 parameters=parameters,
                 resolved=resolved,
                 timeout=timeout,
@@ -1045,6 +1101,9 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                 "; ".join(problems),
             )
 
+        if facade.name == "ai_tree" and selector == "finalize" and payload.get("save") is None:
+            payload["save"] = True
+
         if facade.name == "exec_lua" and selector == "global":
             if not global_exec_enabled():
                 return _fail(
@@ -1156,6 +1215,27 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             )
             if isinstance(finalized, dict) and finalized.get("success") is True:
                 result = finalized
+
+        if facade.name == "init" and isinstance(result, dict) and result.get("success") is True:
+            body = result.get("result")
+            if isinstance(body, dict) and (
+                body.get("partial") is True
+                or body.get("skill_session_error")
+                or body.get("official_error")
+            ):
+                detail = (
+                    body.get("skill_session_error")
+                    or body.get("official_error")
+                    or "partial session initialization"
+                )
+                return _fail(
+                    finish,
+                    rm,
+                    facade,
+                    {facade.selector: selector, **payload},
+                    "SESSION_UNAVAILABLE",
+                    f"session initialization failed: {detail}",
+                )
 
         if isinstance(result, dict) and result.get("success") is True:
             result = dict(result)

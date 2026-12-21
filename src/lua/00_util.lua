@@ -13,6 +13,20 @@ local function make_success(result)
     return { success = true }
 end
 
+local EMPTY_ARRAY_MARKER = "__mcp_empty_array"
+
+--- Mark an empty list so the JSON bridge keeps it as [] instead of {}.
+--- Non-empty arrays already serialize as arrays and are returned unchanged.
+---@param values table|nil
+---@return table
+local function JsonArray(values)
+    if type(values) ~= "table" then return values or {} end
+    if next(values) == nil then
+        return { [EMPTY_ARRAY_MARKER] = true }
+    end
+    return values
+end
+
 --- Classify a resolver/session error string into an MCP error code.
 ---@param msg string|nil
 ---@return string
@@ -314,6 +328,8 @@ local function count_nodes(node)
 end
 
 M.make_success = make_success
+M.JsonArray = JsonArray
+M.EMPTY_ARRAY_MARKER = EMPTY_ARRAY_MARKER
 M.make_error = make_error
 M.error_code_for = error_code_for
 M.tool_unavailable = tool_unavailable

@@ -7,6 +7,7 @@
 local make_error = M.make_error
 local SanitizeForJson = M.SanitizeForJson
 local count_nodes = M.count_nodes
+local JsonArray = M.JsonArray
 
 local session_initialized = false
 
@@ -104,6 +105,12 @@ local function ensure_session()
 
     if owid ~= 0 then
         mgr:PlugMapDefaultLib(owid)
+        if type(M.ReloadPrefabLib) == "function" and mgr.GenMapDefaultLibDir then
+            local okDir, libdir = pcall(function() return mgr:GenMapDefaultLibDir(owid) end)
+            if okDir and libdir then
+                pcall(M.ReloadPrefabLib, mgr, libdir, owid)
+            end
+        end
 
         -- Once per world: called after the map library so the skill backend
         -- sees the same owid.  A later world change retries the bootstrap.
@@ -282,8 +289,8 @@ function Resolver.NodeMeta(node)
         name = node.name,
         active = node.active,
         parent_uuid = parent_uuid,
-        children = children,
-        components = components,
+        children = JsonArray(children),
+        components = JsonArray(components),
     }
 end
 
@@ -340,7 +347,7 @@ function Resolver.ComponentMeta(comp)
     return {
         name = comp.__name__ or comp.name,
         displayName = comp.displayName or comp.__name__ or comp.name,
-        properties = properties,
+        properties = JsonArray(properties),
     }
 end
 
