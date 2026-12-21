@@ -1322,6 +1322,22 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 default=_UNSET,
                 description="Only delete if name starts with this prefix.",
             ),
+            Param(
+                "asset_kind",
+                "str",
+                default=_UNSET,
+                description=(
+                    "Optional project-asset class (resource/ai_tree/ui_template/table_var); "
+                    "delete_asset injects this from its kind selector."
+                ),
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param(
+                "libdir",
+                "str",
+                default=_UNSET,
+                description="Explicit AI project lib dir when deleting an AI tree.",
+            ),
         ),
     ),
     # ── 43. list_presets ────────────────────────────────────────────────────

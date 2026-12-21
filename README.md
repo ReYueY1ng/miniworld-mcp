@@ -229,7 +229,7 @@ operation ran. Examples:
 - `create_prefab(source=block|item|object|template|official|empty, ...)`
 - `prefab_node(action=add|update|list|get, ...)`
 - `node_component(action=add|list|info|schema|set, ...)`
-- `delete_asset(kind=prefab|resource|skill|timeline|node|component|ui_node, confirm=true)`
+- `delete_asset(kind=prefab|resource|skill|timeline|ai_tree|ui_template|table_var|node|component|ui_node, confirm=true)`
 - `ui_project(action=create|open|save|close|save_template)` / `ui_node` / `ui_set`,
   `ai_tree` / `ai_node` / `ai_node_param` / `ai_blackboard`, `skill`, `timeline`,
   `timeline_node`

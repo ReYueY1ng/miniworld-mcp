@@ -1857,3 +1857,321 @@ def test_create_prefab_empty_saves_and_registers_a_resource(client: SimpleNamesp
     assert created.result.saved is True
     assert created.result.resource_created is True
     assert client.lua.globals().SAVE_CALLS == 1
+
+
+def _install_empty_resource_index(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        DEL_CALLS = { dirs = {}, ai = {}, templates = {}, vars = {}, map = {} }
+        FAKE_ENGINE.instances["ResourceDataMgr"] = {
+            datas = {}, curLibrary = 1,
+            GetResDataByuuid = function() return nil end,
+            DeleteResourceData = function() end,
+        }
+        FAKE_ENGINE.instances["UGCMapResourceMgr"] = {
+            GetCurMap = function() return nil end,
+            DeleteAsset = function(self, resId, assetType)
+                table.insert(DEL_CALLS.map, { resId = resId, assetType = assetType })
+            end,
+        }
+        FAKE_ENGINE.instances["UgcFileSystem"] = {
+            DeleteDir = function(self, path)
+                table.insert(DEL_CALLS.dirs, path)
+                return true
+            end,
+        }
+        """
+    )
+
+
+def test_delete_resource_deletes_ai_tree_when_resource_index_misses(
+    client: SimpleNamespace,
+) -> None:
+    _install_empty_resource_index(client)
+    client.lua.execute(
+        r"""
+        local aim = { LibDB = { ["data/w1001/CustomAI"] = {
+            { uuid = "ai-zombie", name = "zombie" },
+        } } }
+        function aim:GetProjectDirByTreeid(id)
+            for libdir, projects in pairs(self.LibDB or {}) do
+                for _, p in ipairs(projects) do
+                    if tostring(p.uuid) == tostring(id) then return libdir end
+                end
+            end
+        end
+        function aim:DeleteProject(libdir, uuid)
+            table.insert(DEL_CALLS.ai, { libdir = libdir, uuid = uuid })
+            local list = self.LibDB[libdir]
+            if list then
+                for i = #list, 1, -1 do
+                    if tostring(list[i].uuid) == tostring(uuid) then table.remove(list, i) end
+                end
+            end
+            return true
+        end
+        FAKE_ENGINE.instances["AIProjectManager"] = aim
+        """
+    )
+
+    deleted = _dispatch(
+        client, "delete_resource", {"uuid": "ai-zombie", "confirm": True, "asset_kind": "ai_tree"}
+    )
+
+    assert deleted.success is True, deleted.result
+    assert deleted.result.kind == "ai_tree"
+    assert deleted.result.ai_project_cleaned is True
+    calls = client.lua.globals().DEL_CALLS.ai
+    assert len(calls) == 1
+    assert calls[1].uuid == "ai-zombie"
+    assert calls[1].libdir == "data/w1001/CustomAI"
+    dirs = client.lua.globals().DEL_CALLS.dirs
+    assert any("CustomAI/ai-zombie" in str(dirs[i]) for i in range(1, len(dirs) + 1))
+
+    missing = _dispatch(
+        client, "delete_resource", {"uuid": "ai-zombie", "confirm": True, "asset_kind": "ai_tree"}
+    )
+    assert missing.success is False
+    assert missing.error.code == "NOT_FOUND"
+
+
+def test_delete_resource_auto_resolves_ai_tree_but_prefab_only_guard_refuses(
+    client: SimpleNamespace,
+) -> None:
+    _install_empty_resource_index(client)
+    client.lua.execute(
+        r"""
+        local aim = { LibDB = { ["data/w1001/CustomAI"] = {
+            { uuid = "ai-auto", name = "auto" }, { uuid = "ai-guard", name = "guard" },
+        } } }
+        function aim:DeleteProject(libdir, uuid)
+            table.insert(DEL_CALLS.ai, { libdir = libdir, uuid = uuid })
+            local list = self.LibDB[libdir]
+            for i = #list, 1, -1 do
+                if tostring(list[i].uuid) == tostring(uuid) then table.remove(list, i) end
+            end
+            return true
+        end
+        FAKE_ENGINE.instances["AIProjectManager"] = aim
+        """
+    )
+
+    guarded = _dispatch(
+        client,
+        "delete_resource",
+        {"uuid": "ai-guard", "confirm": True, "_prefab_only": True},
+    )
+    assert guarded.success is False
+    assert guarded.error.code == "NOT_FOUND"
+    assert len(client.lua.globals().DEL_CALLS.ai) == 0
+
+    resolved = _dispatch(client, "delete_resource", {"uuid": "ai-auto", "confirm": True})
+    assert resolved.success is True, resolved.result
+    assert resolved.result.kind == "ai_tree"
+    assert client.lua.globals().DEL_CALLS.ai[1].uuid == "ai-auto"
+
+
+def test_delete_resource_deletes_ui_template_model_and_disk(client: SimpleNamespace) -> None:
+    _install_empty_resource_index(client)
+    client.lua.execute(
+        r"""
+        local models = {
+            ["tpl-1"] = { data = { uiid = "tpl-1", name = "audit_tpl" } },
+            ["tpl-auto"] = { data = { uiid = "tpl-auto", name = "audit_tpl_auto" } },
+        }
+        local mgr = {
+            getTemplateModel = function(self, uiid)
+                return models[uiid], models[uiid] ~= nil and 0 or -1
+            end,
+            delTemplateModel = function(self, uiid)
+                table.insert(DEL_CALLS.templates, uiid)
+                models[uiid] = nil
+            end,
+        }
+        FAKE_ENGINE.instances["UIEditorModelManager"] = mgr
+        """
+    )
+
+    explicit = _dispatch(
+        client,
+        "delete_resource",
+        {"uuid": "tpl-1", "confirm": True, "asset_kind": "ui_template"},
+    )
+    assert explicit.success is True, explicit.result
+    assert explicit.result.kind == "ui_template"
+    assert explicit.result.ui_template_cleaned is True
+    assert client.lua.globals().DEL_CALLS.templates[1] == "tpl-1"
+    dirs = client.lua.globals().DEL_CALLS.dirs
+    assert any("data/customui/template_user/tpl-1" in str(dirs[i]) for i in range(1, len(dirs) + 1))
+
+    auto = _dispatch(client, "delete_resource", {"uuid": "tpl-auto", "confirm": True})
+    assert auto.success is True, auto.result
+    assert auto.result.kind == "ui_template"
+    assert client.lua.globals().DEL_CALLS.templates[2] == "tpl-auto"
+
+    missing = _dispatch(client, "delete_resource", {"uuid": "tpl-1", "confirm": True})
+    assert missing.success is False
+    assert missing.error.code == "NOT_FOUND"
+
+
+def test_delete_resource_deletes_table_variable_via_var_mgr(client: SimpleNamespace) -> None:
+    _install_empty_resource_index(client)
+    client.lua.execute(
+        r"""
+        local vm = {
+            defDatas = { audit_tbl = { name = "audit_tbl_name", scope = 1, vartype = 28 } },
+        }
+        function vm:GetDef(id) return self.defDatas[id] end
+        function vm:DelVar(id)
+            table.insert(DEL_CALLS.vars, id)
+            local existed = self.defDatas[id] ~= nil
+            self.defDatas[id] = nil
+            return existed
+        end
+        FAKE_ENGINE.instances["VarMgr"] = vm
+        """
+    )
+
+    deleted = _dispatch(client, "delete_resource", {"uuid": "audit_tbl", "confirm": True})
+
+    assert deleted.success is True, deleted.result
+    assert deleted.result.kind == "table_var"
+    assert deleted.result.table_var_deleted is True
+    assert client.lua.globals().DEL_CALLS.vars[1] == "audit_tbl"
+    assert client.lua.globals().FAKE_ENGINE.instances.VarMgr.defDatas["audit_tbl"] is None
+
+    missing = _dispatch(client, "delete_resource", {"uuid": "audit_tbl", "confirm": True})
+    assert missing.success is False
+    assert missing.error.code == "NOT_FOUND"
+
+
+def test_open_ui_project_aligns_with_official_editor_open_flow(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        OPEN_EVENTS = {
+            close_old = 0, resume = nil, show = nil, change_model = nil,
+            dispatch = nil, reload = 0, set_ui_param = nil, clear_last = 0,
+            open_calls = 0,
+        }
+        UIEditorDef = {
+            projectOpening = false,
+            last_open_id = nil,
+            UIEDITOR_STATUS = { normal = 1 },
+            checkCondition = function(self) return true end,
+            SetResumeFlag = function(self, flag) OPEN_EVENTS.resume = flag end,
+        }
+        UIEditorMsg = { UIEDITOR_MSG = { change_editor_mode = 5 } }
+        FAKE_ENGINE.instances["UIEditorModelManager"] = {
+            addEditorModel = function() end,
+            finishPendingProjectClose = function(self) return true end,
+            isWaitingClose = false,
+            openMapAndModModel = function(self, uiid)
+                OPEN_EVENTS.open_calls = OPEN_EVENTS.open_calls + 1
+                if uiid ~= "ui-open" then return nil end
+                return { getName = function() return "Reopened" end }
+            end,
+            getMapModel = function(self, uiid)
+                if uiid == "ui-open" then return { getName = function() return "Reopened" end } end
+            end,
+            getEditorModel = function() return nil end,
+        }
+        FAKE_ENGINE.instances["UIEditorMgr"] = { GetIsSaving = function() return false end }
+        FAKE_ENGINE.instances["UIEditorFunction"] = {
+            ReloadFile = function() OPEN_EVENTS.reload = OPEN_EVENTS.reload + 1 end,
+        }
+        FAKE_ENGINE.instances["VisualCodeInterface"] = {
+            SetUIParam = function(self, param) OPEN_EVENTS.set_ui_param = param end,
+        }
+        FAKE_ENGINE.instances["SceneEditorUIDataCenter"] = {
+            SetLastOpenCustomUIId = function(self, id)
+                OPEN_EVENTS.clear_last = OPEN_EVENTS.clear_last + 1
+                OPEN_EVENTS.last_custom_ui = id
+            end,
+        }
+        FAKE_ENGINE.instances["UIEditorInfo"] = {
+            changeEditorModel = function(self, status) OPEN_EVENTS.change_model = status end,
+        }
+        g_developerUI = {
+            uiEditorNode = nil,
+            closeOldNode = function(self) OPEN_EVENTS.close_old = OPEN_EVENTS.close_old + 1 end,
+            showUiEditorNode = function(self, param) OPEN_EVENTS.show = param end,
+            dispatcher = function(self, name, status)
+                OPEN_EVENTS.dispatch = { name = name, status = status }
+            end,
+        }
+        """
+    )
+
+    opened = _dispatch(client, "open_ui_project", {"uiid": "ui-open", "open_editor": True})
+
+    assert opened.success is True, opened.result
+    assert opened.result.opened is True
+    assert opened.result.ui_project.opened_editor is True
+    assert opened.result.ui_project.name == "Reopened"
+    events = client.lua.globals().OPEN_EVENTS
+    assert events.open_calls == 1
+    assert events.close_old == 1
+    assert events.resume is False
+    assert client.lua.globals().UIEditorDef.last_open_id == "ui-open"
+    assert events.show is not None
+    assert events.show.isNew is False
+    assert events.show.uiid == "ui-open"
+    assert events.change_model == 1
+    assert events.dispatch.name == 5
+    assert events.dispatch.status == 1
+    assert events.reload == 1
+    assert events.clear_last == 1
+    assert events.last_custom_ui is None
+    assert events.set_ui_param is not None
+    assert events.set_ui_param.uiid == "ui-open"
+
+
+def test_open_ui_project_rejects_busy_or_opening_editor(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        OPEN_CALLS = 0
+        UIEditorDef = {
+            projectOpening = true,
+            checkCondition = function() return true end,
+        }
+        FAKE_ENGINE.instances["UIEditorModelManager"] = {
+            addEditorModel = function() end,
+            finishPendingProjectClose = function(self) return true end,
+            isWaitingClose = false,
+            openMapAndModModel = function(self, uiid)
+                OPEN_CALLS = OPEN_CALLS + 1
+                return { getName = function() return "Reopened" end }
+            end,
+            getMapModel = function(self) return nil end,
+            getEditorModel = function(self) return nil end,
+        }
+        FAKE_ENGINE.instances["UIEditorMgr"] = { GetIsSaving = function() return false end }
+        """
+    )
+
+    opening = _dispatch(client, "open_ui_project", {"uiid": "ui-open"})
+    assert opening.success is False
+    assert opening.error.code == "SESSION_UNAVAILABLE"
+    assert client.lua.globals().OPEN_CALLS == 0
+
+    client.lua.execute("UIEditorDef.projectOpening = false")
+    client.lua.execute(
+        "FAKE_ENGINE.instances.UIEditorModelManager.finishPendingProjectClose = function() "
+        "  return false end"
+    )
+    closing = _dispatch(client, "open_ui_project", {"uiid": "ui-open"})
+    assert closing.success is False
+    assert closing.error.code == "SESSION_UNAVAILABLE"
+    assert client.lua.globals().OPEN_CALLS == 0
+
+    client.lua.execute(
+        "FAKE_ENGINE.instances.UIEditorModelManager.finishPendingProjectClose = function() "
+        "  return true end"
+    )
+    client.lua.execute("FAKE_ENGINE.instances.UIEditorMgr.GetIsSaving = function() return true end")
+    saving = _dispatch(client, "open_ui_project", {"uiid": "ui-open"})
+    assert saving.success is False
+    assert saving.error.code == "SESSION_UNAVAILABLE"
+    assert client.lua.globals().OPEN_CALLS == 0

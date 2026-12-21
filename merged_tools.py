@@ -242,7 +242,8 @@ FACADES: tuple[Facade, ...] = (
         name="delete_asset",
         description=(
             "Delete an asset, node, component or UI node. "
-            "kind=prefab|resource|skill|timeline|node|component|ui_node. "
+            "kind=prefab|resource|skill|timeline|ai_tree|ui_template|table_var|"
+            "node|component|ui_node. "
             "One code path so the lib, the resource index and the open session "
             "are cleaned together."
         ),
@@ -252,6 +253,9 @@ FACADES: tuple[Facade, ...] = (
             ("resource", Target("delete_resource")),
             ("skill", Target("delete_skill_bundle")),
             ("timeline", Target("delete_timeline_asset")),
+            ("ai_tree", Target("delete_resource", inject=(("asset_kind", "ai_tree"),))),
+            ("ui_template", Target("delete_resource", inject=(("asset_kind", "ui_template"),))),
+            ("table_var", Target("delete_resource", inject=(("asset_kind", "table_var"),))),
             ("node", Target("remove_node")),
             ("component", Target("remove_component")),
             ("ui_node", Target("remove_ui_node", required=("confirm",))),

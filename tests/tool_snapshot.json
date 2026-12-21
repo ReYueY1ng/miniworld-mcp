@@ -576,6 +576,9 @@
       "resource": "delete_resource",
       "skill": "delete_skill_bundle",
       "timeline": "delete_timeline_asset",
+      "ai_tree": "delete_resource",
+      "ui_template": "delete_resource",
+      "table_var": "delete_resource",
       "node": "remove_node",
       "component": "remove_component",
       "ui_node": "remove_ui_node"
@@ -588,6 +591,7 @@
       "libdir",
       "allow_prefab",
       "safe_name_prefix",
+      "asset_kind",
       "expected_bundle_revision",
       "skill_name",
       "timeline_ids",
@@ -616,6 +620,7 @@
       false,
       false,
       false,
+      false,
       false
     ],
     "annotations": {
@@ -626,7 +631,7 @@
     },
     "timeout": 30,
     "aliases": [],
-    "schema_sha256": "33a0a5116b2e780492c474645b6a29d00ec71187bb705d8cde94d5512138dddb"
+    "schema_sha256": "adbdbda74a23588da0037004f9a855cd44fe4bca074b555cbdb2ab36bb3cee73"
   },
   "exec_lua": {
     "name": "exec_lua",

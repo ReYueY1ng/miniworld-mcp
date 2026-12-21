@@ -56,7 +56,7 @@ only its parameters.
 | Components | `node_component` | `action` = add, list, info, schema, set |
 | Component source | `component_code` | `action` = get, save |
 | References | `prefab_refer` | `action` = attach, detach, get, scan |
-| Deletion | `delete_asset` | `kind` = prefab, resource, skill, timeline, node, component, ui_node |
+| Deletion | `delete_asset` | `kind` = prefab, resource, skill, timeline, ai_tree, ui_template, table_var, node, component, ui_node |
 | Validation | `validate` | `target` = prefab, ai_tree, skill |
 | Acceptance | `accept` | `target` = prefab, ai_tree, skill, resources, batch |
 | UI project | `ui_project` | `action` = create, save, close, save_template |

@@ -1463,23 +1463,27 @@ end
 ---
 
 #### `delete_resource`
-删除非 prefab 地图资源。
+删除非 prefab 地图资源；`asset_kind` 可显式指定 `resource`/`ai_tree`/`ui_template`/`table_var`（`delete_asset` 的 kind 选择器会自动注入），资源索引未命中时也会按 UUID 尝试解析 AI 树、UI 用户模板和表变量。
 
 | 参数 | 类型 | 必填/可选 | 描述 |
 |------|------|-----------|------|
-| `uuid` | string | 必填 | 资源 UUID |
+| `uuid` | string | 必填 | 资源 UUID；AI 树/UI 模板/表变量分别为 tree_uuid/template_id/变量 id |
+| `confirm` | boolean | 必填 | 必须为 true |
 | `allow_prefab` | boolean | 可选 | 允许删除 prefab（默认 false，prefab 用 delete_prefab） |
 | `safe_name_prefix` | string | 可选 | 安全守卫：资源名必须以此前缀开头 |
+| `asset_kind` | string | 可选 | 资源类型：resource/ai_tree/ui_template/table_var |
+| `owid` / `libdir` | integer/string | 可选 | AI 树解析/删除时使用 |
 
 **输出格式：**
 ```json
 {
   "deleted": true,
+  "kind": "resource",
   "resource": { "uuid": "res-1", "name": "材质A", "assetType": "MATERIAL" }
 }
 ```
 
-**实现：** `UGCMapResourceMgr:DeleteAsset` 按所有别名清理地图资源，并删除 `ResourceDataMgr` 中匹配别名的全部重复行；prefab 同步删除 `ScenePrefabMgr` 与磁盘文件，UI 工程调用 `UIEditorModelManager:delModOrMapModel`/`UIObjectMgr:DeleteUIProject` 并清理 `customui/userdefault/<uiid>`，AI 树调用 `AIProjectManager:DeleteProject` 并清理 `CustomAI/<uuid>`。
+**实现：** `UGCMapResourceMgr:DeleteAsset` 按所有别名清理地图资源，并删除 `ResourceDataMgr` 中匹配别名的全部重复行；prefab 同步删除 `ScenePrefabMgr` 与磁盘文件，UI 工程调用 `UIEditorModelManager:delModOrMapModel`/`UIObjectMgr:DeleteUIProject` 并清理 `customui/userdefault/<uiid>`，UI 模板调用 `UIEditorModelManager:delTemplateModel` 并清理 `customui/template_user/<template_id>`，AI 树调用 `AIProjectManager:DeleteProject` 并清理 `CustomAI/<uuid>`，表变量调用 `VarMgr:DelVar`。
 
 ---
 

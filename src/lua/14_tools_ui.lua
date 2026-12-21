@@ -10,6 +10,7 @@ local make_error = M.make_error
 local with_session = M.with_session
 local get_current_owid = M.get_current_owid
 local ReloadResource = M.ReloadResource
+local safe_instance = M.safe_instance
 
 -- Tools: create_ui_project
 ---------------------------------------------------------------------------
@@ -107,6 +108,35 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
     return result
 end))
 
+local function UiEditorView()
+    local dev = rawget(_G, "g_developerUI")
+    if type(dev) == "table" then
+        local node = dev.uiEditorNode
+        if type(node) == "table" and node._exited ~= true then
+            return node, dev
+        end
+    end
+    return nil, dev
+end
+
+local function UiEditorBusy(modelMgr)
+    if modelMgr then
+        if type(modelMgr.finishPendingProjectClose) == "function" then
+            local ok, finished = pcall(function() return modelMgr:finishPendingProjectClose() end)
+            if ok and finished == false then return true end
+        end
+        if modelMgr.isWaitingClose == true or modelMgr._pendingProjectClose ~= nil then
+            return true
+        end
+    end
+    local uiMgr = safe_instance("UIEditorMgr", "UIEditorMgr not available")
+    if type(uiMgr) == "table" and type(uiMgr.GetIsSaving) == "function" then
+        local ok, saving = pcall(function() return uiMgr:GetIsSaving() end)
+        if ok and saving == true then return true end
+    end
+    return false
+end
+
 MiniWorldMCP.register('open_ui_project', with_session(function(args)
     args = args or {}
     if type(args.uiid) ~= "string" or args.uiid == "" then
@@ -116,7 +146,63 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
     local modelMgr, mgrErr = GetUIModelManager()
     if not modelMgr then return make_error(mgrErr, "NOT_SUPPORTED") end
 
+    local uiDef = rawget(_G, "UIEditorDef")
+    if type(uiDef) == "table" then
+        if type(uiDef.checkCondition) == "function" then
+            local condOk, cond = pcall(function() return uiDef:checkCondition() end)
+            if condOk and cond == false then
+                return make_error("UIEditorDef.checkCondition failed", "SESSION_UNAVAILABLE")
+            end
+        end
+        if uiDef.projectOpening == true then
+            return make_error(
+                "UI editor is already opening a project; retry shortly", "SESSION_UNAVAILABLE")
+        end
+    end
+
+    local view, dev = UiEditorView()
+    if view ~= nil and args.open_editor ~= true then
+        return make_error(
+            "UI editor window is open; close it or pass open_editor=true",
+            "SESSION_UNAVAILABLE")
+    end
+    if args.open_editor == true
+        and (type(dev) ~= "table" or type(dev.showUiEditorNode) ~= "function") then
+        return make_error("g_developerUI.showUiEditorNode not available", "NOT_SUPPORTED")
+    end
+    if UiEditorBusy(modelMgr) then
+        return make_error(
+            "UI editor is saving or closing a project; retry shortly", "SESSION_UNAVAILABLE")
+    end
+
+    local previousProjectOpening
+    if type(uiDef) == "table" then
+        previousProjectOpening = uiDef.projectOpening
+        uiDef.projectOpening = true
+    end
+    local function restoreOpening()
+        if type(uiDef) == "table" then uiDef.projectOpening = previousProjectOpening end
+    end
+
     local called, modelOrErr = pcall(function()
+        if args.open_editor == true then
+            local uiFunction = safe_instance("UIEditorFunction")
+            if type(uiFunction) == "table" and type(uiFunction.ReloadFile) == "function" then
+                pcall(function() uiFunction:ReloadFile() end)
+            end
+            local visualCode = safe_instance("VisualCodeInterface")
+            if type(visualCode) == "table" and type(visualCode.SetUIParam) == "function" then
+                pcall(function() visualCode:SetUIParam({ uiid = args.uiid }) end)
+            end
+            local dataCenter = safe_instance("SceneEditorUIDataCenter")
+            if type(dataCenter) == "table"
+                and type(dataCenter.SetLastOpenCustomUIId) == "function" then
+                pcall(function() dataCenter:SetLastOpenCustomUIId(nil) end)
+            end
+            if type(dev) == "table" and type(dev.closeOldNode) == "function" then
+                pcall(function() dev:closeOldNode() end)
+            end
+        end
         if modelMgr.openMapAndModModel then
             return modelMgr:openMapAndModModel(args.uiid)
         end
@@ -127,6 +213,7 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
             return modelMgr:openModel(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, args.uiid)
         end
     end)
+    restoreOpening()
     if not called then
         return make_error("open UI project failed: " .. tostring(modelOrErr), "EXEC_FAILED")
     end
@@ -152,13 +239,32 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
 
     local openedEditor = false
     if args.open_editor == true then
-        if g_developerUI and g_developerUI.showUiEditorNode then
-            local shown = pcall(function()
-                g_developerUI:showUiEditorNode({ isNew = false, uiid = args.uiid })
-            end)
-            openedEditor = shown
-        else
-            return make_error("g_developerUI.showUiEditorNode not available", "NOT_SUPPORTED")
+        if type(uiDef) == "table" then
+            if type(uiDef.SetResumeFlag) == "function" then
+                pcall(function() uiDef:SetResumeFlag(false) end)
+            end
+            uiDef.last_open_id = args.uiid
+        end
+        local shown, showErr = pcall(function()
+            dev:showUiEditorNode({ isNew = false, uiid = args.uiid })
+        end)
+        if not shown then
+            return make_error("failed to open UI editor: " .. tostring(showErr), "EXEC_FAILED")
+        end
+        openedEditor = true
+        local editorMsg = rawget(_G, "UIEditorMsg")
+        if type(uiDef) == "table" and type(editorMsg) == "table"
+            and type(editorMsg.UIEDITOR_MSG) == "table" and type(uiDef.UIEDITOR_STATUS) == "table" then
+            local normal = uiDef.UIEDITOR_STATUS.normal
+            local info = safe_instance("UIEditorInfo")
+            if type(info) == "table" and type(info.changeEditorModel) == "function" then
+                pcall(function() info:changeEditorModel(normal) end)
+            end
+            if type(dev.dispatcher) == "function" then
+                pcall(function()
+                    dev:dispatcher(editorMsg.UIEDITOR_MSG.change_editor_mode, normal)
+                end)
+            end
         end
     end
 

@@ -3932,6 +3932,7 @@ local make_error = M.make_error
 local with_session = M.with_session
 local get_current_owid = M.get_current_owid
 local ReloadResource = M.ReloadResource
+local safe_instance = M.safe_instance
 
 -- Tools: create_ui_project
 ---------------------------------------------------------------------------
@@ -4029,6 +4030,35 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
     return result
 end))
 
+local function UiEditorView()
+    local dev = rawget(_G, "g_developerUI")
+    if type(dev) == "table" then
+        local node = dev.uiEditorNode
+        if type(node) == "table" and node._exited ~= true then
+            return node, dev
+        end
+    end
+    return nil, dev
+end
+
+local function UiEditorBusy(modelMgr)
+    if modelMgr then
+        if type(modelMgr.finishPendingProjectClose) == "function" then
+            local ok, finished = pcall(function() return modelMgr:finishPendingProjectClose() end)
+            if ok and finished == false then return true end
+        end
+        if modelMgr.isWaitingClose == true or modelMgr._pendingProjectClose ~= nil then
+            return true
+        end
+    end
+    local uiMgr = safe_instance("UIEditorMgr", "UIEditorMgr not available")
+    if type(uiMgr) == "table" and type(uiMgr.GetIsSaving) == "function" then
+        local ok, saving = pcall(function() return uiMgr:GetIsSaving() end)
+        if ok and saving == true then return true end
+    end
+    return false
+end
+
 MiniWorldMCP.register('open_ui_project', with_session(function(args)
     args = args or {}
     if type(args.uiid) ~= "string" or args.uiid == "" then
@@ -4038,7 +4068,63 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
     local modelMgr, mgrErr = GetUIModelManager()
     if not modelMgr then return make_error(mgrErr, "NOT_SUPPORTED") end
 
+    local uiDef = rawget(_G, "UIEditorDef")
+    if type(uiDef) == "table" then
+        if type(uiDef.checkCondition) == "function" then
+            local condOk, cond = pcall(function() return uiDef:checkCondition() end)
+            if condOk and cond == false then
+                return make_error("UIEditorDef.checkCondition failed", "SESSION_UNAVAILABLE")
+            end
+        end
+        if uiDef.projectOpening == true then
+            return make_error(
+                "UI editor is already opening a project; retry shortly", "SESSION_UNAVAILABLE")
+        end
+    end
+
+    local view, dev = UiEditorView()
+    if view ~= nil and args.open_editor ~= true then
+        return make_error(
+            "UI editor window is open; close it or pass open_editor=true",
+            "SESSION_UNAVAILABLE")
+    end
+    if args.open_editor == true
+        and (type(dev) ~= "table" or type(dev.showUiEditorNode) ~= "function") then
+        return make_error("g_developerUI.showUiEditorNode not available", "NOT_SUPPORTED")
+    end
+    if UiEditorBusy(modelMgr) then
+        return make_error(
+            "UI editor is saving or closing a project; retry shortly", "SESSION_UNAVAILABLE")
+    end
+
+    local previousProjectOpening
+    if type(uiDef) == "table" then
+        previousProjectOpening = uiDef.projectOpening
+        uiDef.projectOpening = true
+    end
+    local function restoreOpening()
+        if type(uiDef) == "table" then uiDef.projectOpening = previousProjectOpening end
+    end
+
     local called, modelOrErr = pcall(function()
+        if args.open_editor == true then
+            local uiFunction = safe_instance("UIEditorFunction")
+            if type(uiFunction) == "table" and type(uiFunction.ReloadFile) == "function" then
+                pcall(function() uiFunction:ReloadFile() end)
+            end
+            local visualCode = safe_instance("VisualCodeInterface")
+            if type(visualCode) == "table" and type(visualCode.SetUIParam) == "function" then
+                pcall(function() visualCode:SetUIParam({ uiid = args.uiid }) end)
+            end
+            local dataCenter = safe_instance("SceneEditorUIDataCenter")
+            if type(dataCenter) == "table"
+                and type(dataCenter.SetLastOpenCustomUIId) == "function" then
+                pcall(function() dataCenter:SetLastOpenCustomUIId(nil) end)
+            end
+            if type(dev) == "table" and type(dev.closeOldNode) == "function" then
+                pcall(function() dev:closeOldNode() end)
+            end
+        end
         if modelMgr.openMapAndModModel then
             return modelMgr:openMapAndModModel(args.uiid)
         end
@@ -4049,6 +4135,7 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
             return modelMgr:openModel(UIEditorDef.UIEDITOR_LIB_TYPE.MAP, args.uiid)
         end
     end)
+    restoreOpening()
     if not called then
         return make_error("open UI project failed: " .. tostring(modelOrErr), "EXEC_FAILED")
     end
@@ -4074,13 +4161,32 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
 
     local openedEditor = false
     if args.open_editor == true then
-        if g_developerUI and g_developerUI.showUiEditorNode then
-            local shown = pcall(function()
-                g_developerUI:showUiEditorNode({ isNew = false, uiid = args.uiid })
-            end)
-            openedEditor = shown
-        else
-            return make_error("g_developerUI.showUiEditorNode not available", "NOT_SUPPORTED")
+        if type(uiDef) == "table" then
+            if type(uiDef.SetResumeFlag) == "function" then
+                pcall(function() uiDef:SetResumeFlag(false) end)
+            end
+            uiDef.last_open_id = args.uiid
+        end
+        local shown, showErr = pcall(function()
+            dev:showUiEditorNode({ isNew = false, uiid = args.uiid })
+        end)
+        if not shown then
+            return make_error("failed to open UI editor: " .. tostring(showErr), "EXEC_FAILED")
+        end
+        openedEditor = true
+        local editorMsg = rawget(_G, "UIEditorMsg")
+        if type(uiDef) == "table" and type(editorMsg) == "table"
+            and type(editorMsg.UIEDITOR_MSG) == "table" and type(uiDef.UIEDITOR_STATUS) == "table" then
+            local normal = uiDef.UIEDITOR_STATUS.normal
+            local info = safe_instance("UIEditorInfo")
+            if type(info) == "table" and type(info.changeEditorModel) == "function" then
+                pcall(function() info:changeEditorModel(normal) end)
+            end
+            if type(dev.dispatcher) == "function" then
+                pcall(function()
+                    dev:dispatcher(editorMsg.UIEDITOR_MSG.change_editor_mode, normal)
+                end)
+            end
         end
     end
 
@@ -4722,6 +4828,143 @@ local function DeleteAiProjectCascade(uuid, args)
     return result
 end
 
+local function NormalizeAssetKind(raw)
+    if raw == nil or raw == "" then return nil end
+    local key = string.lower(string.gsub(tostring(raw), "[%s_%-]", ""))
+    if key == "aitree" or key == "ai" or key == "aiproject" then return "ai_tree" end
+    if key == "uitemplate" or key == "template" or key == "usertemplate" then return "ui_template" end
+    if key == "tablevar" or key == "var" or key == "variable" then return "table_var" end
+    if key == "resource" or key == "auto" then return "resource" end
+    return nil
+end
+
+local function FindAiProjectInfo(uuid)
+    if uuid == nil then return nil end
+    local treeid = tostring(uuid)
+    local mgr = safe_instance("AIProjectManager", "AIProjectManager not available")
+    if not mgr then return nil end
+    if type(mgr.LibDB) == "table" then
+        for libdir, projects in pairs(mgr.LibDB) do
+            if type(projects) == "table" then
+                for _, project in pairs(projects) do
+                    local pid = type(project) == "table"
+                        and (project.uuid
+                            or (type(project.GetUUID) == "function" and project:GetUUID()))
+                        or nil
+                    if pid ~= nil and tostring(pid) == treeid then
+                        local name = type(project) == "table" and (project.name or project.Name) or nil
+                        return { mgr = mgr, libdir = libdir, project = project, name = name }
+                    end
+                end
+            end
+        end
+    end
+    if type(mgr.GetProjectDirByTreeid) == "function" then
+        local ok, libdir = pcall(function() return mgr:GetProjectDirByTreeid(treeid) end)
+        if ok and libdir ~= nil and libdir ~= "" then
+            return { mgr = mgr, libdir = libdir, project = nil, name = nil }
+        end
+    end
+    return nil
+end
+
+local function FindUiTemplateInfo(uuid)
+    if uuid == nil then return nil end
+    local uiid = tostring(uuid)
+    local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
+    if modelMgr and type(modelMgr.getTemplateModel) == "function" then
+        local ok, model = pcall(function() return modelMgr:getTemplateModel(uiid) end)
+        if ok and model ~= nil then
+            local name = type(model) == "table"
+                and ((model.data and model.data.name)
+                    or (type(model.getName) == "function" and model:getName()))
+                or nil
+            return { model = model, name = name, modelMgr = modelMgr }
+        end
+    end
+    if UIProjectLibMgr and type(UIProjectLibMgr.GetProjcet) == "function" then
+        local tempType = rawget(_G, "UILIBTYPE_TEMP_USER") or 4
+        local ok, project = pcall(function() return UIProjectLibMgr:GetProjcet(tempType, uiid) end)
+        if ok and project ~= nil then
+            local name = type(project.GetName) == "function" and project:GetName() or project.name
+            return { model = project, name = name, modelMgr = modelMgr }
+        end
+    end
+    local paths = { "data/customui/template_user/" .. uiid, "customui/template_user/" .. uiid }
+    if type(gFunc_isStdioFileExist) == "function" then
+        for _, path in ipairs(paths) do
+            local ok, exists = pcall(gFunc_isStdioFileExist, path)
+            if ok and exists then
+                return { model = nil, name = nil, modelMgr = modelMgr }
+            end
+        end
+    end
+    return nil
+end
+
+local function DeleteUiTemplateCascade(uuid, args)
+    local result = { ui_template_cleaned = false, disk_cleaned = false, deleted_paths = {} }
+    if uuid == nil then return result end
+    local uiid = tostring(uuid)
+    local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
+    if modelMgr and type(modelMgr.delTemplateModel) == "function" then
+        local ok = pcall(function() modelMgr:delTemplateModel(uiid) end)
+        result.ui_template_cleaned = ok
+    end
+    if not result.ui_template_cleaned and UIProjectLibMgr
+        and type(UIProjectLibMgr.DeleteProject) == "function" then
+        local tempType = rawget(_G, "UILIBTYPE_TEMP_USER") or 4
+        local ok = pcall(function() UIProjectLibMgr:DeleteProject(tempType, uiid) end)
+        if ok then result.ui_template_cleaned = true end
+    end
+    local paths = { "data/customui/template_user/" .. uiid, "customui/template_user/" .. uiid }
+    local fs = safe_instance("UgcFileSystem", "UgcFileSystem not available")
+    for _, path in ipairs(paths) do
+        local ok = false
+        if fs and fs.DeleteDir then
+            ok = pcall(function() fs:DeleteDir(path) end)
+        elseif type(gFunc_deleteStdioDir) == "function" then
+            ok = pcall(gFunc_deleteStdioDir, path)
+        end
+        if ok then
+            result.disk_cleaned = true
+            result.deleted_paths[#result.deleted_paths + 1] = path
+        end
+    end
+    local _ = args
+    return result
+end
+
+local function FindTableVarInfo(uuid)
+    if uuid == nil then return nil end
+    local varid = tostring(uuid)
+    local vm = safe_instance("VarMgr", "VarMgr not available")
+    if not vm then return nil end
+    local def = nil
+    if type(vm.GetDef) == "function" then
+        local ok, value = pcall(function() return vm:GetDef(varid) end)
+        if ok then def = value end
+    end
+    if def == nil and type(vm.defDatas) == "table" then def = vm.defDatas[varid] end
+    if def == nil then return nil end
+    local name = type(def) == "table" and (def.name or def.Name) or nil
+    return { mgr = vm, def = def, name = name }
+end
+
+local function DeleteTableVarCascade(uuid, args)
+    local result = { table_var_deleted = false, name = nil }
+    local info = FindTableVarInfo(uuid)
+    if not info then return result end
+    result.name = info.name
+    local vm = info.mgr
+    if type(vm.DelVar) ~= "function" then return result end
+    local ok, deleted = pcall(function() return vm:DelVar(tostring(uuid)) end)
+    local stillThere = FindTableVarInfo(uuid) ~= nil
+    result.table_var_deleted = ok and deleted ~= false and not stillThere
+    local _ = args
+    return result
+end
+
 local function DeleteResourceCascade(args, data, meta, extra)
     args = args or {}
     extra = extra or {}
@@ -4733,9 +4976,12 @@ local function DeleteResourceCascade(args, data, meta, extra)
     if uuid ~= nil then aliasSet[tostring(uuid)] = true end
 
     local assetTypeId = meta.assetTypeId or (data and (data.assetType or data.Type)) or nil
+    local requestedKind = extra.kind or "resource"
     local isPrefab = extra.prefab ~= nil or (UgcAssetType and assetTypeId == UgcAssetType.PREFAB)
-    local isUi = IsUiResource(meta) or IsUiResource(data or {})
-    local isAi = UgcAssetType and assetTypeId == UgcAssetType.AI
+    local isUiTemplate = requestedKind == "ui_template"
+    local isUi = not isUiTemplate and (IsUiResource(meta) or IsUiResource(data or {}))
+    local isAi = requestedKind == "ai_tree"
+        or (UgcAssetType and assetTypeId == UgcAssetType.AI)
 
     local result = {
         uuid = uuid,
@@ -4745,6 +4991,7 @@ local function DeleteResourceCascade(args, data, meta, extra)
         prefab_deleted = false,
         prefab_memory_deleted = false,
         ui_project_cleaned = false,
+        ui_template_cleaned = false,
         ai_project_cleaned = false,
         disk_cleaned = false,
         resource_rows_deleted = 0,
@@ -4760,7 +5007,13 @@ local function DeleteResourceCascade(args, data, meta, extra)
         if prefabResult.prefab_deleted then result.resource_cleaned = true end
     end
 
-    if isUi then
+    if isUiTemplate then
+        local templateResult = DeleteUiTemplateCascade(uuid, args)
+        result.ui_template_cleaned = templateResult.ui_template_cleaned
+        result.disk_cleaned = result.disk_cleaned or templateResult.disk_cleaned
+        result.deleted_paths = templateResult.deleted_paths
+        if templateResult.ui_template_cleaned then result.resource_cleaned = true end
+    elseif isUi then
         local uiResult = DeleteUiProjectCascade(uuid, args)
         result.ui_project_cleaned = uiResult.ui_project_cleaned
         result.disk_cleaned = result.disk_cleaned or uiResult.disk_cleaned
@@ -4853,6 +5106,7 @@ local function DeleteResourceCascade(args, data, meta, extra)
         result.resource_cleaned = result.prefab_deleted == true
             or result.prefab_memory_deleted == true
             or result.ui_project_cleaned == true
+            or result.ui_template_cleaned == true
             or result.ai_project_cleaned == true
     end
     return result
@@ -5046,45 +5300,145 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     end
 
     EnsureGlobals()
-
-    local data, source = FindResourceByIdLocal(args.uuid)
-    if not data then
-        return make_error("resource not found: " .. tostring(args.uuid), "NOT_FOUND")
+    local uuid = args.uuid
+    local requested_kind = "resource"
+    if args.asset_kind ~= nil and args.asset_kind ~= "" then
+        local parsed = NormalizeAssetKind(args.asset_kind)
+        if not parsed then
+            return make_error("unknown asset_kind: " .. tostring(args.asset_kind), "INVALID_PARAMS")
+        end
+        requested_kind = parsed
     end
 
-    local meta = ToResourceMeta(data, source)
-
-    local is_prefab = UgcAssetType ~= nil and meta.assetTypeId == UgcAssetType.PREFAB
+    local data, source = FindResourceByIdLocal(uuid)
+    local meta = data and ToResourceMeta(data, source) or nil
+    local is_prefab = meta ~= nil and UgcAssetType ~= nil and meta.assetTypeId == UgcAssetType.PREFAB
     -- Internal guard for the delete_asset kind=prefab fallback: that path may
     -- only ever touch a real PREFAB resource, never another resource type that
     -- happens to share the uuid argument.
-    if args._prefab_only == true and not is_prefab then
-        return make_error("resource is not a PREFAB: " .. tostring(args.uuid), "NOT_FOUND")
+    if args._prefab_only == true then
+        if not meta or not is_prefab then
+            return make_error("resource is not a PREFAB: " .. tostring(uuid), "NOT_FOUND")
+        end
     end
-    if is_prefab and args.allow_prefab ~= true then
+    if requested_kind == "resource" and is_prefab and args.allow_prefab ~= true then
         return make_error("PREFAB resources should be deleted with delete_prefab", "INVALID_PARAMS")
     end
 
+    local resolved_kind = requested_kind
+    local ai_info, template_info, var_info
+    if resolved_kind == "resource" and not data then
+        ai_info = FindAiProjectInfo(uuid)
+        if ai_info then
+            resolved_kind = "ai_tree"
+        else
+            template_info = FindUiTemplateInfo(uuid)
+            if template_info then
+                resolved_kind = "ui_template"
+            else
+                var_info = FindTableVarInfo(uuid)
+                if var_info then resolved_kind = "table_var" end
+            end
+        end
+    elseif resolved_kind == "ai_tree" then
+        ai_info = FindAiProjectInfo(uuid)
+    elseif resolved_kind == "ui_template" then
+        template_info = FindUiTemplateInfo(uuid)
+    elseif resolved_kind == "table_var" then
+        var_info = FindTableVarInfo(uuid)
+    end
+
+    if resolved_kind == "ai_tree" and not ai_info then
+        return make_error("AI tree not found: " .. tostring(uuid), "NOT_FOUND")
+    end
+    if resolved_kind == "ui_template" and not template_info then
+        return make_error("UI template not found: " .. tostring(uuid), "NOT_FOUND")
+    end
+    if resolved_kind == "table_var" and not var_info then
+        return make_error("table variable not found: " .. tostring(uuid), "NOT_FOUND")
+    end
+    if resolved_kind == "resource" and not data then
+        return make_error("resource not found: " .. tostring(uuid), "NOT_FOUND")
+    end
+
+    local name = meta and meta.name or nil
+    if not name and ai_info then name = ai_info.name end
+    if not name and template_info then name = template_info.name end
+    if not name and var_info then name = var_info.name end
     if args.safe_name_prefix and args.safe_name_prefix ~= "" then
-        local name = tostring(meta.name or "")
-        if string.sub(name, 1, #args.safe_name_prefix) ~= args.safe_name_prefix then
+        local name_text = tostring(name or "")
+        if string.sub(name_text, 1, #args.safe_name_prefix) ~= args.safe_name_prefix then
             return make_error("resource name does not match safe_name_prefix: "
                 .. tostring(args.safe_name_prefix), "INVALID_PARAMS")
         end
     end
 
-    local cascade = DeleteResourceCascade(args, data, meta)
+    if resolved_kind == "table_var" then
+        local var_result = DeleteTableVarCascade(uuid, args)
+        if not var_result.table_var_deleted then
+            return make_error("failed to delete table variable: " .. tostring(uuid), "EXEC_FAILED")
+        end
+        return make_success({
+            deleted = true,
+            kind = "table_var",
+            id = tostring(uuid),
+            uuid = tostring(uuid),
+            name = var_result.name,
+            table_var_deleted = true,
+        })
+    end
+
+    local cascade
+    if data then
+        cascade = DeleteResourceCascade(args, data, meta, { kind = resolved_kind })
+    else
+        cascade = {
+            uuid = uuid,
+            aliases = { uuid },
+            resource_cleaned = false,
+            map_cleaned = false,
+            prefab_deleted = false,
+            prefab_memory_deleted = false,
+            ui_project_cleaned = false,
+            ui_template_cleaned = false,
+            ai_project_cleaned = false,
+            disk_cleaned = false,
+            resource_rows_deleted = 0,
+            libdir = args.libdir,
+        }
+        if resolved_kind == "ai_tree" then
+            local ai_args = {
+                libdir = (ai_info and ai_info.libdir) or args.libdir,
+                owid = args.owid,
+            }
+            local ai_result = DeleteAiProjectCascade(uuid, ai_args)
+            cascade.ai_project_cleaned = ai_result.ai_project_cleaned
+            cascade.disk_cleaned = cascade.disk_cleaned or ai_result.disk_cleaned
+            cascade.libdir = cascade.libdir or ai_result.libdir
+            cascade.resource_cleaned = cascade.ai_project_cleaned or cascade.disk_cleaned
+        elseif resolved_kind == "ui_template" then
+            local template_result = DeleteUiTemplateCascade(uuid, args)
+            cascade.ui_template_cleaned = template_result.ui_template_cleaned
+            cascade.disk_cleaned = cascade.disk_cleaned or template_result.disk_cleaned
+            cascade.deleted_paths = template_result.deleted_paths
+            cascade.resource_cleaned = cascade.ui_template_cleaned or cascade.disk_cleaned
+        end
+    end
+
     return make_success({
         deleted = true,
+        kind = resolved_kind,
         resource = meta,
         prefab_deleted = cascade.prefab_deleted,
         prefab_memory_deleted = cascade.prefab_memory_deleted,
         map_cleaned = cascade.map_cleaned,
         resource_cleaned = cascade.resource_cleaned,
-        resource_rows_deleted = cascade.resource_rows_deleted,
+        resource_rows_deleted = cascade.resource_rows_deleted or 0,
         ui_project_cleaned = cascade.ui_project_cleaned,
+        ui_template_cleaned = cascade.ui_template_cleaned == true,
         ai_project_cleaned = cascade.ai_project_cleaned,
         disk_cleaned = cascade.disk_cleaned,
+        libdir = cascade.libdir,
     })
 end))
 

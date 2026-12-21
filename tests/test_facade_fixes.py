@@ -544,3 +544,25 @@ def test_real_plugin_routes_a_folded_name_through_the_facade() -> None:
     asyncio.run(run())
 
     assert calls == [("update_node", {"prefab_uuid": "p", "node_uuid": "n", "position": [1, 2, 3]})]
+
+
+def test_delete_asset_exposes_project_asset_deletion_kinds() -> None:
+    delete = _facade("delete_asset")
+    kinds = set(delete.parameters["properties"]["kind"]["enum"])
+    assert {"ai_tree", "ui_template", "table_var"} <= kinds
+
+    for kind, uuid in (
+        ("ai_tree", "ai-1"),
+        ("ui_template", "tpl-1"),
+        ("table_var", "var-1"),
+    ):
+        rm = _RM([{"success": True, "result": {"deleted": True, "kind": kind}}])
+        result = _call(delete, rm, kind=kind, uuid=uuid, confirm=True)
+        envelope = _envelope(result)
+        assert envelope["success"] is True, envelope
+        assert len(rm.calls) == 1
+        event, payload = rm.calls[0]
+        assert event == "delete_resource"
+        assert payload["uuid"] == uuid
+        assert payload["confirm"] is True
+        assert payload["asset_kind"] == kind
