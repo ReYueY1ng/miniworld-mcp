@@ -301,9 +301,16 @@ def test_init_requires_owid_and_rejects_partial_success() -> None:
 def test_union_schema_marks_selector_specific_parameters() -> None:
     catalog = _facade("list_editor_catalog")
     limit_desc = catalog.parameters["properties"]["limit"]["description"]
-    assert "Applies to:" in limit_desc
-    assert "section=component" in limit_desc
-    assert "section=ui_type" not in limit_desc
+    assert limit_desc
+    for section in (
+        "component",
+        "scene_data",
+        "ui_type",
+        "ui_image",
+        "ai_node",
+        "timeline_node",
+    ):
+        assert "limit" in catalog.resolved[section]["properties"]
 
     tree = _facade("ai_tree")
     assert "persists by default" in tree.description
@@ -359,6 +366,61 @@ def test_ai_blackboard_var_type_names_pass_target_validation() -> None:
         assert envelope["success"] is True, envelope
         assert rm.calls and rm.calls[0][0] == f"{action}_ai_blackboard_variable"
         assert rm.calls[0][1]["var_type"] == kwargs["var_type"]
+
+
+def test_list_editor_catalog_limit_applies_to_sections_without_native_paging() -> None:
+    catalog = _facade("list_editor_catalog")
+    rm = _RM(
+        [
+            {
+                "success": True,
+                "result": {
+                    "types": [{"name": "a"}, {"name": "b"}, {"name": "c"}],
+                    "total": 3,
+                },
+            }
+        ]
+    )
+
+    result = _call(catalog, rm, section="ui_type", limit=2)
+    envelope = _envelope(result)
+
+    assert envelope["success"] is True, envelope
+    assert rm.calls[0][0] == "list_ui_component_types"
+    assert "limit" not in rm.calls[0][1]
+    assert envelope["result"]["returned"] == 2
+    assert envelope["result"]["total"] == 3
+    assert len(envelope["result"]["types"]) == 2
+
+    bad = _call(catalog, _RM(), section="ui_type", limit="two")
+    assert _envelope(bad)["error"]["code"] == "INVALID_PARAMS"
+
+
+def test_prefab_session_close_missing_prefab_is_not_found() -> None:
+    session = _facade("prefab_session")
+    rm = _RM([{"success": True, "result": {"memory_ready": False}}])
+
+    result = _call(session, rm, action="close", uuid="p-missing")
+    envelope = _envelope(result)
+
+    assert envelope["success"] is False
+    assert envelope["error"]["code"] == "NOT_FOUND"
+    assert [event for event, _ in rm.calls] == ["wait_prefab_saved"]
+    assert rm.calls[0][1]["uuid"] == "p-missing"
+
+
+def test_delete_asset_confirm_missing_and_false_are_confirm_required() -> None:
+    delete = _facade("delete_asset")
+    for arguments in (
+        {"kind": "resource", "uuid": "u1"},
+        {"kind": "resource", "uuid": "u1", "confirm": False},
+    ):
+        rm = _RM()
+        result = _call(delete, rm, **arguments)
+        envelope = _envelope(result)
+        assert envelope["success"] is False
+        assert envelope["error"]["code"] == "CONFIRM_REQUIRED"
+        assert rm.calls == []
 
 
 def test_open_probe_confirmed_missing_stops_before_open() -> None:

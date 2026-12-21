@@ -65,6 +65,9 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
     )
     local body = type(result) == "table" and result.success == true and result.result or nil
     local project = type(body) == "table" and body.ui_project or nil
+    if type(project) == "table" and project.assetType == "PREFAB" then
+        project.assetType = "UI"
+    end
     local uiid = type(project) == "table" and project.uiid or nil
     if uiid then
         local modelMgr = GetUIModelManager()
@@ -162,7 +165,7 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
     local resource, source = ReloadResource(args.uiid)
     return make_success({
         ui_project = {
-            assetType = "PREFAB",
+            assetType = "UI",
             uiid = args.uiid,
             uuid = args.uiid,
             id = args.uiid,

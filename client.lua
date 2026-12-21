@@ -3945,6 +3945,9 @@ MiniWorldMCP.register('create_ui_project', with_session(function(args)
     )
     local body = type(result) == "table" and result.success == true and result.result or nil
     local project = type(body) == "table" and body.ui_project or nil
+    if type(project) == "table" and project.assetType == "PREFAB" then
+        project.assetType = "UI"
+    end
     local uiid = type(project) == "table" and project.uiid or nil
     if uiid then
         local modelMgr = GetUIModelManager()
@@ -4042,7 +4045,7 @@ MiniWorldMCP.register('open_ui_project', with_session(function(args)
     local resource, source = ReloadResource(args.uiid)
     return make_success({
         ui_project = {
-            assetType = "PREFAB",
+            assetType = "UI",
             uiid = args.uiid,
             uuid = args.uiid,
             id = args.uiid,
@@ -17717,6 +17720,7 @@ local make_success = M.make_success
 local make_error = M.make_error
 local tool_unavailable = M.tool_unavailable
 local DeepNullToNil = M.DeepNullToNil
+local JsonArray = M.JsonArray
 
 local contract = M.tool_contract or { tools = {} }
 local tools = contract.tools or {}
@@ -18107,6 +18111,82 @@ local function fallback_arrange_to_finalize(name, args, result)
     finalized.arrange_fallback = true
     finalized.original_error = message
     return finalized
+end
+
+local function NormalizeUiTreeNode(node)
+    if type(node) ~= "table" then return end
+    if type(node.children) == "table" then
+        for _, child in ipairs(node.children) do
+            NormalizeUiTreeNode(child)
+        end
+        node.children = JsonArray(node.children)
+    end
+    if type(node.child_ids) == "table" then
+        node.child_ids = JsonArray(node.child_ids)
+    end
+end
+
+local function NormalizeUiTreeResult(result)
+    if type(result) ~= "table" then return end
+    NormalizeUiTreeNode(result.root)
+end
+
+local function NormalizeSetUiNodePropsResult(result)
+    if type(result) ~= "table" then return result end
+    local applied = result.applied
+    local failed = result.failed
+    if (type(applied) ~= "table" or next(applied) == nil)
+        and type(failed) == "table" and next(failed) ~= nil then
+        local first = failed[1]
+        local detail = type(first) == "table"
+            and tostring(first.error or first.property) or tostring(first)
+        return make_error("no UI properties applied: " .. detail, "INVALID_PARAMS")
+    end
+    return result
+end
+
+local CAPABILITY_TOOL_RENAMES = {
+    list_map_resources = "list_resources",
+    get_resource_info = "list_resources",
+    wait_resource_saved = "wait_saved",
+    delete_resource_asset = "delete_asset",
+    create_ui_project = "ui_project",
+    create_ai_tree = "ai_tree",
+    create_script_component = "create_component",
+    create_trigger_component = "create_component",
+}
+
+local function NormalizeCapabilityEntry(item)
+    if type(item) ~= "table" then return end
+    if type(item.name) == "string" and CAPABILITY_TOOL_RENAMES[item.name] then
+        if item.name == "get_resource_info" then
+            item.display = "Get one resource by uuid (list_resources uuid=...)"
+        end
+        item.name = CAPABILITY_TOOL_RENAMES[item.name]
+    end
+    if type(item.tool) == "string" and CAPABILITY_TOOL_RENAMES[item.tool] then
+        item.tool = CAPABILITY_TOOL_RENAMES[item.tool]
+    end
+    if item.kind == "ui_project" then
+        item.assetType = "UI"
+    end
+end
+
+local function NormalizeCapabilityPayload(result)
+    if type(result) ~= "table" then return end
+    for _, field in ipairs({ "resource_tools", "editor_project_assets", "component_assets" }) do
+        local list = result[field]
+        if type(list) == "table" then
+            for _, item in ipairs(list) do NormalizeCapabilityEntry(item) end
+        end
+    end
+    if type(result.notes) == "table" then
+        for i, note in ipairs(result.notes) do
+            if type(note) == "string" then
+                result.notes[i] = string.gsub(note, "wait_resource_saved", "wait_saved")
+            end
+        end
+    end
 end
 
 local function validate_args(entry, args)
@@ -18592,6 +18672,14 @@ local function make_handler(name, entry)
         if not ok then
             return make_error("tool error: " .. tostring(result), "EXEC_FAILED")
         end
+        if type(result) == "table" and result.__rpc_error == nil then
+            if name == "set_ui_node_props" then
+                local checked = NormalizeSetUiNodePropsResult(result)
+                if checked ~= result then return checked end
+            elseif name == "list_prefab_capabilities" then
+                NormalizeCapabilityPayload(result)
+            end
+        end
         if type(result) == "table" and type(result.prefab) == "table"
             and result.prefab.uuid ~= nil and result.prefab.nodecount ~= nil then
             refresh_prefab_nodecount(result, args)
@@ -18610,6 +18698,7 @@ local function make_handler(name, entry)
                             local retriedChildren = retriedRoot
                                 and (retriedRoot.children or retriedRoot.nodes) or nil
                             if type(retriedChildren) == "table" and next(retriedChildren) ~= nil then
+                                NormalizeUiTreeResult(retried)
                                 retried.reopened = true
                                 return make_success(retried)
                             end
@@ -18617,6 +18706,9 @@ local function make_handler(name, entry)
                     end
                 end
             end
+        end
+        if name == "get_ui_tree" and type(result) == "table" and result.__rpc_error == nil then
+            NormalizeUiTreeResult(result)
         end
 
         if name == "close_ui_project" and type(result) == "table" and result.__rpc_error == nil

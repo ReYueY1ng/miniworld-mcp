@@ -168,8 +168,8 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="prefab_session",
         description=(
-            "Prefab lifecycle: action=open|save|close. open refuses a missing uuid with "
-            "NOT_FOUND before the official open tool runs."
+            "Prefab lifecycle: action=open|save|close. open and close refuse a missing uuid "
+            "with NOT_FOUND before the official tool runs."
         ),
         selector="action",
         targets=(
@@ -326,11 +326,11 @@ FACADES: tuple[Facade, ...] = (
         selector="section",
         targets=(
             ("component", Target("list_component_types")),
-            ("scene_data", Target("list_scene_data_types")),
-            ("ui_type", Target("list_ui_component_types")),
+            ("scene_data", Target("list_scene_data_types", drop=("limit",))),
+            ("ui_type", Target("list_ui_component_types", drop=("limit",))),
             ("ui_image", Target("list_ui_images")),
             ("ai_node", Target("list_ai_node_types")),
-            ("timeline_node", Target("list_timeline_node_types")),
+            ("timeline_node", Target("list_timeline_node_types", drop=("limit",))),
         ),
     ),
     Facade(
@@ -731,6 +731,14 @@ def build_facades(
                 props, defs, required = _native_properties(td, schema_fn, unset, script_source_type)
             else:
                 props, defs, required = _bridged_properties(td)
+            if facade.name == "list_editor_catalog" and "limit" not in props:
+                # The target has no native limit; the facade slices its result
+                # below so every catalog section accepts the same parameter.
+                props = dict(props)
+                props["limit"] = {
+                    "type": "integer",
+                    "description": "Max entries to return (1-1000).",
+                }
             if (
                 facade.name == "ai_blackboard"
                 and selector in {"create", "update"}
@@ -994,6 +1002,26 @@ def _validate_target_payload(entry: dict[str, Any], payload: dict[str, Any]) -> 
     return problems
 
 
+def _limit_catalog_result(result: dict[str, Any], limit: int) -> dict[str, Any]:
+    """Apply a facade-level limit to catalog sections without native paging."""
+    body = result.get("result")
+    if not isinstance(body, dict):
+        return result
+    clamped = max(1, min(int(limit), 1000))
+    for key in ("types", "node_types", "components", "images", "nodes"):
+        items = body.get(key)
+        if not isinstance(items, list) or len(items) <= clamped:
+            continue
+        updated_body = dict(body)
+        updated_body[key] = items[:clamped]
+        updated_body["returned"] = clamped
+        updated_body["limit"] = clamped
+        updated = dict(result)
+        updated["result"] = updated_body
+        return updated
+    return result
+
+
 def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
     """Build an async handler with an inspectable signature for FastMCP."""
     import time
@@ -1091,6 +1119,30 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                 f"unknown parameter for {selector}: {', '.join(unknown)}",
             )
 
+        if facade.name == "delete_asset" and kwargs.get("confirm") is not True:
+            return _fail(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "CONFIRM_REQUIRED",
+                "confirm=true is required for delete_asset",
+            )
+        requested_limit = kwargs.get("limit")
+        if (
+            facade.name == "list_editor_catalog"
+            and selector in {"scene_data", "ui_type", "timeline_node"}
+            and requested_limit is not None
+            and (isinstance(requested_limit, bool) or not isinstance(requested_limit, int))
+        ):
+            return _refuse(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "limit must be an integer",
+            )
+
         for name in (*entry["required"], *entry["extra_required"]):
             if payload.get(name) is None:
                 return _refuse(
@@ -1141,28 +1193,30 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                     "exec_lua mode=global requires confirm=true",
                 )
 
-        if facade.name == "prefab_session" and selector == "open":
-            probe = await rm.send_event(
-                "wait_prefab_saved",
-                {"uuid": payload.get("uuid")},
-                timeout=10.0,
-                mutating=False,
-            )
-            # Only a *successful* probe that says the prefab is not in
-            # ScenePrefabMgr may be reported as NOT_FOUND.  A timeout or a
-            # disconnect is a transport failure, not a missing prefab, so it
-            # falls through to open_prefab and keeps its own error.
-            if isinstance(probe, dict) and probe.get("success") is True:
-                body = probe.get("result") if isinstance(probe.get("result"), dict) else {}
-                if body.get("memory_ready") is False:
-                    return _fail(
-                        finish,
-                        rm,
-                        facade,
-                        {facade.selector: selector, **kwargs},
-                        "NOT_FOUND",
-                        f"prefab not found: {payload.get('uuid')}",
-                    )
+        if facade.name == "prefab_session" and selector in {"open", "close"}:
+            probe_uuid = payload.get("uuid") or kwargs.get("uuid")
+            if probe_uuid:
+                probe = await rm.send_event(
+                    "wait_prefab_saved",
+                    {"uuid": probe_uuid},
+                    timeout=10.0,
+                    mutating=False,
+                )
+                # Only a *successful* probe that says the prefab is not in
+                # ScenePrefabMgr may be reported as NOT_FOUND.  A timeout or a
+                # disconnect is a transport failure, not a missing prefab, so it
+                # falls through to the target and keeps its own error.
+                if isinstance(probe, dict) and probe.get("success") is True:
+                    body = probe.get("result") if isinstance(probe.get("result"), dict) else {}
+                    if body.get("memory_ready") is False:
+                        return _fail(
+                            finish,
+                            rm,
+                            facade,
+                            {facade.selector: selector, **kwargs},
+                            "NOT_FOUND",
+                            f"prefab not found: {probe_uuid}",
+                        )
 
         started = time.perf_counter()
         try:
@@ -1232,6 +1286,15 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             )
             if isinstance(finalized, dict) and finalized.get("success") is True:
                 result = finalized
+
+        if (
+            facade.name == "list_editor_catalog"
+            and selector in {"scene_data", "ui_type", "timeline_node"}
+            and isinstance(result, dict)
+            and result.get("success") is True
+            and isinstance(kwargs.get("limit"), int)
+        ):
+            result = _limit_catalog_result(result, kwargs["limit"])
 
         if facade.name == "init" and isinstance(result, dict) and result.get("success") is True:
             body = result.get("result")

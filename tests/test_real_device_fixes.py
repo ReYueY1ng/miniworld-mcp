@@ -362,6 +362,97 @@ def test_asset_and_component_argument_errors_are_invalid_params(client: SimpleNa
     assert component.error.code == "INVALID_PARAMS"
 
 
+def test_bridged_ui_and_capability_responses_are_normalized(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        """
+        FAKE_ENGINE.instances.UIEditorModelManager = {
+            getEditorModel = function(_self, uiid)
+                if uiid == "ui-1" then
+                    return { getUINodeData = function()
+                        return { pDevUINode = {}, children = { {} } } end }
+                end
+            end,
+        }
+        local editor = {}
+        function editor:getName() return "UIEditorNode" end
+        function editor:isVisible() return true end
+        function editor:numChildren() return 0 end
+        local groot = {}
+        function groot:getName() return "" end
+        function groot:numChildren() return 1 end
+        function groot:getChildAt(i) if i == 0 then return editor end end
+        GRoot = { getInstance = function() return groot end }
+        package.preload["luascript.ugc.mcp.tools.UINodeTools"] = function()
+            return {
+                get_ui_tree = { name = "get_ui_tree", run = function(args)
+                    return {
+                        uiid = args.uiid,
+                        root = {
+                            id = "root", child_ids = {},
+                            children = { { id = "n1", children = {}, child_ids = {} } },
+                        },
+                    }
+                end },
+                set_ui_node_props = { name = "set_ui_node_props", run = function(args)
+                    return {
+                        uiid = args.uiid, node_id = args.node_id, applied = {},
+                        failed = { { property = "bogus", error = "unsupported property: bogus" } },
+                    }
+                end },
+            }
+        end
+        package.preload["luascript.ugc.mcp.tools.PrefabCapabilityTools"] = function()
+            return {
+                list_prefab_capabilities = { name = "list_prefab_capabilities", run = function()
+                    return {
+                        notes = { "poll wait_resource_saved with request_id" },
+                        resource_tools = {
+                            { name = "list_map_resources", display = "List" },
+                            { name = "wait_resource_saved", display = "Poll" },
+                        },
+                        editor_project_assets = {
+                            { kind = "ui_project", tool = "create_ui_project",
+                              assetType = "PREFAB", assetTypeId = 7 },
+                        },
+                        component_assets = {
+                            { kind = "script_component", tool = "create_script_component" },
+                        },
+                    }
+                end },
+            }
+        end
+        """
+    )
+
+    tree = _dispatch(client, "get_ui_tree", {"uiid": "ui-1"})
+    assert tree.success is True, tree.result
+    root_child_ids = tree.result.root["child_ids"]
+    assert root_child_ids["__mcp_empty_array"] is True
+    leaf = tree.result.root["children"][1]
+    assert leaf["children"]["__mcp_empty_array"] is True
+    assert leaf["child_ids"]["__mcp_empty_array"] is True
+
+    rejected = _dispatch(
+        client,
+        "set_ui_node_props",
+        {"uiid": "ui-1", "node_id": "n1", "props": {"bogus": 1}},
+    )
+    assert rejected.success is False
+    assert rejected.error.code == "INVALID_PARAMS"
+    assert "no UI properties applied" in rejected.error.message
+
+    capability = _dispatch(client, "list_prefab_capabilities", {"category": "prefab"})
+    assert capability.success is True, capability.result
+    resource_tools = capability.result["resource_tools"]
+    assert resource_tools[1].name == "list_resources"
+    assert resource_tools[2].name == "wait_saved"
+    assert "wait_saved" in capability.result["notes"][1]
+    ui_asset = capability.result["editor_project_assets"][1]
+    assert ui_asset.assetType == "UI"
+    assert ui_asset.tool == "ui_project"
+    assert capability.result["component_assets"][1].tool == "create_component"
+
+
 def test_set_property_enum_accepts_names_and_rejects_out_of_range(client: SimpleNamespace) -> None:
     client.lua.execute(
         """
@@ -1397,6 +1488,7 @@ def test_open_ui_project_reloads_model_and_reports_missing(client: SimpleNamespa
     assert opened.success is True, opened.result
     assert opened.result.opened is True
     assert opened.result.ui_project.uiid == "ui-open"
+    assert opened.result.ui_project.assetType == "UI"
     assert opened.result.ui_project.name == "Reopened"
 
     missing = _dispatch(client, "open_ui_project", {"uiid": "missing"})

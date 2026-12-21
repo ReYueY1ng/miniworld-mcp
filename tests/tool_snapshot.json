@@ -1044,7 +1044,7 @@
     },
     "timeout": 10,
     "aliases": [],
-    "schema_sha256": "97dba99fa9abd9bcacd585b78172336ba831ff4c4259d196735a5bc06cb73643"
+    "schema_sha256": "656910950b2fd60cbb3807ee3430ca09edf7ede4ac21ca18c2d0635abcd8a09c"
   },
   "list_prefabs": {
     "name": "list_prefabs",

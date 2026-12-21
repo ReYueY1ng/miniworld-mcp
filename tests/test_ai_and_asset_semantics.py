@@ -331,8 +331,8 @@ def test_create_ui_project_delegates_every_call_to_official(client: SimpleNamesp
         "package.preload['luascript.ugc.mcp.tools.EditorProjectAssetTools'] = function() "
         " return { create_ui_project = { run = function(args) "
         "   UI_CREATE_ARGS = args "
-        "   return { ui_project = { uiid = 'delegated-ui', name = args.name }, "
-        "     resource_found = true } "
+        "   return { ui_project = { uiid = 'delegated-ui', name = args.name, "
+        "     assetType = 'PREFAB' }, resource_found = true } "
         " end } } end"
     )
 
@@ -348,6 +348,7 @@ def test_create_ui_project_delegates_every_call_to_official(client: SimpleNamesp
     )
     assert kept.success is True, kept.result
     assert kept.result.ui_project.uiid == "delegated-ui"
+    assert kept.result.ui_project.assetType == "UI"
     forwarded = client.lua.globals().UI_CREATE_ARGS
     assert forwarded.name == "Kept"
     assert forwarded.keep_open is True
