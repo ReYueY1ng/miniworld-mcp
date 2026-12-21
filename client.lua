@@ -18667,6 +18667,31 @@ local function make_handler(name, entry)
             end
         end
 
+        if name == "save_ui_project" then
+            local view = ui_editor_view()
+            if view ~= nil then
+                -- Calling model:saveProject() on the MCP side while the UI
+                -- editor view is open corrupts native editor state (the next
+                -- node edit/delete/save crashes). Use the editor manager's
+                -- own save path for the open project instead.
+                local mgr = ui_model_manager()
+                local current = mgr and type(mgr.data) == "table"
+                    and mgr.data.currentOpenUiid or nil
+                if mgr and type(mgr.saveEditorProject) == "function"
+                    and (current == nil or tostring(current) == tostring(args.uiid)) then
+                    local okSave, saveErr = pcall(function() mgr:saveEditorProject() end)
+                    if okSave then
+                        return make_success({
+                            uiid = args.uiid,
+                            saved = true,
+                            via = "UIEditorModelManager.saveEditorProject",
+                        })
+                    end
+                    return make_error("save_ui_project failed: " .. tostring(saveErr), "EXEC_FAILED")
+                end
+            end
+        end
+
         if name == "close_ui_project" then
             local view = ui_editor_view()
             local pool = rawget(_G, "threadpool")

@@ -1660,6 +1660,42 @@ def test_close_ui_project_waits_for_pending_close_and_closes_view(
     assert client.lua.globals().CLOSE_CALLS == 1
 
 
+def test_save_ui_project_with_open_editor_uses_editor_model_save(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        DIRECT_SAVE_CALLS = 0
+        EDITOR_SAVE_CALLS = 0
+        package.preload["luascript.ugc.mcp.tools.UINodeTools"] = function()
+            return {
+                save_ui_project = {
+                    name = "save_ui_project",
+                    run = function(args)
+                        DIRECT_SAVE_CALLS = DIRECT_SAVE_CALLS + 1
+                        return { saved = true, uiid = args.uiid }
+                    end,
+                },
+            }
+        end
+        FAKE_ENGINE.instances["UIEditorModelManager"] = {
+            data = { currentOpenUiid = "ui-open" },
+            saveEditorProject = function(self)
+                EDITOR_SAVE_CALLS = EDITOR_SAVE_CALLS + 1
+            end,
+        }
+        g_developerUI = { uiEditorNode = { _exited = false } }
+        """
+    )
+
+    saved = _dispatch(client, "save_ui_project", {"uiid": "ui-open"})
+    assert saved.success is True, saved.result
+    assert saved.result.saved is True
+    assert saved.result.via == "UIEditorModelManager.saveEditorProject"
+    assert client.lua.globals().DIRECT_SAVE_CALLS == 0
+    assert client.lua.globals().EDITOR_SAVE_CALLS == 1
+
+
 def test_get_ui_tree_reopens_a_stale_empty_model(client: SimpleNamespace) -> None:
     client.lua.execute(
         r"""
