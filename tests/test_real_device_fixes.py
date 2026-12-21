@@ -1663,6 +1663,57 @@ def test_close_ui_project_waits_for_pending_close_and_closes_view(
     assert client.lua.globals().CLOSE_CALLS == 1
 
 
+def test_finalize_ai_tree_failure_includes_validation_issues(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        package.preload["luascript.ugc.mcp.tools.AITreeTools"] = function()
+            return {
+                finalize_ai_tree = {
+                    name = "finalize_ai_tree",
+                    run = function()
+                        return { __rpc_error = {
+                            code = -32000,
+                            message = "AI tree validation failed",
+                            data = { code = "AI_TREE_VALIDATION_FAILED" },
+                        } }
+                    end,
+                },
+                validate_ai_tree = {
+                    name = "validate_ai_tree",
+                    run = function(args)
+                        VALIDATE_ARGS = args
+                        return {
+                            tree_uuid = args.tree_uuid,
+                            errors = { { code = "EMPTY_TREE", message = "root has no nodes" } },
+                            warnings = {},
+                            ok = false,
+                        }
+                    end,
+                },
+            }
+        end
+        """
+    )
+
+    result = _dispatch(
+        client,
+        "finalize_ai_tree",
+        {"tree_uuid": "t1", "expected_revision": "rev-1"},
+    )
+
+    assert result.success is False
+    assert result.error.code == "VALIDATION_FAILED"
+    assert "root has no nodes" in result.error.message
+    assert result.result.startswith("VALIDATION_FAILED:")
+    assert "root has no nodes" in result.result
+    assert result.validation.ok is False
+    assert result.validation.errors[1].code == "EMPTY_TREE"
+    assert client.lua.globals().VALIDATE_ARGS.tree_uuid == "t1"
+    assert client.lua.globals().VALIDATE_ARGS.revision == "rev-1"
+
+
 def test_save_ui_project_with_open_editor_uses_editor_model_save(
     client: SimpleNamespace,
 ) -> None:

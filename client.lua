@@ -18848,7 +18848,44 @@ local function make_handler(name, entry)
                     return make_success(fallback)
                 end
             end
-            return rpc_error_result(result.__rpc_error)
+            local mapped = rpc_error_result(result.__rpc_error)
+            if name == "finalize_ai_tree" and type(mapped) == "table" then
+                local message = tostring(mapped.result or "")
+                if string.find(string.lower(message), "ai tree validation failed", 1, true) then
+                    local ventry = tools["validate_ai_tree"]
+                    local vdef = type(ventry) == "table"
+                        and load_tool(ventry, "validate_ai_tree") or nil
+                    if vdef then
+                        local vok, validation = pcall(vdef.run, {
+                            tree_uuid = args.tree_uuid,
+                            revision = args.expected_revision,
+                            strict = args.strict,
+                            owid = args.owid,
+                        })
+                        if vok and type(validation) == "table"
+                            and validation.__rpc_error == nil then
+                            mapped.validation = validation
+                            local details = {}
+                            if type(validation.errors) == "table" then
+                                for i = 1, math.min(#validation.errors, 2) do
+                                    local item = validation.errors[i]
+                                    details[#details + 1] = type(item) == "table"
+                                        and tostring(item.message or item.code or item)
+                                        or tostring(item)
+                                end
+                            end
+                            if #details > 0 then
+                                local suffix = " | validation: " .. table.concat(details, "; ")
+                                mapped.result = message .. suffix
+                                if type(mapped.error) == "table" then
+                                    mapped.error.message = tostring(mapped.error.message or "") .. suffix
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return mapped
         end
         return make_success(result)
     end
