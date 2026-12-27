@@ -84,6 +84,7 @@ def _build_advertised_tools() -> list[Any]:
     rm = object()
     mt_mod, facades, covered = _build_surface()
     plugin._register_merged_tools(mcp, facades, mt_mod.make_handler, rm, handler_factory._finish)
+    plugin._register_host_tools(mcp, rm, handler_factory._finish)
     plugin._register_tools(
         mcp,
         tuple(td for td in tool_defs.TOOL_DEFS if td.name not in covered),
@@ -154,20 +155,40 @@ def _bridged_row(td: Any, schema_sha256: str) -> dict[str, Any]:
     }
 
 
+def _host_row(tool: Any, schema_sha256: str) -> dict[str, Any]:
+    properties = list(tool.parameters.get("properties") or {})
+    required = set(tool.parameters.get("required") or [])
+    return {
+        "name": tool.name,
+        "surface": "host",
+        "event": tool.name,
+        "params": properties,
+        "required": [name in required for name in properties],
+        "annotations": tool.annotations(),
+        "timeout": tool.timeout,
+        "aliases": [],
+        "schema_sha256": schema_sha256,
+    }
+
+
 def build_snapshot() -> dict[str, dict[str, Any]]:
     """Return the committed snapshot keyed by advertised tool name."""
     _, facades, covered = _build_surface()
+    host_tools_mod = plugin._load_sibling("host_tools")
     tools = {tool.name: tool for tool in _build_advertised_tools()}
     native_names = {td.name for td in tool_defs.TOOL_DEFS if td.name not in covered}
     bridged_names = {td.name for td in tool_defs.BRIDGED_TOOL_DEFS if td.name not in covered}
     facade_names = {facade.name for facade in facades}
+    host_names = {tool.name for tool in host_tools_mod.HOST_TOOLS}
     assert native_names.isdisjoint(bridged_names)
-    assert facade_names.isdisjoint(native_names | bridged_names)
-    assert set(tools) == native_names | bridged_names | facade_names
+    assert facade_names.isdisjoint(native_names | bridged_names | host_names)
+    assert set(tools) == native_names | bridged_names | facade_names | host_names
 
     rows: dict[str, dict[str, Any]] = {}
     for facade in facades:
         rows[facade.name] = _facade_row(facade, _canonical_sha256(tools[facade.name].parameters))
+    for tool in host_tools_mod.HOST_TOOLS:
+        rows[tool.name] = _host_row(tool, _canonical_sha256(tools[tool.name].parameters))
     for td in tool_defs.TOOL_DEFS:
         if td.name in covered:
             continue
@@ -192,12 +213,10 @@ def advertised_tools() -> list[Any]:
 def test_snapshot_is_a_partition_of_the_merged_surface(snapshot: dict[str, Any]) -> None:
     assert list(snapshot) == sorted(snapshot)
     surfaces = {row["surface"] for row in snapshot.values()}
-    assert surfaces <= {"native", "bridged", "facade"}
+    assert surfaces <= {"native", "bridged", "facade", "host"}
     for surface in surfaces:
         members = {name for name, row in snapshot.items() if row["surface"] == surface}
         assert len(members) == sum(1 for row in snapshot.values() if row["surface"] == surface)
-
-
 
 
 def test_snapshot_matches_the_live_tools_list(
@@ -234,19 +253,11 @@ def test_snapshot_matches_the_live_tools_list(
         assert all(isinstance(flag, bool) for flag in row["required"])
 
 
-
-
-
-
-
-
 def _base_annotation(annotation: object) -> object:
     """Strip the ``Annotated[..., Field(...)]`` wrapper added for descriptions."""
     if isinstance(annotation, str) and annotation.startswith("Annotated["):
         return annotation[len("Annotated[") :].split(", Field(", 1)[0]
     return annotation
-
-
 
 
 def main() -> None:

@@ -2498,6 +2498,103 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
     })
 end))
 
+local function StripImportedTreeUuids(node)
+    if type(node) ~= "table" then return end
+    node.uuid = nil
+    for _, child in ipairs(node.children or {}) do
+        StripImportedTreeUuids(child)
+    end
+end
+
+local function CreateImportedPrefab(projMgr, tree, libdir)
+    if type(projMgr.CommonCreateProjectByCfg) == "function" then
+        local ok, created = pcall(function()
+            return projMgr:CommonCreateProjectByCfg(tree)
+        end)
+        if ok and created then return created end
+    end
+    local classType = ResolveClassType(tree.classType)
+    local okNew, prefab = pcall(function() return projMgr:NewPrefab(true, classType) end)
+    if not okNew or not prefab then return nil, tostring(prefab) end
+    local newuuid, newcreatetime, newmodifytime = prefab.uuid, prefab.createtime, prefab.modifytime
+    if type(prefab.UnSerialize) == "function" then
+        local okUn, unErr = pcall(function() prefab:UnSerialize(tree) end)
+        if not okUn then return nil, tostring(unErr) end
+    end
+    prefab.uin = projMgr.uin or prefab.uin
+    prefab.uuid = newuuid or prefab.uuid
+    prefab.createtime = newcreatetime or prefab.createtime
+    prefab.modifytime = newmodifytime or prefab.modifytime
+    if type(prefab.UpdateVersion) == "function" then
+        pcall(function() prefab:UpdateVersion() end)
+    end
+    if type(projMgr.AddProject) == "function" then
+        pcall(function() projMgr:AddProject(libdir, prefab) end)
+    end
+    if type(projMgr.OnProjectCreated) == "function" then
+        pcall(function() projMgr:OnProjectCreated(prefab) end)
+    end
+    return prefab
+end
+
+MiniWorldMCP.register('import_prefab_tree', with_session(function(args)
+    args = args or {}
+    local tree = args.tree
+    if type(tree) ~= "table" or type(tree.root) ~= "table" then
+        return make_error("tree with root required", "INVALID_PARAMS")
+    end
+    local mgr, err = Resolver.GetPrefabMgr()
+    if not mgr then return make_error(err, error_code_for(err)) end
+    local libdir = Resolver.ResolveLibDir(mgr, args)
+    if not libdir then
+        return make_error("owid or libdir required", "INVALID_PARAMS")
+    end
+    local projMgr, perr = GetProjectMgr()
+    if not projMgr then return make_error(perr, "TOOL_UNAVAILABLE") end
+
+    tree.uuid = nil
+    tree.nodecount = nil
+    tree.componentcount = nil
+    StripImportedTreeUuids(tree.root)
+
+    local prefab, createErr = CreateImportedPrefab(projMgr, tree, libdir)
+    if not prefab then
+        return make_error("import prefab failed: " .. tostring(createErr or "nil"), "EXEC_FAILED")
+    end
+    if prefab.uuid ~= nil then DeletedPrefabs[tostring(prefab.uuid)] = nil end
+
+    ApplyPrefabName(prefab, args.name)
+    if type(mgr.AddPrefab) == "function" then
+        local added = mgr:AddPrefab(libdir, prefab)
+        if added == false then
+            return make_error(
+                "AddPrefab failed; uuid may already exist: " .. tostring(prefab.uuid),
+                "EXEC_FAILED")
+        end
+    end
+    if prefab.SetCfgid then prefab:SetCfgid(nil) end
+    if projMgr.FindProject and not projMgr:FindProject(prefab.uuid) and projMgr.AddProject then
+        projMgr:AddProject(libdir, prefab)
+    end
+    if mgr.OnPrefabCreated then
+        pcall(function() mgr:OnPrefabCreated(prefab) end)
+    end
+
+    local saved, saveError = false, nil
+    if type(_forceSavePrefab) == "function" then
+        local saveCalled, saveOk, saveInfoOrErr = pcall(_forceSavePrefab, mgr, prefab)
+        saved = saveCalled and saveOk == true
+        if not saved then saveError = tostring(saveCalled and saveInfoOrErr or saveOk) end
+    end
+
+    return make_success({
+        prefab = Resolver.PrefabMeta(prefab),
+        created = true,
+        saved = saved,
+        save_error = saveError,
+    })
+end))
+
 MiniWorldMCP.register('save_prefab', with_session(function(args)
     local mgr, err = Resolver.GetPrefabMgr()
     if not mgr then return make_error(err, error_code_for(err)) end
@@ -5382,6 +5479,157 @@ MiniWorldMCP.register('create_ai_tree', with_session(function(args)
             next_actions = nextActions,
         },
         resource_found = resource ~= nil,
+    })
+end))
+
+local function ResolveAiProjectContext(args)
+    EnsureGlobals()
+
+    pcall(require, "miniui.module.ugc.aieditor.common.AIEditorInterface")
+    pcall(require, "miniui.module.ugc.aieditor.project.AIProjectManager")
+
+    local interface = GetInst and GetInst("AIEditorInterface")
+    local projectMgr = GetInst and GetInst("AIProjectManager")
+
+    if not projectMgr then
+        return nil, nil, interface, "AIProjectManager not available"
+    end
+
+    local uin = AccountManager and AccountManager.getUin and AccountManager:getUin()
+
+    if interface and interface.EnterWorld then
+        pcall(function() interface:EnterWorld(uin, args.libdir) end)
+    elseif projectMgr.LogOn and uin and projectMgr.uin ~= uin then
+        pcall(function() projectMgr:LogOn(uin) end)
+    end
+
+    local libdir = args.libdir
+
+    if type(libdir) ~= "string" or libdir == "" then libdir = nil end
+
+    if not libdir and interface and interface.GetEnterLib then
+        local ok, entered = pcall(function() return interface:GetEnterLib() end)
+        if ok and type(entered) == "string" and entered ~= "" then libdir = entered end
+    end
+
+    if not libdir or libdir == "" then libdir = CurrentMapAILibDir() end
+
+    if not libdir or libdir == "" then
+        return nil, projectMgr, interface, "AI libdir not available"
+    end
+
+    if projectMgr.PlugLib then
+        pcall(function() projectMgr:PlugLib(libdir) end)
+    end
+
+    return libdir, projectMgr, interface, nil
+end
+
+MiniWorldMCP.register('export_ai_tree_table', with_session(function(args)
+    args = args or {}
+
+    if type(args.tree_uuid) ~= "string" or args.tree_uuid == "" then
+        return make_error("tree_uuid required", "INVALID_PARAMS")
+    end
+
+    local libdir, projectMgr, _, ctxErr = ResolveAiProjectContext(args)
+
+    if not projectMgr then
+        return make_error(ctxErr or "AIProjectManager not available", "TOOL_UNAVAILABLE")
+    end
+    if not libdir then
+        return make_error(ctxErr or "AI libdir not available", "NOT_FOUND")
+    end
+    if type(projectMgr.GetProjectByUUID) ~= "function" then
+        return make_error("AIProjectManager:GetProjectByUUID not available", "TOOL_UNAVAILABLE")
+    end
+
+    local ok, project = pcall(function()
+        return projectMgr:GetProjectByUUID(libdir, args.tree_uuid)
+    end)
+    if not ok then return make_error(tostring(project), "EXEC_FAILED") end
+    if not project then
+        return make_error("AI project not found: " .. args.tree_uuid, "NOT_FOUND")
+    end
+    if type(project.ToTable) ~= "function" then
+        return make_error("AIProject:ToTable not available", "TOOL_UNAVAILABLE")
+    end
+
+    local okTable, tableCfg = pcall(function() return project:ToTable() end)
+    if not okTable then return make_error(tostring(tableCfg), "EXEC_FAILED") end
+    if type(tableCfg) ~= "table" then
+        return make_error("AIProject:ToTable returned nil", "EXEC_FAILED")
+    end
+
+    local name
+    if type(project.GetName) == "function" then
+        local okName, value = pcall(function() return project:GetName() end)
+        if okName and type(value) == "string" then name = value end
+    end
+
+    return make_success({
+        tree_uuid = args.tree_uuid,
+        name = name,
+        libdir = libdir,
+        table = tableCfg,
+    })
+end))
+
+MiniWorldMCP.register('import_ai_tree_table', with_session(function(args)
+    args = args or {}
+
+    local tableCfg = args.table
+    if type(tableCfg) ~= "table" or type(tableCfg.rootnode) ~= "table" then
+        return make_error("table.rootnode required", "INVALID_PARAMS")
+    end
+
+    local libdir, projectMgr, _, ctxErr = ResolveAiProjectContext(args)
+
+    if not projectMgr then
+        return make_error(ctxErr or "AIProjectManager not available", "TOOL_UNAVAILABLE")
+    end
+    if not libdir then
+        return make_error(ctxErr or "AI libdir not available", "NOT_FOUND")
+    end
+    if type(projectMgr.CreateProjectFromTable) ~= "function" then
+        return make_error("AIProjectManager:CreateProjectFromTable not available", "TOOL_UNAVAILABLE")
+    end
+
+    local ok, project = pcall(function()
+        return projectMgr:CreateProjectFromTable(libdir, tableCfg)
+    end)
+    if not ok then return make_error(tostring(project), "EXEC_FAILED") end
+    if not project then
+        return make_error("CreateProjectFromTable returned nil", "EXEC_FAILED")
+    end
+
+    local uuid = project.GetUUID and project:GetUUID() or project.uuid
+    if type(args.name) == "string" and args.name ~= "" then
+        if projectMgr.SetProjectName then
+            pcall(function() projectMgr:SetProjectName(libdir, uuid, args.name) end)
+        elseif project.SetName then
+            pcall(function()
+                project:SetName(args.name)
+                projectMgr:SaveProject(project)
+            end)
+        end
+    end
+
+    local dataMgr = GetResourceDataMgrLocal()
+    if dataMgr and dataMgr.LoadAiTreeData then
+        pcall(function() dataMgr:LoadAiTreeData() end)
+    end
+
+    local name
+    if type(project.GetName) == "function" then
+        local okName, value = pcall(function() return project:GetName() end)
+        if okName and type(value) == "string" then name = value end
+    end
+
+    return make_success({
+        tree_uuid = uuid,
+        name = name or args.name,
+        libdir = libdir,
     })
 end))
 

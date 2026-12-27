@@ -4,7 +4,7 @@
 
 ## 工具面（3.2.0）
 
-3.2.0 的 `tools/list` 总计 **41 个工具**：29 个 action/kind 门面加 12 个独立工具。底层仍注册 **66 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.2.0 的 `tools/list` 总计 **43 个工具**：29 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **69 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -105,7 +105,7 @@ end
 
 ---
 
-## 原生工具列表（66 个）
+## 原生工具列表（69 个）
 
 ### 1. 查询工具（5 个）
 
@@ -1913,9 +1913,47 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 
 ---
 
+### 16. 导入导出工具（3 个）
+
+#### `import_prefab_tree`
+从 `get_prefab_tree` 返回的 `result.tree` 序列化表新建 prefab 并保存（会剥离节点 uuid，生成新 uuid）。
+
+| 参数 | 类型 | 必填/可选 | 描述 |
+|------|------|-----------|------|
+| `tree` | object | 必填 | 序列化 prefab 表（含 `root`） |
+| `name` | string | 可选 | 新 prefab 显示名 |
+| `owid` | int | 可选 | 所属地图 id |
+| `libdir` | string | 可选 | 显式 lib 目录 |
+
+**输出格式：**
+```json
+{ "prefab": { "uuid": "...", "name": "..." }, "created": true, "saved": true }
+```
+
+#### `export_ai_tree_table`
+返回 AI 工程的原始序列化表（`AIProject:ToTable`），供 `asset_io` 导出。
+
+| 参数 | 类型 | 必填/可选 | 描述 |
+|------|------|-----------|------|
+| `tree_uuid` | string | 必填 | AI 树 uuid |
+| `owid` | int | 可选 | 所属地图 id |
+| `libdir` | string | 可选 | 显式 AI 库目录 |
+
+#### `import_ai_tree_table`
+从 `export_ai_tree_table` 返回的 `table` 新建 AI 工程。
+
+| 参数 | 类型 | 必填/可选 | 描述 |
+|------|------|-----------|------|
+| `table` | object | 必填 | AI 序列化工程表 |
+| `name` | string | 可选 | 新 AI 工程显示名 |
+| `owid` | int | 可选 | 所属地图 id |
+| `libdir` | string | 可选 | 显式 AI 库目录 |
+
+---
+
 ## 原生工具统计
 
-这张表只统计底层原生 handler，所以合计是 66。底层 handler 共 134 个（66 原生加 68 桥接）；对外 `tools/list` 暴露 41 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
+这张表只统计底层原生 handler，所以合计是 69。底层 handler 共 137 个（69 原生加 68 桥接）；对外 `tools/list` 暴露 43 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
 
 | 分类 | 工具数 |
 |------|--------|
@@ -1934,7 +1972,8 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 蓝图 | 2 |
 | 代码执行 | 2 |
 | 其他 | 1 |
-| **原生工具总计** | **66** |
+| 导入导出 | 3 |
+| **原生工具总计** | **69** |
 
 ---
 

@@ -1160,6 +1160,103 @@ MiniWorldMCP.register('create_prefab', with_session(function(args)
     })
 end))
 
+local function StripImportedTreeUuids(node)
+    if type(node) ~= "table" then return end
+    node.uuid = nil
+    for _, child in ipairs(node.children or {}) do
+        StripImportedTreeUuids(child)
+    end
+end
+
+local function CreateImportedPrefab(projMgr, tree, libdir)
+    if type(projMgr.CommonCreateProjectByCfg) == "function" then
+        local ok, created = pcall(function()
+            return projMgr:CommonCreateProjectByCfg(tree)
+        end)
+        if ok and created then return created end
+    end
+    local classType = ResolveClassType(tree.classType)
+    local okNew, prefab = pcall(function() return projMgr:NewPrefab(true, classType) end)
+    if not okNew or not prefab then return nil, tostring(prefab) end
+    local newuuid, newcreatetime, newmodifytime = prefab.uuid, prefab.createtime, prefab.modifytime
+    if type(prefab.UnSerialize) == "function" then
+        local okUn, unErr = pcall(function() prefab:UnSerialize(tree) end)
+        if not okUn then return nil, tostring(unErr) end
+    end
+    prefab.uin = projMgr.uin or prefab.uin
+    prefab.uuid = newuuid or prefab.uuid
+    prefab.createtime = newcreatetime or prefab.createtime
+    prefab.modifytime = newmodifytime or prefab.modifytime
+    if type(prefab.UpdateVersion) == "function" then
+        pcall(function() prefab:UpdateVersion() end)
+    end
+    if type(projMgr.AddProject) == "function" then
+        pcall(function() projMgr:AddProject(libdir, prefab) end)
+    end
+    if type(projMgr.OnProjectCreated) == "function" then
+        pcall(function() projMgr:OnProjectCreated(prefab) end)
+    end
+    return prefab
+end
+
+MiniWorldMCP.register('import_prefab_tree', with_session(function(args)
+    args = args or {}
+    local tree = args.tree
+    if type(tree) ~= "table" or type(tree.root) ~= "table" then
+        return make_error("tree with root required", "INVALID_PARAMS")
+    end
+    local mgr, err = Resolver.GetPrefabMgr()
+    if not mgr then return make_error(err, error_code_for(err)) end
+    local libdir = Resolver.ResolveLibDir(mgr, args)
+    if not libdir then
+        return make_error("owid or libdir required", "INVALID_PARAMS")
+    end
+    local projMgr, perr = GetProjectMgr()
+    if not projMgr then return make_error(perr, "TOOL_UNAVAILABLE") end
+
+    tree.uuid = nil
+    tree.nodecount = nil
+    tree.componentcount = nil
+    StripImportedTreeUuids(tree.root)
+
+    local prefab, createErr = CreateImportedPrefab(projMgr, tree, libdir)
+    if not prefab then
+        return make_error("import prefab failed: " .. tostring(createErr or "nil"), "EXEC_FAILED")
+    end
+    if prefab.uuid ~= nil then DeletedPrefabs[tostring(prefab.uuid)] = nil end
+
+    ApplyPrefabName(prefab, args.name)
+    if type(mgr.AddPrefab) == "function" then
+        local added = mgr:AddPrefab(libdir, prefab)
+        if added == false then
+            return make_error(
+                "AddPrefab failed; uuid may already exist: " .. tostring(prefab.uuid),
+                "EXEC_FAILED")
+        end
+    end
+    if prefab.SetCfgid then prefab:SetCfgid(nil) end
+    if projMgr.FindProject and not projMgr:FindProject(prefab.uuid) and projMgr.AddProject then
+        projMgr:AddProject(libdir, prefab)
+    end
+    if mgr.OnPrefabCreated then
+        pcall(function() mgr:OnPrefabCreated(prefab) end)
+    end
+
+    local saved, saveError = false, nil
+    if type(_forceSavePrefab) == "function" then
+        local saveCalled, saveOk, saveInfoOrErr = pcall(_forceSavePrefab, mgr, prefab)
+        saved = saveCalled and saveOk == true
+        if not saved then saveError = tostring(saveCalled and saveInfoOrErr or saveOk) end
+    end
+
+    return make_success({
+        prefab = Resolver.PrefabMeta(prefab),
+        created = true,
+        saved = saved,
+        save_error = saveError,
+    })
+end))
+
 MiniWorldMCP.register('save_prefab', with_session(function(args)
     local mgr, err = Resolver.GetPrefabMgr()
     if not mgr then return make_error(err, error_code_for(err)) end

@@ -155,6 +155,10 @@ Config file keys (all optional, unknown keys are rejected):
 | `allowed_hosts` | `[]` | Extra Host-header values accepted by the Host/Origin guard. The bind host is added automatically when it is an explicit non-loopback address. |
 | `allow_global_exec` | `false` | Allow `exec_lua` with `mode="global"` (arbitrary Lua in `_G`, equivalent to a shell on the game host); `confirm=true` is still required. |
 | `text` | `auto` | How successful results are rendered in the model-facing text block: `auto` pretty-prints small payloads and summarizes large ones; `summary` always summarizes; `json` restores the legacy one-line envelope. `structuredContent` is unchanged in every mode. |
+| `file_roots` | `[user home]` | Directories host file tools may access; relative paths resolve against the first root and paths outside are rejected. |
+| `file_max_bytes` | `4194304` | Maximum UTF-8 file size for `workspace_file`, `component_code`, `exec_lua` and `asset_io` reads/writes. |
+| `audit_file` | `logs/audit.jsonl` | JSONL file receiving one `AUDIT` line per tool call (relative to the plugin directory; `""` disables). |
+| `audit_console` | `false` | Also log `AUDIT` lines to the host console; off by default to keep the terminal readable. |
 
 Environment variables (override the file):
 
@@ -166,6 +170,10 @@ Environment variables (override the file):
 | `MINIWORLD_MCP_ALLOWED_HOSTS` | `MWRC_MCP_ALLOWED_HOSTS` | unset | Comma-separated extra Host-header values. |
 | `MINIWORLD_MCP_ALLOW_GLOBAL_EXEC` | `MWRC_MCP_ALLOW_GLOBAL_EXEC` | unset | Set to `1` to enable `exec_lua` with `mode="global"`. |
 | `MINIWORLD_MCP_TEXT` | `MWRC_MCP_TEXT` | `auto` | Text rendering mode: `auto`, `summary` or `json`. |
+| `MINIWORLD_MCP_FILE_ROOTS` | `MWRC_MCP_FILE_ROOTS` | unset | Comma- or path-separator-separated allowed file roots; empty disables host file tools. |
+| `MINIWORLD_MCP_FILE_MAX_BYTES` | `MWRC_MCP_FILE_MAX_BYTES` | unset | Positive per-file byte ceiling. |
+| `MINIWORLD_MCP_AUDIT_FILE` | `MWRC_MCP_AUDIT_FILE` | unset | Override the audit JSONL path; empty disables the audit file. |
+| `MINIWORLD_MCP_AUDIT_CONSOLE` | `MWRC_MCP_AUDIT_CONSOLE` | unset | Set to `1` to mirror `AUDIT` lines to the host console. |
 | `MINIWORLD_MCP_CONFIG` | `MWRC_MCP_CONFIG` | `config.json` next to `manifest.json` | Alternative config file path. |
 | `MINIWORLD_MCP_DUMPS` | `MWRC_DUMPS` | unset | Root of the decompiled Mini World client Lua dump, used only by `tools/gen_official_contract.py` and `tools/check_docs.py`. |
 
@@ -205,21 +213,23 @@ Details: `knowledge/ui-agent/`, served over MCP as
 
 ## Tool surface
 
-The live registry advertises **41 tools**. Under them sit the same
-**66 native** plugin handlers plus **68 tools bridged** from the official Mini
-World MCP catalog; those 134 handlers remain registered in the game for
-dispatch, while an MCP client sees one facade per entity and lifecycle. No
-name is registered twice. The 14 folded official names are never advertised,
-but a call using the old name is routed to its replacement (for example
+The live registry advertises **43 tools**. Under them sit the same
+**69 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 137 handlers remain registered in the game for
+dispatch, while an MCP client sees one facade per entity and lifecycle, plus
+two host-side tools (`workspace_file`, `asset_io`). No name is registered twice.
+The 14 folded official names are never advertised, but a call using the old name
+is routed to its replacement (for example
 `set_transform` → `prefab_node(action="update")`), so official-name clients
 keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
-(66) and `BRIDGED_TOOL_DEFS` (68, loaded from
+(69) and `BRIDGED_TOOL_DEFS` (68, loaded from
 `contract/official_catalog.json`); `merged_tools.py` defines the 29 facades and
-the retired names. `tests/test_contract.py` asserts the 134-handler union,
+the retired names; `host_tools.py` defines the 2 host tools.
+`tests/test_contract.py` asserts the 137-handler union,
 `tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
-the 41-tool advertised surface.
+the 43-tool advertised surface.
 
 A facade takes a selector (`action`, `kind`, `section`, `target`, `source`,
 `detail`, `domain` or `mode`) and forwards only that target's parameters. The
@@ -250,9 +260,33 @@ behaviour trees, skills and timelines; blueprints, debug logs, variables and
 editor/world state queries. Tools with no natural family stay standalone:
 `ping`, `list_prefabs`, `list_resources`, `get_prefab_tree`,
 `get_prefab_dependencies`, `get_ui_tree`, `array_op`, `create_table_var`,
-`list_blueprints`, `place_blueprint`, `read_debug_log` and `get_cur_map_mods`.
+`list_blueprints`, `place_blueprint`, `read_debug_log`, `get_cur_map_mods`,
+`workspace_file` and `asset_io`.
 The old per-operation names are no longer advertised; the mapping is in
 [`knowledge/compat-map.md`](knowledge/compat-map.md).
+
+### Local files and asset bundles
+
+Host-side tools run in the plugin process and only touch paths inside
+`file_roots` (default: the user's home directory). Writes require
+`confirm=true`, are UTF-8 and are capped by `file_max_bytes`.
+
+- `workspace_file(action=read|write|list|stat, path=..., ...)` reads, writes,
+  lists or stats host files without involving the game.
+- `component_code(action=save, component_id=..., file=...)` reads the host file
+  into `content`; `component_code(action=get, component_id=...,
+  output_file=..., confirm=true)` writes the fetched Lua source to disk and
+  returns `output_file`/`bytes`/`sha256`; `exec_lua(mode=..., file=...)` reads
+  the chunk from a host file instead of `code`.
+- `asset_io(action=export|import, kind=prefab|ui_project|ai_tree, file=...,
+  confirm=true)` writes or reads a JSON bundle (`format`
+  `miniworld-mcp-asset`, `version` 1). Export snapshots the asset; import
+  creates a new asset with a fresh id from `data`. Prefab import is also
+  reachable as `create_prefab(source=file, tree=...)`; raw AI project tables
+  via `ai_tree(action=export_table|import_table, ...)`.
+
+`AUDIT` lines are appended to `audit_file` as JSONL (one line per call) and are
+not printed to the console unless `audit_console=true`.
 
 ### Client contract
 
@@ -339,7 +373,7 @@ manual acceptance steps, not part of `tools/check.sh`.
 - [ ] `/pm load miniworld-mcp` logs `MCP server running on 127.0.0.1:11460`,
       and `/cpm load miniworld-mcp` sends the client bundle to the game.
 - [ ] An MCP client connected to `http://127.0.0.1:11460/mcp` sees exactly
-      41 tools in `tools/list`.
+      43 tools in `tools/list`.
 - [ ] Call `status` with `detail="world"`; it returns the current player and
       world context. `status` with `detail="bridge"` returns the bridge/session
       state.

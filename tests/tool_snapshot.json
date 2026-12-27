@@ -214,7 +214,9 @@
       "get": "get_ai_tree",
       "save": "save_ai_tree",
       "finalize": "finalize_ai_tree",
-      "arrange": "arrange_ai_tree"
+      "arrange": "arrange_ai_tree",
+      "export_table": "export_ai_tree_table",
+      "import_table": "import_ai_tree_table"
     },
     "params": [
       "action",
@@ -232,10 +234,12 @@
       "strict",
       "force",
       "layout_mode",
-      "save"
+      "save",
+      "table"
     ],
     "required": [
       true,
+      false,
       false,
       false,
       false,
@@ -260,7 +264,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "7f41e7368a86d32e0fc2f69a3966af085d4419ee04511d7b5ec4d4d7b883456a"
+    "schema_sha256": "daa0d15cbfdc9bda38cd7d4693859afca1a9216e023ae67f29cdd48d4946b556"
   },
   "array_op": {
     "name": "array_op",
@@ -349,6 +353,44 @@
     "aliases": [],
     "schema_sha256": "e66601cfe801be22e8cb49906d161c83e5877eca5b6d21cd94e65b9957329a50"
   },
+  "asset_io": {
+    "name": "asset_io",
+    "surface": "host",
+    "event": "asset_io",
+    "params": [
+      "action",
+      "kind",
+      "file",
+      "uuid",
+      "uiid",
+      "tree_uuid",
+      "name",
+      "owid",
+      "libdir",
+      "confirm"
+    ],
+    "required": [
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 180,
+    "aliases": [],
+    "schema_sha256": "83d241704333e6559e0752277f2b292141e6ddc2b8b4ea289ecbebce79577d09"
+  },
   "component_code": {
     "name": "component_code",
     "surface": "facade",
@@ -360,6 +402,9 @@
     },
     "params": [
       "action",
+      "file",
+      "output_file",
+      "confirm",
       "component_id",
       "mod_id",
       "content",
@@ -369,6 +414,9 @@
     ],
     "required": [
       true,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -384,7 +432,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "3f4b518cd36f97fbcca614bfce22800334a3f5f12776c239f1414b19440610ab"
+    "schema_sha256": "55a66ac86a62f16d918d086039f4c2c6b69b27e3f36b49ceb7cb2b39b96e5007"
   },
   "create_asset": {
     "name": "create_asset",
@@ -494,7 +542,8 @@
       "block": "create_block_prefab",
       "item": "create_item_prefab",
       "object": "create_object_prefab",
-      "official": "create_official_prefab_copy"
+      "official": "create_official_prefab_copy",
+      "file": "import_prefab_tree"
     },
     "params": [
       "source",
@@ -515,10 +564,12 @@
       "block_kind",
       "item_kind",
       "object_kind",
-      "resource_name"
+      "resource_name",
+      "tree"
     ],
     "required": [
       true,
+      false,
       false,
       false,
       false,
@@ -546,7 +597,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "6b4a1d8b467b1027a64bdcc14665f77954dd6c8f0ceab38b63f81743c87b43f0"
+    "schema_sha256": "8f4e33cfac61661ca4719637a5eddc8496bd480166a85438f538724a328edd67"
   },
   "create_table_var": {
     "name": "create_table_var",
@@ -663,6 +714,7 @@
     },
     "params": [
       "mode",
+      "file",
       "confirm",
       "code",
       "name",
@@ -671,6 +723,7 @@
     ],
     "required": [
       true,
+      false,
       false,
       false,
       false,
@@ -685,7 +738,7 @@
     },
     "timeout": 60,
     "aliases": [],
-    "schema_sha256": "d91bae64c20d01ac47bf2948527a059c7525d46924977da4e995625e4ebfc12d"
+    "schema_sha256": "542b43f9f6d8eb47f64f3fba50d7653fa3034f80fb564eac5939a475f8e3a990"
   },
   "fgui": {
     "name": "fgui",
@@ -2040,5 +2093,33 @@
     "timeout": 60,
     "aliases": [],
     "schema_sha256": "cb1429aa683f8f49d360a4e605e1b2838d33d2979be996fe5838d0e151697578"
+  },
+  "workspace_file": {
+    "name": "workspace_file",
+    "surface": "host",
+    "event": "workspace_file",
+    "params": [
+      "action",
+      "path",
+      "content",
+      "confirm",
+      "limit"
+    ],
+    "required": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ],
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "timeout": 30,
+    "aliases": [],
+    "schema_sha256": "df389a4caafdd59234bf34e689241e7bc32a794725abc94fc5457d53ed87cb41"
   }
 }

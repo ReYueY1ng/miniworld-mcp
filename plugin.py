@@ -342,6 +342,14 @@ def _register_merged_tools(
         )
 
 
+def _register_host_tools(mcp: FastMCP, rm: Any, finish: Any) -> int:
+    """Register host-side tools (workspace_file, asset_io) that never proxy raw payloads."""
+    ht_mod = _load_sibling("host_tools")
+    for tool in ht_mod.HOST_TOOLS:
+        mcp.add_tool(ht_mod.make_function_tool(tool, rm, finish))
+    return len(ht_mod.HOST_TOOLS)
+
+
 def _register_bridged_tools(
     mcp: FastMCP,
     bridged_defs: Any,
@@ -552,6 +560,7 @@ class MiniWorldMCPPlugin(api.BasePlugin):
             self._rm,
             hf_mod._finish,
         )
+        self.host_tool_count = _register_host_tools(self._mcp, self._rm, hf_mod._finish)
         native_defs = tuple(td for td in td_mod.TOOL_DEFS if td.name not in self.covered_names)
         bridged_defs = tuple(
             td for td in td_mod.BRIDGED_TOOL_DEFS if td.name not in self.covered_names
@@ -573,12 +582,17 @@ class MiniWorldMCPPlugin(api.BasePlugin):
             native_names,
         )
         self.advertised_tool_count = (
-            len(self.facades) + len(native_defs) + len(bridged_defs) - len(self.shadowed_bridged)
+            len(self.facades)
+            + self.host_tool_count
+            + len(native_defs)
+            + len(bridged_defs)
+            - len(self.shadowed_bridged)
         )
         self.documented_resources = _register_docs(self._mcp, self._plugin_dir)
 
         logger.info(
             f"{self.name}: registered {len(self.facades)} merged + "
+            f"{self.host_tool_count} host + "
             f"{len(native_defs)} native + "
             f"{len(bridged_defs) - len(self.shadowed_bridged)} bridged "
             f"tools ({self.advertised_tool_count} advertised)",

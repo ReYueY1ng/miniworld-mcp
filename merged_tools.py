@@ -27,6 +27,7 @@ GLOBAL_EXEC_ENV = "MINIWORLD_MCP_ALLOW_GLOBAL_EXEC"
 
 _settings_cache: Any = None
 _key_input_cache: Any = None
+_workspace_cache: Any = None
 
 
 def _settings() -> Any:
@@ -117,7 +118,8 @@ FACADES: tuple[Facade, ...] = (
         name="create_prefab",
         description=(
             "Create a prefab. source=empty|template|block|item|object|official selects the "
-            "native factory; source=preset is handled by the preset facade."
+            "native factory; source=preset is handled by the preset facade; source=file "
+            "imports a serialized tree (get_prefab_tree result.tree)."
         ),
         selector="source",
         targets=(
@@ -127,6 +129,7 @@ FACADES: tuple[Facade, ...] = (
             ("item", Target("create_item_prefab")),
             ("object", Target("create_object_prefab")),
             ("official", Target("create_official_prefab_copy")),
+            ("file", Target("import_prefab_tree")),
         ),
     ),
     Facade(
@@ -225,11 +228,48 @@ FACADES: tuple[Facade, ...] = (
     ),
     Facade(
         name="component_code",
-        description="Script/trigger component source: action=get|save.",
+        description=(
+            "Script/trigger component source: action=get|save. save accepts file=<host path> "
+            "instead of content; get accepts output_file=<host path> plus confirm=true to write "
+            "the source to a local file and return path/bytes/sha256."
+        ),
         selector="action",
         targets=(
-            ("get", Target("get_component_code")),
-            ("save", Target("save_component_code")),
+            (
+                "get",
+                Target("get_component_code", drop=("file", "output_file", "confirm")),
+            ),
+            (
+                "save",
+                Target("save_component_code", drop=("file", "output_file", "confirm")),
+            ),
+        ),
+        extra=(
+            (
+                "file",
+                {
+                    "type": "string",
+                    "description": (
+                        "Host file to read Lua source from (save only); replaces content."
+                    ),
+                },
+            ),
+            (
+                "output_file",
+                {
+                    "type": "string",
+                    "description": (
+                        "Host file to write fetched source to (get only); needs confirm=true."
+                    ),
+                },
+            ),
+            (
+                "confirm",
+                {
+                    "type": "boolean",
+                    "description": "Must be true when output_file is supplied.",
+                },
+            ),
         ),
     ),
     Facade(
@@ -353,11 +393,12 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="ai_tree",
         description=(
-            "AI behaviour trees: action=create|init|list|get|save|finalize|arrange. "
+            "AI behaviour trees: action=create|init|list|get|save|finalize|arrange|"
+            "export_table|import_table. "
             "create defaults to a headless project; finalize runs headless_exact layout "
             "and persists by default (pass save=false to leave it dirty); arrange uses "
             "the open editor canvas and falls back to headless finalize when the tree is "
-            "not open. save auto-finalizes an unfinalized MCP-generated tree."
+            "not open. export_table/import_table move the raw AI project table."
         ),
         selector="action",
         targets=(
@@ -368,6 +409,8 @@ FACADES: tuple[Facade, ...] = (
             ("save", Target("save_ai_tree")),
             ("finalize", Target("finalize_ai_tree")),
             ("arrange", Target("arrange_ai_tree")),
+            ("export_table", Target("export_ai_tree_table")),
+            ("import_table", Target("import_ai_tree_table")),
         ),
     ),
     Facade(
@@ -467,20 +510,28 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="exec_lua",
         description=(
-            "Execute Lua. mode=ugc runs inside the UGC sandbox; mode=global runs in _G with "
-            "io/os/debug available (equivalent to a shell on the game host) and is disabled "
-            "unless MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1; it also requires confirm=true."
+            "Execute Lua. Pass code=<Lua source> or file=<host path> (read from file_roots). "
+            "mode=ugc runs inside the UGC sandbox; mode=global runs in _G with io/os/debug "
+            "available (equivalent to a shell on the game host) and is disabled unless "
+            "MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1; it also requires confirm=true."
         ),
         selector="mode",
         extra=(
+            (
+                "file",
+                {
+                    "type": "string",
+                    "description": "Host file to read the Lua chunk from; replaces code.",
+                },
+            ),
             (
                 "confirm",
                 {"type": "boolean", "description": "Must be true for mode=global."},
             ),
         ),
         targets=(
-            ("ugc", Target("exec_ugc_code", drop=("confirm",))),
-            ("global", Target("exec_code", drop=("confirm",))),
+            ("ugc", Target("exec_ugc_code", drop=("confirm", "file"))),
+            ("global", Target("exec_code", drop=("confirm", "file"))),
         ),
     ),
     Facade(
@@ -906,6 +957,20 @@ def _key_input() -> Any:
     return _key_input_cache
 
 
+def _workspace() -> Any:
+    """Load the host-side workspace file module next to this file."""
+    global _workspace_cache
+    if _workspace_cache is None:
+        path = Path(__file__).with_name("workspace.py")
+        spec = importlib.util.spec_from_file_location("miniworld_mcp_workspace", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _workspace_cache = module
+    return _workspace_cache
+
+
 def _json_kind(value: Any) -> str:
     if value is None:
         return "null"
@@ -1139,6 +1204,107 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             )
 
         payload: dict[str, Any] = {}
+        file_meta: dict[str, Any] | None = None
+        output_target: str | None = None
+        if facade.name in {"component_code", "exec_lua"}:
+            workspace = _workspace()
+            kwargs = dict(kwargs)
+            file_arg = kwargs.get("file")
+            output_arg = kwargs.get("output_file")
+            if facade.name == "component_code":
+                if selector == "save":
+                    if output_arg is not None:
+                        return _refuse(
+                            finish,
+                            rm,
+                            facade,
+                            {facade.selector: selector, **kwargs},
+                            "output_file is only valid with action=get",
+                        )
+                    if file_arg is not None:
+                        if kwargs.get("content") is not None:
+                            return _refuse(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                "pass either content or file, not both",
+                            )
+                        try:
+                            loaded = workspace.read_text(file_arg)
+                        except workspace.WorkspaceError as exc:
+                            return _fail(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                exc.code,
+                                exc.message,
+                            )
+                        kwargs["content"] = loaded["content"]
+                        file_meta = {
+                            "source_file": loaded["path"],
+                            "content_bytes": loaded["bytes"],
+                            "content_sha256": loaded["sha256"],
+                        }
+                else:
+                    if file_arg is not None:
+                        return _refuse(
+                            finish,
+                            rm,
+                            facade,
+                            {facade.selector: selector, **kwargs},
+                            "file is only valid with action=save",
+                        )
+                    if output_arg is not None:
+                        if kwargs.get("confirm") is not True:
+                            return _fail(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                "CONFIRM_REQUIRED",
+                                "component_code get output_file requires confirm=true",
+                            )
+                        try:
+                            workspace.check_writable(output_arg)
+                        except workspace.WorkspaceError as exc:
+                            return _fail(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                exc.code,
+                                exc.message,
+                            )
+                        output_target = output_arg
+            elif file_arg is not None:
+                if kwargs.get("code") is not None:
+                    return _refuse(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        "pass either code or file, not both",
+                    )
+                try:
+                    loaded = workspace.read_text(file_arg)
+                except workspace.WorkspaceError as exc:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        exc.code,
+                        exc.message,
+                    )
+                kwargs["code"] = loaded["content"]
+                file_meta = {
+                    "source_file": loaded["path"],
+                    "content_bytes": loaded["bytes"],
+                    "content_sha256": loaded["sha256"],
+                }
+
         for key, value in kwargs.items():
             if value is not None and key not in entry["drop"]:
                 payload[key] = value
@@ -1200,12 +1366,17 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
 
         for name in (*entry["required"], *entry["extra_required"]):
             if payload.get(name) is None:
+                message = f"{name} required"
+                if facade.name == "component_code" and name == "content":
+                    message = "content or file required"
+                elif facade.name == "exec_lua" and name == "code":
+                    message = "code or file required"
                 return _refuse(
                     finish,
                     rm,
                     facade,
                     {facade.selector: selector, **kwargs},
-                    f"{name} required",
+                    message,
                 )
 
         for name, spec in entry["properties"].items():
@@ -1400,6 +1571,47 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
 
         if isinstance(result, dict) and result.get("success") is True:
             result = dict(result)
+            raw_body: Any = result.get("result")
+            if file_meta is not None and isinstance(raw_body, dict):
+                merged_body: Any = {**raw_body, **file_meta}
+                result["result"] = merged_body
+                raw_body = merged_body
+            if output_target is not None:
+                workspace = _workspace()
+                source_body: Any = raw_body
+                source: str | None = source_body if isinstance(source_body, str) else None
+                if (
+                    source is None
+                    and isinstance(source_body, dict)
+                    and isinstance(source_body.get("code"), str)
+                ):
+                    source = str(source_body["code"])
+                if source is None:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **payload},
+                        "EXEC_FAILED",
+                        "get_component_code returned no source text to write",
+                    )
+                try:
+                    written = workspace.write_text(output_target, source)
+                except workspace.WorkspaceError as exc:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **payload},
+                        exc.code,
+                        f"output_file write failed: {exc.message}",
+                    )
+                result["result"] = {
+                    "component_id": payload.get("component_id"),
+                    "output_file": written["path"],
+                    "bytes": written["bytes"],
+                    "sha256": written["sha256"],
+                }
             result["action"] = selector
             result["target_tool"] = result.get("fallback") or entry["target"]
         return finish(

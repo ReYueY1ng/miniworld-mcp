@@ -2149,6 +2149,72 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("text", "str", default=_UNSET, description="Expected text for condition=text."),
         ),
     ),
+    ToolDef(
+        name="import_prefab_tree",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="import_prefab_tree",
+        description=(
+            "Create a new prefab from a NormalSerialize tree table (the same shape "
+            "get_prefab_tree returns under result.tree) and save it. Node uuid fields "
+            "are stripped so the imported prefab gets fresh identifiers."
+        ),
+        params=(
+            Param(
+                "tree", "dict", required=True, description="Serialized prefab desc including root."
+            ),
+            Param(
+                "name",
+                "str",
+                default=_UNSET,
+                description="Optional display name for the new prefab.",
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit lib directory."),
+        ),
+    ),
+    ToolDef(
+        name="export_ai_tree_table",
+        timeout=30,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="export_ai_tree_table",
+        description=(
+            "Return the raw serialized AI project table (AIProject:ToTable) for an AI tree, "
+            "used by asset_io export."
+        ),
+        params=(
+            Param("tree_uuid", "str", required=True, description="AI tree uuid."),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit AI library directory."),
+        ),
+    ),
+    ToolDef(
+        name="import_ai_tree_table",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="import_ai_tree_table",
+        description=(
+            "Create a new AI tree project from a raw serialized project table "
+            "(the shape export_ai_tree_table returns under table)."
+        ),
+        params=(
+            Param("table", "dict", required=True, description="Serialized AI project table."),
+            Param(
+                "name", "str", default=_UNSET, description="Optional display name for the new tree."
+            ),
+            Param("owid", "int", default=_UNSET, description="Owner world id."),
+            Param("libdir", "str", default=_UNSET, description="Explicit AI library directory."),
+        ),
+    ),
 )
 
 

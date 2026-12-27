@@ -967,3 +967,138 @@ def test_new_facade_targets_and_accept_next_action() -> None:
     body = result if isinstance(result, dict) else result.structured_content
     inner = body.get("result", body)
     assert inner["next_action"] == "finalize"
+
+
+def test_import_prefab_tree_creates_new_prefab_and_strips_node_uuids(
+    client: SimpleNamespace,
+) -> None:
+    client.lua.execute(
+        r"""
+        package.preload["luascript.ugc.mcp.tools.DependencyScanner"] = function()
+            return { Scan = function() return {} end }
+        end
+        SAVE_CALLS = 0
+        FAKE_ENGINE.instances.SceneProjectMgr = {
+            uin = 10001,
+            SerializeObject = function(self, obj)
+                local function dump(node)
+                    return {
+                        __type__ = "Node", name = node.name, index = node.index,
+                        children = {},
+                    }
+                end
+                return { __type__ = "AssetPrefab", uuid = obj.uuid, root = dump(obj.root) }
+            end,
+            FindProject = function() return true end,
+            AddProject = function() return true end,
+            CommonCreateProjectByCfg = function(self, tree)
+                IMPORTED_TREE = tree
+                return fixture.make_prefab("p-imported", tree.root.name or "Imported")
+            end,
+        }
+        """
+    )
+
+    imported = client.lua.eval(
+        """MiniWorldMCP.dispatch('import_prefab_tree', {
+            tree = {
+                __type__ = 'AssetPrefab',
+                uuid = 'old-prefab',
+                classType = 1,
+                root = {
+                    __type__ = 'Node', uuid = 'old-root', name = 'Root', index = 1,
+                    children = {
+                        { __type__ = 'Node', uuid = 'old-child', name = 'Child',
+                          index = 2, children = {} }
+                    }
+                }
+            },
+            name = 'ImportedCopy',
+            libdir = 'lib'
+        })"""
+    )
+    assert imported.success is True, imported.result
+    assert imported.result.prefab.uuid == "p-imported"
+    assert imported.result.prefab.name == "ImportedCopy"
+    assert imported.result.created is True
+    assert imported.result.saved is True
+    assert client.lua.eval("IMPORTED_TREE.uuid == nil") is True
+    assert client.lua.eval("IMPORTED_TREE.root.uuid == nil") is True
+    assert client.lua.eval("IMPORTED_TREE.root.children[1].uuid == nil") is True
+    assert client.lua.eval("IMPORTED_TREE.root.children[1].name") == "Child"
+    assert client.lua.eval("SAVE_CALLS") >= 1
+
+    invalid = client.lua.eval("MiniWorldMCP.dispatch('import_prefab_tree', { libdir = 'lib' })")
+    assert invalid.success is False
+    assert invalid.error.code == "INVALID_PARAMS"
+
+
+def test_ai_tree_table_export_and_import_handlers(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        r"""
+        PLUGGED_LIB = nil
+        RENAMED_AI = nil
+        CREATED_TABLE = nil
+        FAKE_ENGINE.instances.AIEditorInterface = {
+            EnterWorld = function(self, uin, libdir) ENTERED_AI = true end,
+            GetEnterLib = function(self) return "data/w1001/CustomAI" end,
+        }
+        FAKE_ENGINE.instances.AIProjectManager = {
+            uin = 10001,
+            PlugLib = function(self, libdir) PLUGGED_LIB = libdir end,
+            LogOn = function() end,
+            GetProjectByUUID = function(self, libdir, uuid)
+                if uuid == "t1" then
+                    return {
+                        ToTable = function()
+                            return { rootnode = { uuid = "r1", children = {} }, Name = "MyAI" }
+                        end,
+                        GetName = function() return "MyAI" end,
+                    }
+                end
+                return nil
+            end,
+            CreateProjectFromTable = function(self, libdir, tableCfg)
+                CREATED_TABLE = tableCfg
+                return {
+                    GetUUID = function() return "t-new" end,
+                    GetName = function() return "ImportedAI" end,
+                    SetName = function() end,
+                }
+            end,
+            SetProjectName = function(self, libdir, uuid, name)
+                RENAMED_AI = { libdir = libdir, uuid = uuid, name = name }
+            end,
+            SaveProject = function() end,
+        }
+        """
+    )
+
+    exported = client.lua.eval(
+        "MiniWorldMCP.dispatch('export_ai_tree_table', { tree_uuid = 't1' })"
+    )
+    assert exported.success is True, exported.result
+    assert exported.result.tree_uuid == "t1"
+    assert exported.result.name == "MyAI"
+    assert exported.result.table.rootnode.uuid == "r1"
+    assert client.lua.eval("PLUGGED_LIB") == "data/w1001/CustomAI"
+
+    imported = client.lua.eval(
+        """MiniWorldMCP.dispatch('import_ai_tree_table', {
+            table = { rootnode = { uuid = 'r-copy', children = {} }, Name = 'CopyAI' },
+            name = 'CopyAI'
+        })"""
+    )
+    assert imported.success is True, imported.result
+    assert imported.result.tree_uuid == "t-new"
+    assert imported.result.name == "ImportedAI"
+    assert client.lua.eval("CREATED_TABLE.rootnode.uuid") == "r-copy"
+    assert client.lua.eval("RENAMED_AI.uuid") == "t-new"
+    assert client.lua.eval("RENAMED_AI.name") == "CopyAI"
+
+    missing = _dispatch(client, "export_ai_tree_table", {"tree_uuid": "missing"})
+    assert missing.success is False
+    assert missing.error.code == "NOT_FOUND"
+    invalid = client.lua.eval("MiniWorldMCP.dispatch('import_ai_tree_table', {})")
+    assert invalid.success is False
+    assert invalid.error.code == "INVALID_PARAMS"
