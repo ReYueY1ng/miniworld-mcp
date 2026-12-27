@@ -20,6 +20,8 @@ from typing import Any, NamedTuple
 
 CONFIG_NAME = "config.json"
 TEXT_MODES = ("auto", "summary", "json")
+DEFAULT_FILE_MAX_BYTES = 4 * 1024 * 1024
+DEFAULT_AUDIT_FILE = "logs/audit.jsonl"
 
 DEFAULTS: dict[str, Any] = {
     "host": "127.0.0.1",
@@ -28,6 +30,10 @@ DEFAULTS: dict[str, Any] = {
     "allowed_hosts": (),
     "allow_global_exec": False,
     "text": "auto",
+    "file_roots": (str(Path.home()),),
+    "file_max_bytes": DEFAULT_FILE_MAX_BYTES,
+    "audit_file": DEFAULT_AUDIT_FILE,
+    "audit_console": False,
 }
 
 _ENV_NAMES: dict[str, tuple[str, ...]] = {
@@ -40,6 +46,10 @@ _ENV_NAMES: dict[str, tuple[str, ...]] = {
         "MWRC_MCP_ALLOW_GLOBAL_EXEC",
     ),
     "text": ("MINIWORLD_MCP_TEXT", "MWRC_MCP_TEXT"),
+    "file_roots": ("MINIWORLD_MCP_FILE_ROOTS", "MWRC_MCP_FILE_ROOTS"),
+    "file_max_bytes": ("MINIWORLD_MCP_FILE_MAX_BYTES", "MWRC_MCP_FILE_MAX_BYTES"),
+    "audit_file": ("MINIWORLD_MCP_AUDIT_FILE", "MWRC_MCP_AUDIT_FILE"),
+    "audit_console": ("MINIWORLD_MCP_AUDIT_CONSOLE", "MWRC_MCP_AUDIT_CONSOLE"),
 }
 
 _CONFIG_ENV_NAMES = ("MINIWORLD_MCP_CONFIG", "MWRC_MCP_CONFIG")
@@ -58,6 +68,10 @@ class Settings(NamedTuple):
     text: str = "auto"
     config_path: Path = Path(CONFIG_NAME)
     config_loaded: bool = False
+    file_roots: tuple[str, ...] = (str(Path.home()),)
+    file_max_bytes: int = DEFAULT_FILE_MAX_BYTES
+    audit_file: str = DEFAULT_AUDIT_FILE
+    audit_console: bool = False
 
 
 def _resolve_config_path(base_dir: Path, env: Mapping[str, str]) -> Path:
@@ -106,6 +120,24 @@ def _validate_config(raw: Any, path: Path) -> dict[str, Any]:
             if not isinstance(value, str) or value.strip().lower() not in TEXT_MODES:
                 raise SettingsError(f"{path}: text must be one of {', '.join(TEXT_MODES)}")
             values[key] = value.strip().lower()
+        elif key == "file_roots":
+            if not isinstance(value, (list, tuple)) or any(
+                not isinstance(item, str) for item in value
+            ):
+                raise SettingsError(f"{path}: file_roots must be an array of strings")
+            values[key] = tuple(item.strip() for item in value if item.strip())
+        elif key == "file_max_bytes":
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise SettingsError(f"{path}: file_max_bytes must be a positive integer")
+            values[key] = value
+        elif key == "audit_file":
+            if not isinstance(value, str):
+                raise SettingsError(f"{path}: audit_file must be a string")
+            values[key] = value.strip()
+        elif key == "audit_console":
+            if not isinstance(value, bool):
+                raise SettingsError(f"{path}: audit_console must be true or false")
+            values[key] = value
     return values
 
 
@@ -171,6 +203,33 @@ def _apply_environment(values: dict[str, Any], env: Mapping[str, str]) -> None:
         mode = raw.strip().lower()
         values["text"] = mode if mode in TEXT_MODES else "auto"
 
+    found = _first_env(env, *_ENV_NAMES["file_roots"])
+    if found is not None:
+        _, raw = found
+        parts = [piece.strip() for piece in raw.replace(",", os.pathsep).split(os.pathsep)]
+        values["file_roots"] = tuple(piece for piece in parts if piece)
+
+    found = _first_env(env, *_ENV_NAMES["file_max_bytes"])
+    if found is not None:
+        name, raw = found
+        try:
+            limit = int(raw.strip())
+        except ValueError as exc:
+            raise SettingsError(f"{name} must be a positive integer: {raw!r}") from exc
+        if limit <= 0:
+            raise SettingsError(f"{name} must be positive: {limit}")
+        values["file_max_bytes"] = limit
+
+    found = _first_env(env, *_ENV_NAMES["audit_file"])
+    if found is not None:
+        _, raw = found
+        values["audit_file"] = raw.strip()
+
+    found = _first_env(env, *_ENV_NAMES["audit_console"])
+    if found is not None:
+        _, raw = found
+        values["audit_console"] = raw.strip().lower() in {"1", "true", "yes", "on"}
+
 
 def load_settings(
     base_dir: str | Path | None = None,
@@ -194,7 +253,28 @@ def load_settings(
         text=values["text"],
         config_path=path,
         config_loaded=path.exists(),
+        file_roots=tuple(values["file_roots"]),
+        file_max_bytes=int(values["file_max_bytes"]),
+        audit_file=str(values["audit_file"]),
+        audit_console=bool(values["audit_console"]),
     )
+
+
+def audit_file_path(
+    base_dir: str | Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> Path | None:
+    """Resolve ``audit_file`` to an absolute path; empty means disabled."""
+    plugin_dir = Path(base_dir) if base_dir is not None else Path(__file__).resolve().parent
+    try:
+        settings = load_settings(plugin_dir, env)
+    except SettingsError:
+        return None
+    raw = settings.audit_file
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else plugin_dir / path
 
 
 def text_mode(base_dir: str | Path | None = None) -> str:

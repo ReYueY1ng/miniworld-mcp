@@ -141,3 +141,53 @@ def test_plugin_reads_config_file_and_env_override(tmp_path: Path, monkeypatch: 
     assert instance._token == "file-secret"
     assert merged_tools.global_exec_enabled() is True
     assert plugin._load_sibling("settings").text_mode() == "summary"
+
+
+def test_file_roots_size_and_audit_settings_validate_and_override(tmp_path: Path) -> None:
+    defaults = settings.load_settings(tmp_path, env={})
+    assert defaults.file_roots == (str(Path.home()),)
+    assert defaults.file_max_bytes == 4 * 1024 * 1024
+    assert defaults.audit_file == "logs/audit.jsonl"
+    assert defaults.audit_console is False
+
+    _write(
+        tmp_path / "config.json",
+        {
+            "file_roots": [str(tmp_path / "work"), str(tmp_path / "alt")],
+            "file_max_bytes": 2048,
+            "audit_file": "audit/calls.jsonl",
+            "audit_console": True,
+        },
+    )
+    configured = settings.load_settings(tmp_path, env={})
+    assert configured.file_roots == (str(tmp_path / "work"), str(tmp_path / "alt"))
+    assert configured.file_max_bytes == 2048
+    assert configured.audit_file == "audit/calls.jsonl"
+    assert configured.audit_console is True
+
+    overridden = settings.load_settings(
+        tmp_path,
+        env={
+            "MINIWORLD_MCP_FILE_ROOTS": f"{tmp_path / 'one'},{tmp_path / 'two'}",
+            "MINIWORLD_MCP_FILE_MAX_BYTES": "4096",
+            "MINIWORLD_MCP_AUDIT_FILE": "",
+            "MINIWORLD_MCP_AUDIT_CONSOLE": "0",
+        },
+    )
+    assert overridden.file_roots == (str(tmp_path / "one"), str(tmp_path / "two"))
+    assert overridden.file_max_bytes == 4096
+    assert overridden.audit_file == ""
+    assert overridden.audit_console is False
+
+    with pytest.raises(settings.SettingsError, match="file_roots"):
+        _write(tmp_path / "bad-roots.json", {"file_roots": [1]})
+        settings.load_settings(tmp_path, env={"MINIWORLD_MCP_CONFIG": "bad-roots.json"})
+    with pytest.raises(settings.SettingsError, match="file_max_bytes"):
+        _write(tmp_path / "bad-size.json", {"file_max_bytes": 0})
+        settings.load_settings(tmp_path, env={"MINIWORLD_MCP_CONFIG": "bad-size.json"})
+    with pytest.raises(settings.SettingsError, match="MINIWORLD_MCP_FILE_MAX_BYTES"):
+        settings.load_settings(tmp_path, env={"MINIWORLD_MCP_FILE_MAX_BYTES": "nope"})
+
+    resolved = settings.audit_file_path(tmp_path, env={})
+    assert resolved == tmp_path / "audit/calls.jsonl"
+    assert settings.audit_file_path(tmp_path, env={"MINIWORLD_MCP_AUDIT_FILE": ""}) is None
