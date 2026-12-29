@@ -1,0 +1,45 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.15, pytest-9.2.0, pluggy-1.7.0 -- /data/home/mini/mwrc-plugins-project/miniworld-mcp/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /data/home/mini/mwrc-plugins-project/miniworld-mcp
+configfile: pyproject.toml
+plugins: asyncio-1.4.1, anyio-4.15.1, platformdirs-4.14.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 19 items
+
+tests/test_trigger_edit.py::test_trigger_tool_set_is_registered PASSED   [  5%]
+tests/test_trigger_edit.py::test_catalog_lists_definitions_by_branch_and_query PASSED [ 10%]
+tests/test_trigger_edit.py::test_create_add_and_list_rebuild_the_open_editor PASSED [ 15%]
+tests/test_trigger_edit.py::test_create_auto_names_the_trigger PASSED    [ 21%]
+tests/test_trigger_edit.py::test_option_argument_stores_enum_text_and_numeric_id PASSED [ 26%]
+tests/test_trigger_edit.py::test_headless_edit_by_component_id PASSED    [ 31%]
+tests/test_trigger_edit.py::test_headless_edit_requires_actor_type PASSED [ 36%]
+tests/test_trigger_edit.py::test_edits_stay_in_memory_until_save PASSED  [ 42%]
+tests/test_trigger_edit.py::test_add_refuses_unknown_and_mismatched_definitions PASSED [ 47%]
+tests/test_trigger_edit.py::test_add_rejects_extra_params_and_rolls_back PASSED [ 52%]
+tests/test_trigger_edit.py::test_set_and_remove_report_missing_blocks PASSED [ 57%]
+tests/test_trigger_edit.py::test_set_rename_toggle_and_argument PASSED   [ 63%]
+tests/test_trigger_edit.py::test_remove_trigger_deletes_children_and_empties_list PASSED [ 68%]
+tests/test_trigger_edit.py::test_empty_workspace_lists_no_triggers PASSED [ 73%]
+tests/test_trigger_edit.py::test_open_editor_on_another_component_is_refused PASSED [ 78%]
+tests/test_trigger_edit.py::test_unknown_component_is_not_found PASSED   [ 84%]
+tests/test_trigger_edit.py::test_trigger_facade_routes_every_action PASSED [ 89%]
+tests/test_trigger_edit.py::test_trigger_facade_refuses_unknown_action_and_undeclared_param PASSED [ 94%]
+tests/test_trigger_edit.py::test_trigger_facade_documents_per_action_requirements PASSED [100%]
+
+============================== 19 passed in 1.32s ==============================
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:
+[miniworld-mcp] skill session bootstrap failed: SkillConfigBridge unavailable: module 'luascript.ugc.mcp.tools.SkillConfigBridge' not found:

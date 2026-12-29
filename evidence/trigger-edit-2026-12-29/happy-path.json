@@ -1,0 +1,321 @@
+{
+  "steps": [
+    {
+      "tool": "create_trigger",
+      "args": {
+        "name": "演示触发器"
+      },
+      "result": {
+        "note": "in-memory until save_trigger; the open editor page was rebuilt",
+        "editor_open": true,
+        "trigger": {
+          "events": [],
+          "x": 0,
+          "y": 40,
+          "actions": [],
+          "conditions": [],
+          "name": "演示触发器",
+          "enabled": true,
+          "id": "blk-002"
+        },
+        "workspace": {
+          "name": "画布1",
+          "attached": true,
+          "id": "ws-001"
+        },
+        "uiid": "trig-1",
+        "refreshed": true
+      },
+      "editor_dispatch": {
+        "event": "resetWorkSpace",
+        "param": {
+          "forceBlockId": "blk-002"
+        }
+      }
+    },
+    {
+      "tool": "add_trigger_block",
+      "args": {
+        "trigger_id": "blk-002",
+        "branch": "event",
+        "message": "当游戏创建"
+      },
+      "result": {
+        "trigger_id": "blk-002",
+        "uiid": "trig-1",
+        "editor_open": true,
+        "params_applied": 0,
+        "block": {
+          "branch": "event",
+          "def_id": 1001,
+          "args": [],
+          "enabled": true,
+          "index": 1,
+          "message": "当游戏创建",
+          "name": "EVENT",
+          "type": "EventGameCreate",
+          "id": "blk-003"
+        },
+        "workspace": {
+          "name": "画布1",
+          "attached": true,
+          "id": "ws-001"
+        },
+        "refreshed": true
+      },
+      "editor_dispatch": {
+        "event": "resetWorkSpace",
+        "param": {
+          "forceBlockId": "blk-003"
+        }
+      }
+    },
+    {
+      "tool": "add_trigger_block",
+      "args": {
+        "trigger_id": "blk-002",
+        "branch": "action",
+        "block_type": "action_output_log",
+        "params": [
+          "你好 \"世界\"\n第二行"
+        ]
+      },
+      "result": {
+        "trigger_id": "blk-002",
+        "uiid": "trig-1",
+        "editor_open": true,
+        "params_applied": 1,
+        "block": {
+          "branch": "action",
+          "def_id": 2001,
+          "args": [
+            {
+              "check": "String",
+              "message": 1,
+              "value": "你好 \"世界\"\n第二行",
+              "paramid": 1010,
+              "checktype": "String",
+              "index": 1,
+              "valuetype": 1,
+              "id": "arg-005"
+            }
+          ],
+          "enabled": true,
+          "index": 1,
+          "message": "输出日志 %1",
+          "name": "ACTION",
+          "type": "action_output_log",
+          "id": "blk-004"
+        },
+        "workspace": {
+          "name": "画布1",
+          "attached": true,
+          "id": "ws-001"
+        },
+        "refreshed": true
+      },
+      "editor_dispatch": {
+        "event": "resetWorkSpace",
+        "param": {
+          "forceBlockId": "blk-004"
+        }
+      }
+    },
+    {
+      "tool": "add_trigger_block",
+      "args": {
+        "trigger_id": "blk-002",
+        "branch": "condition",
+        "block_type": "math_equal",
+        "params": [
+          1,
+          2
+        ]
+      },
+      "result": {
+        "trigger_id": "blk-002",
+        "uiid": "trig-1",
+        "editor_open": true,
+        "params_applied": 2,
+        "block": {
+          "branch": "condition",
+          "def_id": 3001,
+          "args": [
+            {
+              "check": "Number",
+              "message": 1,
+              "value": 1,
+              "paramid": 1001,
+              "checktype": "Number",
+              "index": 1,
+              "valuetype": 1,
+              "id": "arg-007"
+            },
+            {
+              "check": "Number",
+              "message": 1,
+              "value": 2,
+              "paramid": 1001,
+              "checktype": "Number",
+              "index": 2,
+              "valuetype": 1,
+              "id": "arg-008"
+            }
+          ],
+          "enabled": true,
+          "index": 1,
+          "message": "%1 等于 %2",
+          "name": "math_equal",
+          "type": "math_equal",
+          "id": "blk-006"
+        },
+        "workspace": {
+          "name": "画布1",
+          "attached": true,
+          "id": "ws-001"
+        },
+        "refreshed": true
+      },
+      "editor_dispatch": {
+        "event": "resetWorkSpace",
+        "param": {
+          "forceBlockId": "blk-006"
+        }
+      }
+    },
+    {
+      "tool": "list_triggers",
+      "args": {},
+      "result": {
+        "triggers": [
+          {
+            "events": [
+              {
+                "branch": "event",
+                "def_id": 1001,
+                "args": [],
+                "enabled": true,
+                "index": 1,
+                "message": "当游戏创建",
+                "name": "EVENT",
+                "type": "EventGameCreate",
+                "id": "blk-003"
+              }
+            ],
+            "x": 0,
+            "y": 40,
+            "actions": [
+              {
+                "branch": "action",
+                "def_id": 2001,
+                "args": [
+                  {
+                    "check": "String",
+                    "message": 1,
+                    "value": "你好 \"世界\"\n第二行",
+                    "paramid": 1010,
+                    "checktype": "String",
+                    "index": 1,
+                    "valuetype": 1,
+                    "id": "arg-005"
+                  }
+                ],
+                "enabled": true,
+                "index": 1,
+                "message": "输出日志 %1",
+                "name": "ACTION",
+                "type": "action_output_log",
+                "id": "blk-004"
+              }
+            ],
+            "conditions": [
+              {
+                "branch": "condition",
+                "def_id": 3001,
+                "args": [
+                  {
+                    "check": "Number",
+                    "message": 1,
+                    "value": 1,
+                    "paramid": 1001,
+                    "checktype": "Number",
+                    "index": 1,
+                    "valuetype": 1,
+                    "id": "arg-007"
+                  },
+                  {
+                    "check": "Number",
+                    "message": 1,
+                    "value": 2,
+                    "paramid": 1001,
+                    "checktype": "Number",
+                    "index": 2,
+                    "valuetype": 1,
+                    "id": "arg-008"
+                  }
+                ],
+                "enabled": true,
+                "index": 1,
+                "message": "%1 等于 %2",
+                "name": "math_equal",
+                "type": "math_equal",
+                "id": "blk-006"
+              }
+            ],
+            "name": "演示触发器",
+            "enabled": true,
+            "id": "blk-002"
+          }
+        ],
+        "total": 1,
+        "workspace": {
+          "name": "画布1",
+          "attached": true,
+          "id": "ws-001"
+        },
+        "attached": true,
+        "uiid": "trig-1",
+        "editor_open": true
+      },
+      "editor_dispatch": {
+        "event": "resetWorkSpace",
+        "param": {
+          "forceBlockId": "blk-006"
+        }
+      }
+    },
+    {
+      "tool": "save_trigger",
+      "args": {
+        "focus_block_id": "blk-004"
+      },
+      "result": {
+        "saved": {
+          "actor": true,
+          "code": true,
+          "workspace": true
+        },
+        "editor_open": true,
+        "workspace": {
+          "name": "画布1",
+          "attached": true,
+          "id": "ws-001"
+        },
+        "uiid": "trig-1",
+        "refreshed": true
+      },
+      "editor_dispatch": {
+        "event": "resetWorkSpace",
+        "param": {
+          "forceBlockId": "blk-004"
+        }
+      }
+    }
+  ],
+  "counts": {
+    "actor_save": 1,
+    "workspace_save": 1,
+    "code_gen": 1
+  },
+  "block_count": 7
+}
