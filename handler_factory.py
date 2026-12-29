@@ -520,7 +520,7 @@ def native_schema(td: Any, unset: Any, script_source_type: type[Enum]) -> dict[s
 
     FastMCP renders every ``Optional[T]`` parameter as
     ``anyOf: [T, null]`` plus ``default: null``. That costs roughly forty
-    characters per optional parameter on the 41-tool advertised surface, and it advertises
+    characters per optional parameter on the 42-tool advertised surface, and it advertises
     a value the transport cannot carry: ``None`` is stripped from the outbound
     payload, so ``null`` only ever means "omitted". Declaring the bare type and
     keeping the parameter out of ``required`` says the same thing in less
@@ -692,7 +692,7 @@ class ResultRenderingMiddleware(Middleware):
 class FoldedAliasMiddleware(Middleware):
     """Route the 14 folded official tool names to their advertised replacement.
 
-    The folded names are not advertised (``tools/list`` stays at 41), but a
+    The folded names are not advertised (``tools/list`` stays at 42), but a
     client migrating from the official MCP may still call them.  The rewrite
     happens before tool lookup, and the selector arguments are merged into the
     caller's arguments (they are never accepted from the caller).

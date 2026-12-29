@@ -4,7 +4,7 @@
 
 ## 2.1 工具面
 
-3.2.0 的 `tools/list` 总计 **41 个工具**：29 个 action/kind 门面加 12 个独立工具。底层仍注册 **63 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.2.0 的 `tools/list` 总计 **42 个工具**：30 个 action/kind 门面加 12 个独立工具。底层仍注册 **70 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -105,7 +105,7 @@ end
 
 ---
 
-## 原生工具列表（63 个）
+## 原生工具列表（70 个）
 
 ### 1. 查询工具（5 个）
 
@@ -1909,9 +1909,47 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 
 ---
 
+### 16. 触发器编辑工具（7 个）
+
+门面 `trigger` 用 `action` 选择下列 handler；它们直接读写 VisualCode 工作区的
+触发器积木图（`workspace.topBlockDB`），并在编辑页打开时重建页面。
+修改默认只在内存里，`action=save` 才落盘（与“在编辑器里改完再保存”一致）。
+
+| action | handler | 作用 |
+|--------|---------|------|
+| `list` | `list_triggers` | 列出一个画布上的触发器及其事件/条件/动作和参数值 |
+| `catalog` | `list_trigger_blocks` | 分页浏览积木定义（事件/条件/动作），给 `add` 选 `def_id`/`block_type` |
+| `create` | `create_trigger` | 新建空触发器；没有画布时自动建一个 |
+| `add` | `add_trigger_block` | 新建积木并插到指定分支；`params` 按顺序填 message 1 的参数 |
+| `set` | `set_trigger_block` | 改名、启停或写某个参数（option 参数存枚举名 + 数字 id） |
+| `remove` | `remove_trigger` | 删除一个块；删触发器会连同事件/条件/动作一起删 |
+| `save` | `save_trigger` | 保存 workspace.db、trigger.db、actor.db 与生成的 Lua，然后刷新页面 |
+
+**参数要点：**
+
+- `uiid`：触发器组件 id。编辑页打开时可省略，默认用当前打开组件；编辑页关闭时必须提供。
+- `actor_type`：编辑页关闭时必填，用 `create_component kind=trigger` 返回的 `actorType`
+  （ObjType + 1000，世界作用域是 1003）。headless 保存会用它在
+  `RuleMgr:GetSelectType` 处重算组件作用域，猜错会改坏组件。
+- `workspace_id`：画布 id，默认用编辑页当前画布，否则用最近修改的画布。
+- `add` 的积木引用三选一：`def_id`（定义 id）、`block_type`（如 `EventClickBlock`）、`message`（面板文本片段，如 `当游戏创建`）。
+- `params`：按位置填 message 1 的参数；每项可以是裸值，也可以是 `{index, value, valuetype, message}`。
+- `set`：`value` + `arg_index` 写参数，`name` 改触发器名，`enabled` 切换分支启用位。
+
+**实时刷新：** 每次修改后，若编辑页开着（`MiniUIManager:IsShown("VisualCodeMainViewAutoGen")`），
+就用 `VisualCodeMsgHandler:dispatcher(VisualCodeDef.msg.RESET_WORKSPACE, {forceBlockId=...})`
+触发主视图 `ResetWorkSpace`：舞台区按模型全量重建，事件列表同步刷新，并滚动到新块。
+结果是 `refreshed=true/false` 与 `refresh_error`；编辑页没开时修改仍然生效，只是不刷新。
+
+**错误：** 未知/歧义积木引用、分支不匹配、参数越界 → `INVALID_PARAMS`；
+未知 block_id/触发器/画布 → `NOT_FOUND`；VisualCode 运行时未加载 → `SESSION_UNAVAILABLE`。
+编辑器开着另一个触发器组件时，带不同 `uiid` 的调用会被拒绝，避免把页面切走。
+
+---
+
 ## 原生工具统计
 
-这张表只统计底层原生 handler，所以合计是 63。底层 handler 共 131 个（63 原生加 68 桥接）；对外 `tools/list` 暴露 41 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
+这张表只统计底层原生 handler，所以合计是 70。底层 handler 共 138 个（70 原生加 68 桥接）；对外 `tools/list` 暴露 42 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
 
 | 分类 | 工具数 |
 |------|--------|
@@ -1929,8 +1967,9 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 验收 | 1 |
 | 蓝图 | 2 |
 | 代码执行 | 2 |
+| 触发器编辑 | 7 |
 | 其他 | 1 |
-| **原生工具总计** | **63** |
+| **原生工具总计** | **70** |
 
 ---
 

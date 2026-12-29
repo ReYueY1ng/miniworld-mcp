@@ -2,7 +2,7 @@
 
 The plan's measured partition is 118 official tools: 36 exact-name native,
 14 folded into 8 published plugin tools, 68 bridged (57 missing + 11 UI tools
-re-pointed), 8 plugin-only tools, behind the 41 advertised tools.  These tests
+re-pointed), 8 plugin-only tools, behind the 42 advertised tools.  These tests
 pin that partition and the per-entry integrity of the committed JSON.
 """
 

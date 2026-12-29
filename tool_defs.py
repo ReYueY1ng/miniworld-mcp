@@ -1,10 +1,10 @@
 """Declarative tool definitions for the Mini World MCP server.
 
-``TOOL_DEFS`` holds the 63 native tools; each maps 1:1 to an entry in
+``TOOL_DEFS`` holds the 70 native tools; each maps 1:1 to an entry in
 ``tests/tool_snapshot.json``.  The 68 bridged tools are read verbatim from
 ``contract/official_catalog.json`` by ``load_bridged_tool_defs`` so their
 official ``inputSchema`` is the only source for their parameters.  Together
-they are 131 registered handlers behind the 41 advertised tools.  The 14
+they are 138 registered handlers behind the 42 advertised tools.  The 14
 folded official names are adapter rows in ``knowledge/compat-map.md`` and are
 never advertised.
 
@@ -136,7 +136,7 @@ CATALOG_PATH = Path(__file__).with_name("contract") / "official_catalog.json"
 
 
 # ---------------------------------------------------------------------------
-# TOOL_DEFS — 63 native tools, one entry per snapshot key
+# TOOL_DEFS — 70 native tools, one entry per snapshot key
 # ---------------------------------------------------------------------------
 
 TOOL_DEFS: tuple[ToolDef, ...] = (
@@ -1965,6 +1965,269 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             ),
             Param("condition", "str", default=_UNSET, description="exists|visible|gone|text."),
             Param("text", "str", default=_UNSET, description="Expected text for condition=text."),
+        ),
+    ),
+    # ── 64. trigger editing (VisualCode event/condition/action graph) ───────
+    ToolDef(
+        name="list_triggers",
+        timeout=30,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_triggers",
+        description=(
+            "List the triggers on one VisualCode canvas: id, name, enabled, and "
+            "the event/condition/action blocks with their argument values. "
+            "Defaults to the open trigger editor's component; pass uiid when the editor is closed."
+        ),
+        params=(
+            Param(
+                "uiid",
+                "str",
+                default=_UNSET,
+                description="Trigger component id; defaults to the open editor's component.",
+            ),
+            Param(
+                "workspace_id",
+                "str",
+                default=_UNSET,
+                description="Canvas (workspace) id; defaults to the one open in the editor.",
+            ),
+            Param(
+                "actor_type",
+                "int",
+                default=_UNSET,
+                description=(
+                    "VisualCode actor type (ObjType + 1000) of the trigger component; "
+                    "required only when the editor is closed."
+                ),
+            ),
+        ),
+    ),
+    ToolDef(
+        name="list_trigger_blocks",
+        timeout=30,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_trigger_blocks",
+        description=(
+            "Browse the trigger block catalog (event/condition/action definitions) "
+            "with id, type name and palette text. Use it to pick def_id/block_type "
+            "for trigger action=add."
+        ),
+        params=(
+            Param(
+                "branch",
+                "str",
+                default=_UNSET,
+                description="event|condition|action|all (default all).",
+            ),
+            Param(
+                "query",
+                "str",
+                default=_UNSET,
+                description="Substring over id/type/name/palette text.",
+            ),
+            Param("limit", "int", default=50, description="Page size 1-200 (default 50)."),
+            Param("offset", "int", default=0, description="Page offset (default 0)."),
+        ),
+    ),
+    ToolDef(
+        name="create_trigger",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="create_trigger",
+        description=(
+            "Create an empty trigger (event/condition/action container) on the trigger "
+            "canvas and rebuild the open editor page around it. Edits stay in memory "
+            "until trigger action=save."
+        ),
+        params=(
+            Param(
+                "name", "str", default=_UNSET, description="Trigger name; auto-numbered if omitted."
+            ),
+            Param("uiid", "str", default=_UNSET, description="Trigger component id."),
+            Param("workspace_id", "str", default=_UNSET, description="Canvas id."),
+            Param("x", "int", default=_UNSET, description="Canvas x position."),
+            Param("y", "int", default=_UNSET, description="Canvas y position."),
+            Param(
+                "actor_type",
+                "int",
+                default=_UNSET,
+                description=(
+                    "VisualCode actor type (ObjType + 1000); required when the editor is closed."
+                ),
+            ),
+            Param("save", "bool", default=False, description="Persist to disk after creating."),
+        ),
+    ),
+    ToolDef(
+        name="add_trigger_block",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="add_trigger_block",
+        description=(
+            "Add one event, condition or action block to a trigger and plug it into "
+            "that branch. Pick the definition with def_id, block_type or message "
+            "(see trigger action=catalog); params fills message-1 args positionally. "
+            "The open editor page is rebuilt and focused on the new block."
+        ),
+        params=(
+            Param("trigger_id", "str", required=True, description="Trigger block id."),
+            Param(
+                "branch",
+                "str",
+                required=True,
+                description="event|condition|action.",
+            ),
+            Param(
+                "def_id", "int", default=_UNSET, description="Block definition id from the catalog."
+            ),
+            Param(
+                "block_type",
+                "str",
+                default=_UNSET,
+                description="Block definition type string, e.g. EventClickBlock or math_equal.",
+            ),
+            Param(
+                "message",
+                "str",
+                default=_UNSET,
+                description="Palette text substring, e.g. 当游戏创建.",
+            ),
+            Param(
+                "params",
+                "list",
+                default=_UNSET,
+                description=(
+                    "Argument values for message 1 in order; an item may be a bare value or "
+                    "{index, value, valuetype, message}."
+                ),
+            ),
+            Param("index", "int", default=_UNSET, description="Insert position in the branch."),
+            Param("enabled", "bool", default=True, description="Branch switch for this block."),
+            Param("uiid", "str", default=_UNSET, description="Trigger component id."),
+            Param("workspace_id", "str", default=_UNSET, description="Canvas id."),
+            Param("save", "bool", default=False, description="Persist to disk after adding."),
+            Param(
+                "actor_type",
+                "int",
+                default=_UNSET,
+                description=(
+                    "VisualCode actor type (ObjType + 1000); required when the editor is closed."
+                ),
+            ),
+        ),
+    ),
+    ToolDef(
+        name="set_trigger_block",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        event="set_trigger_block",
+        description=(
+            "Change one block: rename a trigger (name), toggle it (enabled), or write "
+            "an argument value (value with arg_index/message_index). Option args store "
+            "the enum id; pass valuetype=5 for those. The editor page is rebuilt."
+        ),
+        params=(
+            Param("block_id", "str", required=True, description="Block id (trigger or child)."),
+            Param("arg_index", "int", default=_UNSET, description="1-based argument index."),
+            Param(
+                "message_index",
+                "int",
+                default=_UNSET,
+                description="1-based message index (default 1).",
+            ),
+            Param("value", "any", default=_UNSET, description="Argument value to store."),
+            Param(
+                "valuetype",
+                "int",
+                default=_UNSET,
+                description="ParamType: 1 input, 2 material, 5 option, 7 object (defaults to the arg's own).",
+            ),
+            Param("name", "str", default=_UNSET, description="Rename a trigger block."),
+            Param("enabled", "bool", default=_UNSET, description="Toggle the block/branch switch."),
+            Param("uiid", "str", default=_UNSET, description="Trigger component id."),
+            Param("workspace_id", "str", default=_UNSET, description="Canvas id."),
+            Param("save", "bool", default=False, description="Persist to disk after the change."),
+            Param(
+                "actor_type",
+                "int",
+                default=_UNSET,
+                description=(
+                    "VisualCode actor type (ObjType + 1000); required when the editor is closed."
+                ),
+            ),
+        ),
+    ),
+    ToolDef(
+        name="remove_trigger",
+        timeout=60,
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="remove_trigger",
+        description=(
+            "Delete a block by id; deleting a trigger removes its event, condition and "
+            "action blocks too. The editor page is rebuilt afterwards."
+        ),
+        params=(
+            Param("block_id", "str", required=True, description="Trigger or child block id."),
+            Param("uiid", "str", default=_UNSET, description="Trigger component id."),
+            Param("workspace_id", "str", default=_UNSET, description="Canvas id."),
+            Param("save", "bool", default=False, description="Persist to disk after deleting."),
+            Param(
+                "actor_type",
+                "int",
+                default=_UNSET,
+                description=(
+                    "VisualCode actor type (ObjType + 1000); required when the editor is closed."
+                ),
+            ),
+        ),
+    ),
+    ToolDef(
+        name="save_trigger",
+        timeout=60,
+        read_only=False,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="save_trigger",
+        description=(
+            "Persist the trigger canvas (workspace.db, trigger.db, actor.db and the "
+            "generated Lua) and rebuild the open editor page."
+        ),
+        params=(
+            Param("uiid", "str", default=_UNSET, description="Trigger component id."),
+            Param("workspace_id", "str", default=_UNSET, description="Canvas id."),
+            Param(
+                "focus_block_id",
+                "str",
+                default=_UNSET,
+                description="Block to scroll to after the rebuild.",
+            ),
+            Param(
+                "actor_type",
+                "int",
+                default=_UNSET,
+                description=(
+                    "VisualCode actor type (ObjType + 1000); required when the editor is closed."
+                ),
+            ),
         ),
     ),
 )

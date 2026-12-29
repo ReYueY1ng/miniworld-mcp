@@ -1,6 +1,6 @@
 """Merged MCP surface: one advertised tool per entity + lifecycle.
 
-The underlying registry keeps its 63 native and 68 bridged handlers (131 in
+The underlying registry keeps its 70 native and 68 bridged handlers (138 in
 total), so the Lua dispatcher and the official-parity tests still see every
 original tool.  This module only decides what an MCP client can *see*: a facade
 tool selects an underlying target through an ``action``/``kind``/``section``
@@ -537,6 +537,28 @@ FACADES: tuple[Facade, ...] = (
                     ),
                 },
             ),
+        ),
+        timeout=60,
+        read_only=False,
+    ),
+    Facade(
+        name="trigger",
+        description=(
+            "VisualCode trigger editing (event/condition/action graph): "
+            "action=list|catalog|create|add|set|remove|save. Edits write the workspace "
+            "model and rebuild the open trigger editor page; they stay in memory until "
+            "action=save. Additions pick a definition through def_id, block_type or the "
+            "palette message text; catalog lists them with paging."
+        ),
+        selector="action",
+        targets=(
+            ("list", Target("list_triggers")),
+            ("catalog", Target("list_trigger_blocks")),
+            ("create", Target("create_trigger")),
+            ("add", Target("add_trigger_block")),
+            ("set", Target("set_trigger_block")),
+            ("remove", Target("remove_trigger")),
+            ("save", Target("save_trigger")),
         ),
         timeout=60,
         read_only=False,

@@ -205,9 +205,9 @@ Details: `knowledge/ui-agent/`, served over MCP as
 
 ## Tool surface
 
-The live registry advertises **41 tools**. Under them sit the same
-**63 native** plugin handlers plus **68 tools bridged** from the official Mini
-World MCP catalog; those 131 handlers remain registered in the game for
+The live registry advertises **42 tools**. Under them sit the same
+**70 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 138 handlers remain registered in the game for
 dispatch, while an MCP client sees one facade per entity and lifecycle. No
 name is registered twice. The 14 folded official names are never advertised,
 but a call using the old name is routed to its replacement (for example
@@ -215,11 +215,11 @@ but a call using the old name is routed to its replacement (for example
 keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
-(63) and `BRIDGED_TOOL_DEFS` (68, loaded from
-`contract/official_catalog.json`); `merged_tools.py` defines the 29 facades and
-the retired names. `tests/test_contract.py` asserts the 131-handler union,
+(70) and `BRIDGED_TOOL_DEFS` (68, loaded from
+`contract/official_catalog.json`); `merged_tools.py` defines the 30 facades and
+the retired names. `tests/test_contract.py` asserts the 138-handler union,
 `tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
-the 41-tool advertised surface.
+the 42-tool advertised surface.
 
 A facade takes a selector (`action`, `kind`, `section`, `target`, `source`,
 `detail`, `domain` or `mode`) and forwards only that target's parameters. The
@@ -233,13 +233,16 @@ operation ran. Examples:
 - `ui_project(action=create|open|save|close|save_template)` / `ui_node` / `ui_set`,
   `ai_tree` / `ai_node` / `ai_node_param` / `ai_blackboard`, `skill`, `timeline`,
   `timeline_node`
+- `trigger(action=list|catalog|create|add|set|remove|save, ...)` edits the VisualCode
+  trigger graph and rebuilds the open trigger editor page after each change
 - `validate(target=...)` and `accept(target=...)`
 - `exec_lua(mode=ugc|global, ...)`
 
 The surface covers prefab, node, component, reference, resource and preset
 editing; static validation and batch acceptance; UI projects and nodes; AI
-behaviour trees, skills and timelines; blueprints, debug logs, variables and
-editor/world state queries. Tools with no natural family stay standalone:
+behaviour trees, skills and timelines; VisualCode trigger graphs; blueprints,
+debug logs, variables and editor/world state queries. Tools with no natural
+family stay standalone:
 `ping`, `list_prefabs`, `list_resources`, `get_prefab_tree`,
 `get_prefab_dependencies`, `get_ui_tree`, `array_op`, `create_table_var`,
 `list_blueprints`, `place_blueprint`, `read_debug_log` and `get_cur_map_mods`.
@@ -331,7 +334,7 @@ manual acceptance steps, not part of `tools/check.sh`.
 - [ ] `/pm load miniworld-mcp` logs `MCP server running on 127.0.0.1:11460`,
       and `/cpm load miniworld-mcp` sends the client bundle to the game.
 - [ ] An MCP client connected to `http://127.0.0.1:11460/mcp` sees exactly
-      41 tools in `tools/list`.
+      42 tools in `tools/list`.
 - [ ] Call `get_state`; it returns the current player and world context.
 - [ ] Call `ping`; it returns the server-side time and the fixed `pong`
       string.
