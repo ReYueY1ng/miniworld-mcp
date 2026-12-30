@@ -328,14 +328,21 @@ local function ToResourceMeta(data, source)
         secondClassify = data.secondClassify or data.folderIdx,
         secondClassifyString = data.secondClassifyString,
         folderIdx = data.secondClassify or data.folderIdx,
-        fileType = data.fileType,
         fileName = data.fileName,
+        fileType = data.fileType,
         firstClassId = data.firstClassId,
-        prefabType = data.prefabType or data.pType,
         materialType = data.materialType,
+        prefabType = data.prefabType or data.pType,
         editTypeStr = data.editTypeStr,
+        colorId = data.colorId,
         isOwner = data.isOwner,
+        canEditor = data.canEditor,
+        noDelete = data.noDelete,
         resourceStatus = data.resourceStatus or data.Status,
+        serverId = data.serverId,
+        uploadVersion = data.uploadVersion,
+        resourceIcon = data.resourceIcon,
+        urlIcon = data.urlIcon,
         sourceId = data.sourceId,
         uniqueID = data.uniqueID,
         source = source,
@@ -563,12 +570,12 @@ MiniWorldMCP.register('create_config_asset', with_session(function(args)
 
     local kind = args.asset_kind
     if not kind or kind == "" then
-        return make_error("asset_kind required")
+        return make_error("asset_kind required", "INVALID_PARAMS")
     end
 
     local assetTypeId, assetTypeName, defaultFolderIdx = AssetTypeId(kind)
     if not assetTypeId then
-        return make_error(assetTypeName)
+        return make_error(assetTypeName, "INVALID_PARAMS")
     end
 
     local data, buildErr, buildErrCode = BuildAssetData(kind, args)
@@ -630,7 +637,7 @@ MiniWorldMCP.register('create_material_asset', with_session(function(args)
     if not assetTypeId then return make_error(assetTypeName) end
 
     local materialType, materialErr = ResolveMaterialType(args.material_kind)
-    if not materialType then return make_error(materialErr) end
+    if not materialType then return make_error(materialErr, "INVALID_PARAMS") end
 
     local server, serverErr = GetResourceServerV3()
     if not server then return make_error(serverErr) end

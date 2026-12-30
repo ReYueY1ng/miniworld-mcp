@@ -83,10 +83,10 @@ g_http_root_map = fix(g_http_root_map)
 **直接子节点** `VisualCodeMainViewAutoGen`（path `7`，33 个子节点），`stageLayer` / `AddTemplate` /
 `AddEventBtn` / `BlockRootNode` / `scriptEdit` / `attributeRoot` 全在 FGUI 树里。
 
-之前看到「打开后没有任何新节点」的真正原因是**点错了对象**：`ui_hit` 落在 `btn_vscode` 的图标子节点上，
-事件没到按钮本身，视图没被创建。按 ref 直接 `ui_act click`（`3/15/1/0`）之后视图立刻出现。
+之前看到「打开后没有任何新节点」的真正原因是**点错了对象**：`fgui action=hit` 落在 `btn_vscode` 的图标子节点上，
+事件没到按钮本身，视图没被创建。按 ref 直接 `fgui action=act op="click"`（`3/15/1/0`）之后视图立刻出现。
 
-所以这一层完全能用 ui-agent 驱动，实测（全程 `ui_act`，没有 X11 点击）：
+所以这一层完全能用 fgui facade 驱动，实测（全程 `fgui action=act`，没有 X11 点击）：
 
 | 动作 | 结果 |
 |---|---|
@@ -98,8 +98,8 @@ g_http_root_map = fix(g_http_root_map)
 
 截图里看到的是渲染结果，FGUI 树里能读到的就是同一套对象；截图只用于给人看。
 
-`ui_shot scope="screen"` 只截 3D 帧（不含 FGUI）；`scope="ui"` 只截 FGUI。整窗证据用 `mwctl shot`。
-要带 UI 的整窗证据用 `mwctl shot`（X11 抓窗）。
+`fgui action=shot scope="screen" hide_ui=true` 截不含 FGUI 的帧；默认 `scope="ui"`/`screen` 截带 UI 的合成帧。
+整窗证据用 `mwctl shot`（X11 抓窗）。
 
 ## 触发器里实际做出来的东西
 

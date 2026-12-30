@@ -2,9 +2,9 @@
 
 本文档描述 miniworld-mcp 服务器的集成工具设计。
 
-## 2.1 工具面
+## 工具面（3.2.0）
 
-3.2.0 的 `tools/list` 总计 **42 个工具**：30 个 action/kind 门面加 12 个独立工具。底层仍注册 **70 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.2.0 的 `tools/list` 总计 **44 个工具**：30 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **76 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -105,7 +105,7 @@ end
 
 ---
 
-## 原生工具列表（70 个）
+## 原生工具列表（76 个）
 
 ### 1. 查询工具（5 个）
 
@@ -1463,23 +1463,27 @@ end
 ---
 
 #### `delete_resource`
-删除非 prefab 地图资源。
+删除非 prefab 地图资源；`asset_kind` 可显式指定 `resource`/`ai_tree`/`ui_template`/`table_var`（`delete_asset` 的 kind 选择器会自动注入），资源索引未命中时也会按 UUID 尝试解析 AI 树、UI 用户模板和表变量。
 
 | 参数 | 类型 | 必填/可选 | 描述 |
 |------|------|-----------|------|
-| `uuid` | string | 必填 | 资源 UUID |
+| `uuid` | string | 必填 | 资源 UUID；AI 树/UI 模板/表变量分别为 tree_uuid/template_id/变量 id |
+| `confirm` | boolean | 必填 | 必须为 true |
 | `allow_prefab` | boolean | 可选 | 允许删除 prefab（默认 false，prefab 用 delete_prefab） |
 | `safe_name_prefix` | string | 可选 | 安全守卫：资源名必须以此前缀开头 |
+| `asset_kind` | string | 可选 | 资源类型：resource/ai_tree/ui_template/table_var |
+| `owid` / `libdir` | integer/string | 可选 | AI 树解析/删除时使用 |
 
 **输出格式：**
 ```json
 {
   "deleted": true,
+  "kind": "resource",
   "resource": { "uuid": "res-1", "name": "材质A", "assetType": "MATERIAL" }
 }
 ```
 
-**实现：** `UGCMapResourceMgr:DeleteAsset` 按所有别名清理地图资源，并删除 `ResourceDataMgr` 中匹配别名的全部重复行；prefab 同步删除 `ScenePrefabMgr` 与磁盘文件，UI 工程调用 `UIEditorModelManager:delModOrMapModel`/`UIObjectMgr:DeleteUIProject` 并清理 `customui/userdefault/<uiid>`，AI 树调用 `AIProjectManager:DeleteProject` 并清理 `CustomAI/<uuid>`。
+**实现：** `UGCMapResourceMgr:DeleteAsset` 按所有别名清理地图资源，并删除 `ResourceDataMgr` 中匹配别名的全部重复行；prefab 同步删除 `ScenePrefabMgr` 与磁盘文件，UI 工程调用 `UIEditorModelManager:delModOrMapModel`/`UIObjectMgr:DeleteUIProject` 并清理 `customui/userdefault/<uiid>`，UI 模板调用 `UIEditorModelManager:delTemplateModel` 并清理 `customui/template_user/<template_id>`，AI 树调用 `AIProjectManager:DeleteProject` 并清理 `CustomAI/<uuid>`，表变量调用 `VarMgr:DelVar`。
 
 ---
 
@@ -1909,7 +1913,43 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 
 ---
 
-### 16. 触发器编辑工具（7 个）
+### 16. 导入导出工具（3 个）
+
+#### `import_prefab_tree`
+从 `get_prefab_tree` 返回的 `result.tree` 序列化表新建 prefab 并保存（会剥离节点 uuid，生成新 uuid）。
+
+| 参数 | 类型 | 必填/可选 | 描述 |
+|------|------|-----------|------|
+| `tree` | object | 必填 | 序列化 prefab 表（含 `root`） |
+| `name` | string | 可选 | 新 prefab 显示名 |
+| `owid` | int | 可选 | 所属地图 id |
+| `libdir` | string | 可选 | 显式 lib 目录 |
+
+**输出格式：**
+```json
+{ "prefab": { "uuid": "...", "name": "..." }, "created": true, "saved": true }
+```
+
+#### `export_ai_tree_table`
+返回 AI 工程的原始序列化表（`AIProject:ToTable`），供 `asset_io` 导出。
+
+| 参数 | 类型 | 必填/可选 | 描述 |
+|------|------|-----------|------|
+| `tree_uuid` | string | 必填 | AI 树 uuid |
+| `owid` | int | 可选 | 所属地图 id |
+| `libdir` | string | 可选 | 显式 AI 库目录 |
+
+#### `import_ai_tree_table`
+从 `export_ai_tree_table` 返回的 `table` 新建 AI 工程。
+
+| 参数 | 类型 | 必填/可选 | 描述 |
+|------|------|-----------|------|
+| `table` | object | 必填 | AI 序列化工程表 |
+| `name` | string | 可选 | 新 AI 工程显示名 |
+| `owid` | int | 可选 | 所属地图 id |
+| `libdir` | string | 可选 | 显式 AI 库目录 |
+
+### 17. 触发器编辑工具（7 个）
 
 门面 `trigger` 用 `action` 选择下列 handler；它们直接读写 VisualCode 工作区的
 触发器积木图（`workspace.topBlockDB`），并在编辑页打开时重建页面。
@@ -1949,7 +1989,7 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 
 ## 原生工具统计
 
-这张表只统计底层原生 handler，所以合计是 70。底层 handler 共 138 个（70 原生加 68 桥接）；对外 `tools/list` 暴露 42 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
+这张表只统计底层原生 handler，所以合计是 76。底层 handler 共 144 个（76 原生加 68 桥接）；对外 `tools/list` 暴露 44 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
 
 | 分类 | 工具数 |
 |------|--------|
@@ -1968,8 +2008,9 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 蓝图 | 2 |
 | 代码执行 | 2 |
 | 触发器编辑 | 7 |
+| 导入导出 | 3 |
 | 其他 | 1 |
-| **原生工具总计** | **70** |
+| **原生工具总计** | **76** |
 
 ---
 

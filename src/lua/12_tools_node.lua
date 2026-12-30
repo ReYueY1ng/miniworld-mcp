@@ -14,6 +14,10 @@ local WalkPrefab = M.WalkPrefab
 local with_session = M.with_session
 local Resolver = M.Resolver
 
+local function mark_prefab_dirty(prefab)
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
+end
+
 MiniWorldMCP.register('add_node', with_session(function(args)
     args = args or {}
 
@@ -21,16 +25,27 @@ MiniWorldMCP.register('add_node', with_session(function(args)
     if not prefab then return make_error(err, error_code_for(err)) end
 
     local parent = nil
+    local parentSelector = args.parent_uuid or args.parent_path or args.parent_index or args.parent_name
     if prefab.root then
-        if not args.parent_uuid or args.parent_uuid == "" then
-            return make_error("prefab already has a root; parent_uuid required", "INVALID_PARAMS")
+        if parentSelector == nil or parentSelector == "" then
+            return make_error(
+                "prefab already has a root; parent_uuid/parent_path/parent_index/parent_name required",
+                "INVALID_PARAMS")
         end
-        parent = Resolver.FindNodeByUUID(prefab, args.parent_uuid)
+        local parentArgs = {
+            node_uuid = args.parent_uuid,
+            node_path = args.parent_path,
+            node_index = args.parent_index,
+            node_name = args.parent_name,
+        }
+        local parentErr
+        parent, parentErr = Resolver.ResolveNodeSelector(prefab, parentArgs)
         if not parent then
-            return make_error("parent_uuid not found in prefab: " .. tostring(args.parent_uuid), "NOT_FOUND")
+            return make_error(parentErr or ("parent not found in prefab: " .. tostring(parentSelector)),
+                "NOT_FOUND")
         end
-    elseif args.parent_uuid and args.parent_uuid ~= "" then
-        return make_error("prefab has no root yet; omit parent_uuid to create the root node", "INVALID_PARAMS")
+    elseif parentSelector ~= nil and parentSelector ~= "" then
+        return make_error("prefab has no root yet; omit parent selectors to create the root node", "INVALID_PARAMS")
     end
 
     local nodeType = args.node_type or "emptynode"
@@ -42,6 +57,7 @@ MiniWorldMCP.register('add_node', with_session(function(args)
     if args.name and args.name ~= "" then
         node:SetName(args.name)
     end
+    mark_prefab_dirty(prefab)
 
     return make_success({
         node = Resolver.NodeMeta(node),
@@ -57,9 +73,9 @@ MiniWorldMCP.register('remove_node', with_session(function(args)
     local prefab, err = Resolver.ResolvePrefab(args)
     if not prefab then return make_error(err, error_code_for(err)) end
 
-    local node = Resolver.FindNodeByUUID(prefab, args.node_uuid)
+    local node, nodeErr = Resolver.ResolveNodeSelector(prefab, args)
     if not node then
-        return make_error("node_uuid not found: " .. tostring(args.node_uuid), "NOT_FOUND")
+        return make_error(nodeErr or ("node not found: " .. tostring(args.node_uuid)), "NOT_FOUND")
     end
 
     local wasRoot = prefab.root == node
@@ -71,11 +87,12 @@ MiniWorldMCP.register('remove_node', with_session(function(args)
     if wasRoot then
         prefab.root = nil
     end
+    mark_prefab_dirty(prefab)
 
     return make_success({
         removed = true,
         was_root = wasRoot,
-        node_uuid = args.node_uuid,
+        node_uuid = node.uuid or args.node_uuid,
     })
 end))
 
@@ -101,9 +118,9 @@ MiniWorldMCP.register('update_node', with_session(function(args)
     local prefab, err = Resolver.ResolvePrefab(args)
     if not prefab then return make_error(err, error_code_for(err)) end
 
-    local node = Resolver.FindNodeByUUID(prefab, args.node_uuid)
+    local node, nodeErr = Resolver.ResolveNodeSelector(prefab, args)
     if not node then
-        return make_error("node_uuid not found: " .. tostring(args.node_uuid), "NOT_FOUND")
+        return make_error(nodeErr or ("node not found: " .. tostring(args.node_uuid)), "NOT_FOUND")
     end
 
     local applied = {}
@@ -121,13 +138,33 @@ MiniWorldMCP.register('update_node', with_session(function(args)
     -- Transform (set_transform) — auto-create Transform if missing
     local hasTransform = args.position ~= nil or args.rotation ~= nil or args.scale ~= nil
     if hasTransform then
+        local function validate_vector(axis, value)
+            if value == nil then return nil end
+            if type(value) ~= "table" or #value < 3 then
+                return axis .. " must be [x, y, z] with 3 finite numbers"
+            end
+            for index = 1, 3 do
+                local number = value[index]
+                if type(number) ~= "number" or number ~= number
+                    or number == math.huge or number == -math.huge then
+                    return axis .. " must contain 3 finite numbers"
+                end
+            end
+            return nil
+        end
+        for _, axis in ipairs({ "position", "rotation", "scale" }) do
+            local vectorError = validate_vector(axis, args[axis])
+            if vectorError then
+                return make_error(vectorError, "INVALID_PARAMS")
+            end
+        end
         if not node:GetComponentByName("Transform") then
             node:CreateComponent("Transform")
         end
 
         local function apply(axis, fn)
             local v = args[axis]
-            if type(v) == "table" and #v >= 3 then
+            if v ~= nil then
                 fn(node, v[1], v[2], v[3])
                 applied[axis] = { v[1], v[2], v[3] }
             end
@@ -138,6 +175,7 @@ MiniWorldMCP.register('update_node', with_session(function(args)
         apply("scale", node.SetScale)
     end
 
+    mark_prefab_dirty(prefab)
     return make_success({
         node = Resolver.NodeMeta(node),
         applied = applied,

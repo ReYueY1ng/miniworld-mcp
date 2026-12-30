@@ -27,6 +27,7 @@ GLOBAL_EXEC_ENV = "MINIWORLD_MCP_ALLOW_GLOBAL_EXEC"
 
 _settings_cache: Any = None
 _key_input_cache: Any = None
+_workspace_cache: Any = None
 
 
 def _settings() -> Any:
@@ -48,7 +49,7 @@ class Target:
 
     tool: str
     required: tuple[str, ...] = ()
-    inject: tuple[tuple[str, str], ...] = ()
+    inject: tuple[tuple[str, Any], ...] = ()
     drop: tuple[str, ...] = ()
 
 
@@ -117,7 +118,8 @@ FACADES: tuple[Facade, ...] = (
         name="create_prefab",
         description=(
             "Create a prefab. source=empty|template|block|item|object|official selects the "
-            "native factory; source=preset is handled by the preset facade."
+            "native factory; source=preset is handled by the preset facade; source=file "
+            "imports a serialized tree (get_prefab_tree result.tree)."
         ),
         selector="source",
         targets=(
@@ -127,6 +129,7 @@ FACADES: tuple[Facade, ...] = (
             ("item", Target("create_item_prefab")),
             ("object", Target("create_object_prefab")),
             ("official", Target("create_official_prefab_copy")),
+            ("file", Target("import_prefab_tree")),
         ),
     ),
     Facade(
@@ -168,14 +171,19 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="prefab_session",
         description=(
-            "Prefab lifecycle: action=open|save|close. open refuses a missing uuid with "
-            "NOT_FOUND before the official open tool runs."
+            "Prefab lifecycle: action=open|save|close|refresh|sync|open_editor. "
+            "open and close refuse a missing uuid with NOT_FOUND before the official "
+            "tool runs. refresh/sync rescan disk and merge the live in-game editor "
+            "objects; open_editor opens the prefab in the in-game editor."
         ),
         selector="action",
         targets=(
             ("open", Target("open_prefab")),
             ("save", Target("save_prefab")),
             ("close", Target("close_prefab", drop=("uuid",))),
+            ("refresh", Target("refresh_prefab_lib")),
+            ("sync", Target("refresh_prefab_lib")),
+            ("open_editor", Target("open_prefab_editor", required=("uuid",))),
         ),
     ),
     Facade(
@@ -220,11 +228,48 @@ FACADES: tuple[Facade, ...] = (
     ),
     Facade(
         name="component_code",
-        description="Script/trigger component source: action=get|save.",
+        description=(
+            "Script/trigger component source: action=get|save. save accepts file=<host path> "
+            "instead of content; get accepts output_file=<host path> plus confirm=true to write "
+            "the source to a local file and return path/bytes/sha256."
+        ),
         selector="action",
         targets=(
-            ("get", Target("get_component_code")),
-            ("save", Target("save_component_code")),
+            (
+                "get",
+                Target("get_component_code", drop=("file", "output_file", "confirm")),
+            ),
+            (
+                "save",
+                Target("save_component_code", drop=("file", "output_file", "confirm")),
+            ),
+        ),
+        extra=(
+            (
+                "file",
+                {
+                    "type": "string",
+                    "description": (
+                        "Host file to read Lua source from (save only); replaces content."
+                    ),
+                },
+            ),
+            (
+                "output_file",
+                {
+                    "type": "string",
+                    "description": (
+                        "Host file to write fetched source to (get only); needs confirm=true."
+                    ),
+                },
+            ),
+            (
+                "confirm",
+                {
+                    "type": "boolean",
+                    "description": "Must be true when output_file is supplied.",
+                },
+            ),
         ),
     ),
     Facade(
@@ -242,7 +287,9 @@ FACADES: tuple[Facade, ...] = (
         name="delete_asset",
         description=(
             "Delete an asset, node, component or UI node. "
-            "kind=prefab|resource|skill|timeline|node|component|ui_node. "
+            "kind=prefab|resource|skill|timeline|ai_tree|ui_project|ui_template|"
+            "table_var|node|component|ui_node. "
+            "kind=ui_template also recognises a UI project, but prefer kind=ui_project. "
             "One code path so the lib, the resource index and the open session "
             "are cleaned together."
         ),
@@ -252,6 +299,10 @@ FACADES: tuple[Facade, ...] = (
             ("resource", Target("delete_resource")),
             ("skill", Target("delete_skill_bundle")),
             ("timeline", Target("delete_timeline_asset")),
+            ("ai_tree", Target("delete_resource", inject=(("asset_kind", "ai_tree"),))),
+            ("ui_project", Target("delete_resource", inject=(("asset_kind", "ui_project"),))),
+            ("ui_template", Target("delete_resource", inject=(("asset_kind", "ui_template"),))),
+            ("table_var", Target("delete_resource", inject=(("asset_kind", "table_var"),))),
             ("node", Target("remove_node")),
             ("component", Target("remove_component")),
             ("ui_node", Target("remove_ui_node", required=("confirm",))),
@@ -283,15 +334,21 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="ui_project",
         description=(
-            "UI projects: action=create|open|save|close|save_template. "
+            "UI projects: action=create|open|open_editor|list|save|close|save_template. "
             "close waits for the async model close and closes an open editor "
             "window before releasing the resident model; open reloads a closed "
-            "project for further editing."
+            "project for further editing; open_editor also shows the in-game editor; "
+            "list enumerates known UI projects."
         ),
         selector="action",
         targets=(
             ("create", Target("create_ui_project")),
             ("open", Target("open_ui_project")),
+            (
+                "open_editor",
+                Target("open_ui_project", required=("uiid",), inject=(("open_editor", True),)),
+            ),
+            ("list", Target("list_ui_projects")),
             ("save", Target("save_ui_project")),
             ("close", Target("close_ui_project")),
             ("save_template", Target("create_ui_template_from_node")),
@@ -326,21 +383,22 @@ FACADES: tuple[Facade, ...] = (
         selector="section",
         targets=(
             ("component", Target("list_component_types")),
-            ("scene_data", Target("list_scene_data_types")),
-            ("ui_type", Target("list_ui_component_types")),
+            ("scene_data", Target("list_scene_data_types", drop=("limit", "offset"))),
+            ("ui_type", Target("list_ui_component_types", drop=("limit", "offset"))),
             ("ui_image", Target("list_ui_images")),
             ("ai_node", Target("list_ai_node_types")),
-            ("timeline_node", Target("list_timeline_node_types")),
+            ("timeline_node", Target("list_timeline_node_types", drop=("limit", "offset"))),
         ),
     ),
     Facade(
         name="ai_tree",
         description=(
-            "AI behaviour trees: action=create|init|list|get|save|finalize|arrange. "
+            "AI behaviour trees: action=create|init|list|get|save|finalize|arrange|"
+            "export_table|import_table. "
             "create defaults to a headless project; finalize runs headless_exact layout "
             "and persists by default (pass save=false to leave it dirty); arrange uses "
             "the open editor canvas and falls back to headless finalize when the tree is "
-            "not open. save auto-finalizes an unfinalized MCP-generated tree."
+            "not open. export_table/import_table move the raw AI project table."
         ),
         selector="action",
         targets=(
@@ -351,6 +409,8 @@ FACADES: tuple[Facade, ...] = (
             ("save", Target("save_ai_tree")),
             ("finalize", Target("finalize_ai_tree")),
             ("arrange", Target("arrange_ai_tree")),
+            ("export_table", Target("export_ai_tree_table")),
+            ("import_table", Target("import_ai_tree_table")),
         ),
     ),
     Facade(
@@ -379,8 +439,9 @@ FACADES: tuple[Facade, ...] = (
         name="ai_blackboard",
         description=(
             "AI blackboard variables: action=create|list|update|delete. "
-            "var_type accepts a numeric AIDefine.VarDatacfg key (1005 number, "
-            "1010 string, 1014 bool, ...) or a type name."
+            "create requires expected_revision (from ai_tree get/list); update and "
+            "delete also take expected_revision. var_type accepts a numeric "
+            "AIDefine.VarDatacfg key (1005 number, 1010 string, 1014 bool, ...) or a type name."
         ),
         selector="action",
         targets=(
@@ -449,20 +510,28 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="exec_lua",
         description=(
-            "Execute Lua. mode=ugc runs inside the UGC sandbox; mode=global runs in _G with "
-            "io/os/debug available (equivalent to a shell on the game host) and is disabled "
-            "unless MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1; it also requires confirm=true."
+            "Execute Lua. Pass code=<Lua source> or file=<host path> (read from file_roots). "
+            "mode=ugc runs inside the UGC sandbox; mode=global runs in _G with io/os/debug "
+            "available (equivalent to a shell on the game host) and is disabled unless "
+            "MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1; it also requires confirm=true."
         ),
         selector="mode",
         extra=(
+            (
+                "file",
+                {
+                    "type": "string",
+                    "description": "Host file to read the Lua chunk from; replaces code.",
+                },
+            ),
             (
                 "confirm",
                 {"type": "boolean", "description": "Must be true for mode=global."},
             ),
         ),
         targets=(
-            ("ugc", Target("exec_ugc_code", drop=("confirm",))),
-            ("global", Target("exec_code", drop=("confirm",))),
+            ("ugc", Target("exec_ugc_code", drop=("confirm", "file"))),
+            ("global", Target("exec_code", drop=("confirm", "file"))),
         ),
     ),
     Facade(
@@ -479,7 +548,8 @@ FACADES: tuple[Facade, ...] = (
         description=(
             "Live FairyGUI control. action=session|snapshot|find|hit|act|wait|shot|events|"
             "screen|probe|key selects the runtime tool; refs come from action=snapshot/find "
-            "and are validated on every action. shot returns an image block by default "
+            "and are validated on every action. act op=click|set|focus|scroll|back|invoke|emit "
+            "(default click); shot returns an image block by default "
             "(inline=false keeps the path envelope). action=key sends in-game keyboard "
             "input (key/keys/text, via=engine|win_post_message|lua): engine feeds a "
             "synthetic Rainbow::InputEvent to ClientCurGame:OnInputEvent; "
@@ -752,6 +822,37 @@ def build_facades(
                 props, defs, required = _native_properties(td, schema_fn, unset, script_source_type)
             else:
                 props, defs, required = _bridged_properties(td)
+            if facade.name == "list_editor_catalog" and "limit" not in props:
+                # The target has no native limit; the facade slices its result
+                # below so every catalog section accepts the same parameter.
+                props = dict(props)
+                props["limit"] = {
+                    "type": "integer",
+                    "description": "Max entries to return (1-1000).",
+                }
+            if facade.name == "list_editor_catalog" and "offset" not in props:
+                props = dict(props)
+                props["offset"] = {
+                    "type": "integer",
+                    "description": "Zero-based offset into the catalog list.",
+                }
+            if (
+                facade.name == "ai_blackboard"
+                and selector in {"create", "update"}
+                and isinstance(props.get("var_type"), dict)
+            ):
+                # The official target only declares an integer key; the Lua
+                # bridge normalizes documented type names (number/string/bool).
+                # Keep per-target validation in sync with the advertised facade
+                # so a name reaches the bridge instead of being refused here.
+                props = dict(props)
+                props["var_type"] = {
+                    "anyOf": [{"type": "integer"}, {"type": "string"}],
+                    "description": (
+                        "AIDefine.VarDatacfg key (1005=number, 1010=string, 1014=bool) "
+                        "or a type name (number, string, bool, ...)."
+                    ),
+                }
             resolved[selector] = {
                 "target": target.tool,
                 "required": required,
@@ -878,6 +979,20 @@ def _key_input() -> Any:
     return _key_input_cache
 
 
+def _workspace() -> Any:
+    """Load the host-side workspace file module next to this file."""
+    global _workspace_cache
+    if _workspace_cache is None:
+        path = Path(__file__).with_name("workspace.py")
+        spec = importlib.util.spec_from_file_location("miniworld_mcp_workspace", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _workspace_cache = module
+    return _workspace_cache
+
+
 def _json_kind(value: Any) -> str:
     if value is None:
         return "null"
@@ -998,6 +1113,39 @@ def _validate_target_payload(entry: dict[str, Any], payload: dict[str, Any]) -> 
     return problems
 
 
+def _limit_catalog_result(
+    result: dict[str, Any],
+    limit: int | None,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Apply facade-level limit/offset to catalog sections without native paging."""
+    body = result.get("result")
+    if not isinstance(body, dict):
+        return result
+    start = max(0, int(offset or 0))
+    clamped = None if limit is None else max(1, min(int(limit), 1000))
+    for key in ("types", "node_types", "components", "images", "nodes"):
+        items = body.get(key)
+        if not isinstance(items, list):
+            continue
+        total = body.get("total")
+        if not isinstance(total, int) or isinstance(total, bool):
+            total = len(items)
+        end = len(items) if clamped is None else start + clamped
+        sliced = items[start:end]
+        updated_body = dict(body)
+        updated_body[key] = sliced
+        updated_body["returned"] = len(sliced)
+        updated_body["offset"] = start
+        updated_body["total"] = total
+        if clamped is not None:
+            updated_body["limit"] = clamped
+        updated = dict(result)
+        updated["result"] = updated_body
+        return updated
+    return result
+
+
 def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
     """Build an async handler with an inspectable signature for FastMCP."""
     import time
@@ -1078,6 +1226,107 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             )
 
         payload: dict[str, Any] = {}
+        file_meta: dict[str, Any] | None = None
+        output_target: str | None = None
+        if facade.name in {"component_code", "exec_lua"}:
+            workspace = _workspace()
+            kwargs = dict(kwargs)
+            file_arg = kwargs.get("file")
+            output_arg = kwargs.get("output_file")
+            if facade.name == "component_code":
+                if selector == "save":
+                    if output_arg is not None:
+                        return _refuse(
+                            finish,
+                            rm,
+                            facade,
+                            {facade.selector: selector, **kwargs},
+                            "output_file is only valid with action=get",
+                        )
+                    if file_arg is not None:
+                        if kwargs.get("content") is not None:
+                            return _refuse(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                "pass either content or file, not both",
+                            )
+                        try:
+                            loaded = workspace.read_text(file_arg)
+                        except workspace.WorkspaceError as exc:
+                            return _fail(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                exc.code,
+                                exc.message,
+                            )
+                        kwargs["content"] = loaded["content"]
+                        file_meta = {
+                            "source_file": loaded["path"],
+                            "content_bytes": loaded["bytes"],
+                            "content_sha256": loaded["sha256"],
+                        }
+                else:
+                    if file_arg is not None:
+                        return _refuse(
+                            finish,
+                            rm,
+                            facade,
+                            {facade.selector: selector, **kwargs},
+                            "file is only valid with action=save",
+                        )
+                    if output_arg is not None:
+                        if kwargs.get("confirm") is not True:
+                            return _fail(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                "CONFIRM_REQUIRED",
+                                "component_code get output_file requires confirm=true",
+                            )
+                        try:
+                            workspace.check_writable(output_arg)
+                        except workspace.WorkspaceError as exc:
+                            return _fail(
+                                finish,
+                                rm,
+                                facade,
+                                {facade.selector: selector, **kwargs},
+                                exc.code,
+                                exc.message,
+                            )
+                        output_target = output_arg
+            elif file_arg is not None:
+                if kwargs.get("code") is not None:
+                    return _refuse(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        "pass either code or file, not both",
+                    )
+                try:
+                    loaded = workspace.read_text(file_arg)
+                except workspace.WorkspaceError as exc:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        exc.code,
+                        exc.message,
+                    )
+                kwargs["code"] = loaded["content"]
+                file_meta = {
+                    "source_file": loaded["path"],
+                    "content_bytes": loaded["bytes"],
+                    "content_sha256": loaded["sha256"],
+                }
+
         for key, value in kwargs.items():
             if value is not None and key not in entry["drop"]:
                 payload[key] = value
@@ -1095,14 +1344,61 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                 f"unknown parameter for {selector}: {', '.join(unknown)}",
             )
 
+        if facade.name == "delete_asset" and kwargs.get("confirm") is not True:
+            return _fail(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "CONFIRM_REQUIRED",
+                "confirm=true is required for delete_asset",
+            )
+        requested_limit = kwargs.get("limit")
+        if (
+            facade.name == "list_editor_catalog"
+            and selector in {"scene_data", "ui_type", "timeline_node"}
+            and requested_limit is not None
+            and (isinstance(requested_limit, bool) or not isinstance(requested_limit, int))
+        ):
+            return _refuse(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "limit must be an integer",
+            )
+
+        requested_offset = kwargs.get("offset")
+        if (
+            facade.name == "list_editor_catalog"
+            and requested_offset is not None
+            and (
+                isinstance(requested_offset, bool)
+                or not isinstance(requested_offset, int)
+                or requested_offset < 0
+            )
+        ):
+            return _refuse(
+                finish,
+                rm,
+                facade,
+                {facade.selector: selector, **kwargs},
+                "offset must be a non-negative integer",
+            )
+
         for name in (*entry["required"], *entry["extra_required"]):
             if payload.get(name) is None:
+                message = f"{name} required"
+                if facade.name == "component_code" and name == "content":
+                    message = "content or file required"
+                elif facade.name == "exec_lua" and name == "code":
+                    message = "code or file required"
                 return _refuse(
                     finish,
                     rm,
                     facade,
                     {facade.selector: selector, **kwargs},
-                    f"{name} required",
+                    message,
                 )
 
         for name, spec in entry["properties"].items():
@@ -1145,28 +1441,30 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                     "exec_lua mode=global requires confirm=true",
                 )
 
-        if facade.name == "prefab_session" and selector == "open":
-            probe = await rm.send_event(
-                "wait_prefab_saved",
-                {"uuid": payload.get("uuid")},
-                timeout=10.0,
-                mutating=False,
-            )
-            # Only a *successful* probe that says the prefab is not in
-            # ScenePrefabMgr may be reported as NOT_FOUND.  A timeout or a
-            # disconnect is a transport failure, not a missing prefab, so it
-            # falls through to open_prefab and keeps its own error.
-            if isinstance(probe, dict) and probe.get("success") is True:
-                body = probe.get("result") if isinstance(probe.get("result"), dict) else {}
-                if body.get("memory_ready") is False:
-                    return _fail(
-                        finish,
-                        rm,
-                        facade,
-                        {facade.selector: selector, **kwargs},
-                        "NOT_FOUND",
-                        f"prefab not found: {payload.get('uuid')}",
-                    )
+        if facade.name == "prefab_session" and selector in {"open", "close"}:
+            probe_uuid = payload.get("uuid") or kwargs.get("uuid")
+            if probe_uuid:
+                probe = await rm.send_event(
+                    "wait_prefab_saved",
+                    {"uuid": probe_uuid},
+                    timeout=10.0,
+                    mutating=False,
+                )
+                # Only a *successful* probe that says the prefab is not in
+                # ScenePrefabMgr may be reported as NOT_FOUND.  A timeout or a
+                # disconnect is a transport failure, not a missing prefab, so it
+                # falls through to the target and keeps its own error.
+                if isinstance(probe, dict) and probe.get("success") is True:
+                    body = probe.get("result") if isinstance(probe.get("result"), dict) else {}
+                    if body.get("memory_ready") is False:
+                        return _fail(
+                            finish,
+                            rm,
+                            facade,
+                            {facade.selector: selector, **kwargs},
+                            "NOT_FOUND",
+                            f"prefab not found: {probe_uuid}",
+                        )
 
         started = time.perf_counter()
         try:
@@ -1196,19 +1494,25 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             and _is_not_found(result)
             and payload.get("uuid")
         ):
-            result = await rm.send_event(
+            original = result
+            fallback = await rm.send_event(
                 "delete_resource",
                 {
                     "uuid": payload["uuid"],
                     "confirm": True,
                     "allow_prefab": True,
+                    "_prefab_only": True,
                 },
                 timeout=float(entry["timeout"]),
                 mutating=True,
             )
-            if isinstance(result, dict) and result.get("success") is True:
-                result = dict(result)
+            if isinstance(fallback, dict) and fallback.get("success") is True:
+                result = dict(fallback)
                 result["fallback"] = "delete_resource"
+            else:
+                # Keep the original prefab NOT_FOUND when the resource fallback
+                # refuses (for example because the uuid is a SCRIPT, not PREFAB).
+                result = original
 
         if (
             facade.name == "ai_tree"
@@ -1231,7 +1535,21 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
             if isinstance(finalized, dict) and finalized.get("success") is True:
                 result = finalized
 
-        if facade.name == "init" and isinstance(result, dict) and result.get("success") is True:
+        if (
+            facade.name == "list_editor_catalog"
+            and selector in {"scene_data", "ui_type", "timeline_node"}
+            and isinstance(result, dict)
+            and result.get("success") is True
+            and (kwargs.get("limit") is not None or kwargs.get("offset") is not None)
+        ):
+            result = _limit_catalog_result(result, kwargs.get("limit"), kwargs.get("offset") or 0)
+
+        if (
+            facade.name == "init"
+            and selector != "prefab"
+            and isinstance(result, dict)
+            and result.get("success") is True
+        ):
             body = result.get("result")
             if isinstance(body, dict) and (
                 body.get("partial") is True
@@ -1252,8 +1570,70 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                     f"session initialization failed: {detail}",
                 )
 
+        if (
+            facade.name == "accept"
+            and selector == "ai_tree"
+            and isinstance(result, dict)
+            and result.get("success") is True
+        ):
+            body = result.get("result")
+            if isinstance(body, dict) and body.get("accepted") is False:
+                reason = body.get("reason")
+                if reason == "project_is_dirty":
+                    updated = dict(result)
+                    body_copy = dict(body)
+                    body_copy.setdefault("next_action", "finalize")
+                    body_copy.setdefault(
+                        "hint",
+                        "The AI tree has unsaved changes; call ai_tree action=finalize "
+                        "to layout and persist, then accept again.",
+                    )
+                    updated["result"] = body_copy
+                    result = updated
+
         if isinstance(result, dict) and result.get("success") is True:
             result = dict(result)
+            raw_body: Any = result.get("result")
+            if file_meta is not None and isinstance(raw_body, dict):
+                merged_body: Any = {**raw_body, **file_meta}
+                result["result"] = merged_body
+                raw_body = merged_body
+            if output_target is not None:
+                workspace = _workspace()
+                source_body: Any = raw_body
+                source: str | None = source_body if isinstance(source_body, str) else None
+                if (
+                    source is None
+                    and isinstance(source_body, dict)
+                    and isinstance(source_body.get("code"), str)
+                ):
+                    source = str(source_body["code"])
+                if source is None:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **payload},
+                        "EXEC_FAILED",
+                        "get_component_code returned no source text to write",
+                    )
+                try:
+                    written = workspace.write_text(output_target, source)
+                except workspace.WorkspaceError as exc:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **payload},
+                        exc.code,
+                        f"output_file write failed: {exc.message}",
+                    )
+                result["result"] = {
+                    "component_id": payload.get("component_id"),
+                    "output_file": written["path"],
+                    "bytes": written["bytes"],
+                    "sha256": written["sha256"],
+                }
             result["action"] = selector
             result["target_tool"] = result.get("fallback") or entry["target"]
         return finish(

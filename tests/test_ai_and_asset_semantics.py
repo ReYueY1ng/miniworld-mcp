@@ -164,9 +164,9 @@ def test_create_ai_tree_returns_tree_uuid_and_revision(client: SimpleNamespace) 
     assert tree.revision == 7
     assert tree.libdir == "data/w/CustomAI"
     assert [tree.next_actions[1], tree.next_actions[2], tree.next_actions[3]] == [
-        "init_ai_session",
-        "list_ai_node_types",
-        "get_ai_tree",
+        "ai_tree",
+        "list_editor_catalog",
+        "ai_node",
     ]
 
     created = client.lua.globals().PROJECT_CREATE
@@ -326,47 +326,46 @@ def test_create_script_component_attach_to_world_without_official_is_unavailable
     assert client.lua.globals().COMPONENTS_MGR.calls.add is None
 
 
-def test_create_ui_project_keep_open_skips_the_close(client: SimpleNamespace) -> None:
-    client.lua.execute(
-        "local mgr = { closed = 0 } "
-        "function mgr:addEditorModel() return 'ui-1' end "
-        "function mgr:getEditorModel(uiid) "
-        "  return { setProjectName = function(_self, name) UI_NAME = name end, "
-        "    saveProject = function(_self) end, "
-        "    getName = function(_self) return 'UI' end } "
-        "end "
-        "function mgr:closeEditorProject() self.closed = self.closed + 1 end "
-        "FAKE_ENGINE.instances['UIEditorModelManager'] = mgr"
-    )
-
-    kept = _dispatch(client, "create_ui_project", {"name": "Kept", "keep_open": True})
-    assert kept.success is True, kept.result
-    assert kept.result.ui_project.closed_after_create is False
-    assert client.lua.globals().FAKE_ENGINE.instances["UIEditorModelManager"].closed == 0
-
-    closed = _dispatch(client, "create_ui_project", {"name": "Closed"})
-    assert closed.success is True, closed.result
-    assert closed.result.ui_project.closed_after_create is True
-    assert client.lua.globals().FAKE_ENGINE.instances["UIEditorModelManager"].closed == 1
-
-
-def test_create_ui_project_template_delegates_to_official(client: SimpleNamespace) -> None:
+def test_create_ui_project_delegates_every_call_to_official(client: SimpleNamespace) -> None:
     client.lua.execute(
         "package.preload['luascript.ugc.mcp.tools.EditorProjectAssetTools'] = function() "
         " return { create_ui_project = { run = function(args) "
-        "   UI_TEMPLATE_ARGS = args "
-        "   return { ui_project = { uiid = 'templated' }, "
-        "     ui_template = { applied = true, template = args.template } } "
+        "   UI_CREATE_ARGS = args "
+        "   return { ui_project = { uiid = 'delegated-ui', name = args.name, "
+        "     assetType = 'PREFAB' }, resource_found = true } "
         " end } } end"
     )
 
-    result = _dispatch(client, "create_ui_project", {"name": "Shop", "template": "shop_panel"})
+    rejected = _dispatch(client, "create_ui_project", {"name": "Headless", "keep_open": True})
+    assert rejected.success is False, rejected.result
+    assert rejected.error.code == "INVALID_PARAMS"
+    assert client.lua.globals().UI_CREATE_ARGS is None
 
-    assert result.success is True, result.result
-    assert result.result.ui_template.applied is True
-    assert result.result.ui_template.template == "shop_panel"
-    forwarded = client.lua.globals().UI_TEMPLATE_ARGS
+    kept = _dispatch(
+        client,
+        "create_ui_project",
+        {"name": "Kept", "keep_open": True, "open_editor": True},
+    )
+    assert kept.success is True, kept.result
+    assert kept.result.ui_project.uiid == "delegated-ui"
+    assert kept.result.ui_project.assetType == "UI"
+    forwarded = client.lua.globals().UI_CREATE_ARGS
+    assert forwarded.name == "Kept"
+    assert forwarded.keep_open is True
+    assert forwarded.open_editor is True
+
+    templated = _dispatch(client, "create_ui_project", {"name": "Shop", "template": "shop_panel"})
+    assert templated.success is True, templated.result
+    forwarded = client.lua.globals().UI_CREATE_ARGS
     assert forwarded.template == "shop_panel"
+
+
+def test_create_ui_project_without_official_is_unavailable(client: SimpleNamespace) -> None:
+    result = _dispatch(client, "create_ui_project", {"name": "NoOfficial"})
+
+    assert result.success is False
+    assert result.error.code == "TOOL_UNAVAILABLE"
+    assert "EditorProjectAssetTools" in result.result
 
 
 def test_create_preset_batch_applies_name_prefix_and_allow_open_editor(
@@ -403,6 +402,64 @@ def test_create_preset_batch_applies_name_prefix_and_allow_open_editor(
     captured = client.lua.globals().CAPTURED[1]
     assert captured.name == "shop_block_cube"
     assert captured.open_editor is True
+
+
+def test_create_from_preset_applies_arrays_and_overrides(client: SimpleNamespace) -> None:
+    client.lua.execute(
+        "package.preload['luascript.ugc.mcp.tools.PrefabPresetDef'] = function() "
+        " return { Find = function(id) "
+        "   return { id = id, create = { tool = 'fake_create' }, root = { "
+        "     arrays = { { component = 'BlockEdit', property = 'arr', "
+        "       mode = 'replace', items = { { a = 1 }, { a = 2 } } } }, "
+        "     properties = { BlockEdit = { speed = 1 } } } } "
+        " end, List = function() return {} end } end"
+    )
+    client.lua.globals().MW = client.mw
+    client.lua.execute(
+        "ARRAY_OPS = {} "
+        "SET_PROPS = {} "
+        "REMOVED = {} "
+        "MW.register('fake_create', function(args) "
+        "  return { success = true, result = { prefab = { uuid = 'p-arr' } } } "
+        "end) "
+        "MW.register('list_nodes', function(args) "
+        "  return { success = true, result = { root_uuid = 'n-root' } } "
+        "end) "
+        "MW.register('remove_component', function(args) "
+        "  REMOVED[#REMOVED + 1] = args "
+        "  return { success = true, result = { removed = true } } "
+        "end) "
+        "MW.register('set_property', function(args) "
+        "  SET_PROPS[#SET_PROPS + 1] = args "
+        "  return { success = true, result = { applied = { property = args.property_name } } } "
+        "end) "
+        "MW.register('array_op', function(args) "
+        "  ARRAY_OPS[#ARRAY_OPS + 1] = args "
+        "  return { success = true, result = { array = { total = 2 } } } "
+        "end)"
+    )
+
+    result = client.mw.dispatch(
+        "create_from_preset",
+        client.lua.eval(
+            "{ preset_id = 'p-arrays', name = 'MyBlock', validate = false, save = false, "
+            "  overrides = { remove_components = { 'OldComp' }, "
+            "    arrays = { ['BlockEdit.arr'] = { { a = 9 } } } } }"
+        ),
+    )
+
+    assert result.success is True, result.result
+    assert result.result.arrays.ok == 3
+    assert result.result.arrays.failed == 0
+    array_ops = list(client.lua.globals().ARRAY_OPS.values())
+    actions = [op.action for op in array_ops]
+    assert actions[0] == "clear" and actions[-1] == "list"
+    assert any(op.value is not None and op.value.a == 9 for op in array_ops)
+    assert client.lua.globals().REMOVED[1].component_name == "OldComp"
+    assert client.lua.globals().REMOVED[1].confirm is True
+    properties = client.lua.globals().SET_PROPS.values()
+    block_props = [entry for entry in properties if entry.component_name == "BlockEdit"]
+    assert any(entry.property_name == "name" and entry.value == "MyBlock" for entry in block_props)
 
 
 # -- malformed input ---------------------------------------------------------

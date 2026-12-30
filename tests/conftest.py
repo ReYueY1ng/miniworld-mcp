@@ -11,6 +11,14 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def isolated_audit_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MINIWORLD_MCP_AUDIT_FILE", str(tmp_path / "audit.jsonl"))
+    monkeypatch.delenv("MINIWORLD_MCP_AUDIT_CONSOLE", raising=False)
+    monkeypatch.delenv("MWRC_MCP_AUDIT_FILE", raising=False)
+    monkeypatch.delenv("MWRC_MCP_AUDIT_CONSOLE", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def app_context(tmp_path: Path) -> Iterator[Any]:
     """Install a real ``mwrc.context.AppContext``: ``mwrc.api`` reads it globally."""
     # Standard harness setup, not plugin production code: the facade needs a live context.

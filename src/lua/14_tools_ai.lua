@@ -126,9 +126,9 @@ MiniWorldMCP.register('create_ai_tree', with_session(function(args)
     end
 
     local nextActions = {
-        "init_ai_session",
-        "list_ai_node_types",
-        "get_ai_tree",
+        "ai_tree",
+        "list_editor_catalog",
+        "ai_node",
     }
 
     return make_success({
@@ -151,5 +151,156 @@ MiniWorldMCP.register('create_ai_tree', with_session(function(args)
             next_actions = nextActions,
         },
         resource_found = resource ~= nil,
+    })
+end))
+
+local function ResolveAiProjectContext(args)
+    EnsureGlobals()
+
+    pcall(require, "miniui.module.ugc.aieditor.common.AIEditorInterface")
+    pcall(require, "miniui.module.ugc.aieditor.project.AIProjectManager")
+
+    local interface = GetInst and GetInst("AIEditorInterface")
+    local projectMgr = GetInst and GetInst("AIProjectManager")
+
+    if not projectMgr then
+        return nil, nil, interface, "AIProjectManager not available"
+    end
+
+    local uin = AccountManager and AccountManager.getUin and AccountManager:getUin()
+
+    if interface and interface.EnterWorld then
+        pcall(function() interface:EnterWorld(uin, args.libdir) end)
+    elseif projectMgr.LogOn and uin and projectMgr.uin ~= uin then
+        pcall(function() projectMgr:LogOn(uin) end)
+    end
+
+    local libdir = args.libdir
+
+    if type(libdir) ~= "string" or libdir == "" then libdir = nil end
+
+    if not libdir and interface and interface.GetEnterLib then
+        local ok, entered = pcall(function() return interface:GetEnterLib() end)
+        if ok and type(entered) == "string" and entered ~= "" then libdir = entered end
+    end
+
+    if not libdir or libdir == "" then libdir = CurrentMapAILibDir() end
+
+    if not libdir or libdir == "" then
+        return nil, projectMgr, interface, "AI libdir not available"
+    end
+
+    if projectMgr.PlugLib then
+        pcall(function() projectMgr:PlugLib(libdir) end)
+    end
+
+    return libdir, projectMgr, interface, nil
+end
+
+MiniWorldMCP.register('export_ai_tree_table', with_session(function(args)
+    args = args or {}
+
+    if type(args.tree_uuid) ~= "string" or args.tree_uuid == "" then
+        return make_error("tree_uuid required", "INVALID_PARAMS")
+    end
+
+    local libdir, projectMgr, _, ctxErr = ResolveAiProjectContext(args)
+
+    if not projectMgr then
+        return make_error(ctxErr or "AIProjectManager not available", "TOOL_UNAVAILABLE")
+    end
+    if not libdir then
+        return make_error(ctxErr or "AI libdir not available", "NOT_FOUND")
+    end
+    if type(projectMgr.GetProjectByUUID) ~= "function" then
+        return make_error("AIProjectManager:GetProjectByUUID not available", "TOOL_UNAVAILABLE")
+    end
+
+    local ok, project = pcall(function()
+        return projectMgr:GetProjectByUUID(libdir, args.tree_uuid)
+    end)
+    if not ok then return make_error(tostring(project), "EXEC_FAILED") end
+    if not project then
+        return make_error("AI project not found: " .. args.tree_uuid, "NOT_FOUND")
+    end
+    if type(project.ToTable) ~= "function" then
+        return make_error("AIProject:ToTable not available", "TOOL_UNAVAILABLE")
+    end
+
+    local okTable, tableCfg = pcall(function() return project:ToTable() end)
+    if not okTable then return make_error(tostring(tableCfg), "EXEC_FAILED") end
+    if type(tableCfg) ~= "table" then
+        return make_error("AIProject:ToTable returned nil", "EXEC_FAILED")
+    end
+
+    local name
+    if type(project.GetName) == "function" then
+        local okName, value = pcall(function() return project:GetName() end)
+        if okName and type(value) == "string" then name = value end
+    end
+
+    return make_success({
+        tree_uuid = args.tree_uuid,
+        name = name,
+        libdir = libdir,
+        table = tableCfg,
+    })
+end))
+
+MiniWorldMCP.register('import_ai_tree_table', with_session(function(args)
+    args = args or {}
+
+    local tableCfg = args.table
+    if type(tableCfg) ~= "table" or type(tableCfg.rootnode) ~= "table" then
+        return make_error("table.rootnode required", "INVALID_PARAMS")
+    end
+
+    local libdir, projectMgr, _, ctxErr = ResolveAiProjectContext(args)
+
+    if not projectMgr then
+        return make_error(ctxErr or "AIProjectManager not available", "TOOL_UNAVAILABLE")
+    end
+    if not libdir then
+        return make_error(ctxErr or "AI libdir not available", "NOT_FOUND")
+    end
+    if type(projectMgr.CreateProjectFromTable) ~= "function" then
+        return make_error("AIProjectManager:CreateProjectFromTable not available", "TOOL_UNAVAILABLE")
+    end
+
+    local ok, project = pcall(function()
+        return projectMgr:CreateProjectFromTable(libdir, tableCfg)
+    end)
+    if not ok then return make_error(tostring(project), "EXEC_FAILED") end
+    if not project then
+        return make_error("CreateProjectFromTable returned nil", "EXEC_FAILED")
+    end
+
+    local uuid = project.GetUUID and project:GetUUID() or project.uuid
+    if type(args.name) == "string" and args.name ~= "" then
+        if projectMgr.SetProjectName then
+            pcall(function() projectMgr:SetProjectName(libdir, uuid, args.name) end)
+        elseif project.SetName then
+            pcall(function()
+                project:SetName(args.name)
+                projectMgr:SaveProject(project)
+            end)
+        end
+    end
+
+    local dataMgr = GetResourceDataMgrLocal()
+    if dataMgr and dataMgr.LoadAiTreeData then
+        pcall(function() dataMgr:LoadAiTreeData() end)
+    end
+
+    local name
+    if type(project.GetName) == "function" then
+        local okName, value = pcall(function() return project:GetName() end)
+        if okName and type(value) == "string" then name = value end
+    end
+
+    return make_success({
+        tree_uuid = uuid,
+        name = name or args.name,
+        libdir = libdir,
     })
 end))

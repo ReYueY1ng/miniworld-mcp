@@ -104,6 +104,29 @@ local function PreferUuid(current, incoming)
     return current
 end
 
+local function AddSourceEntries(current, meta, fallbackUuid)
+    if type(meta.sources) == "table" then
+        for _, sourceName in ipairs(meta.sources) do
+            if sourceName ~= nil and sourceName ~= "" then
+                AddUnique(current.sources, sourceName)
+                if current.sourceIds[sourceName] == nil then
+                    current.sourceIds[sourceName] = fallbackUuid
+                end
+            end
+        end
+        return
+    end
+    if meta.source ~= nil and meta.source ~= "" then
+        local text = tostring(meta.source)
+        if not string.find(text, ",", 1, true) then
+            AddUnique(current.sources, text)
+            if current.sourceIds[text] == nil then
+                current.sourceIds[text] = fallbackUuid
+            end
+        end
+    end
+end
+
 local function MergeResourceMeta(current, incoming)
     if not current then return incoming end
     if not incoming then return current end
@@ -112,18 +135,11 @@ local function MergeResourceMeta(current, incoming)
     current.sourceIds = current.sourceIds or {}
     current.aliasIds = current.aliasIds or {}
 
-    if current.source then
-        AddUnique(current.sources, current.source)
-        current.sourceIds[current.source] = current.sourceIds[current.source] or current.uuid
-    end
-    if incoming.source then
-        AddUnique(current.sources, incoming.source)
-        current.sourceIds[incoming.source] = incoming.sourceIds
-            and incoming.sourceIds[incoming.source] or incoming.uuid
-    end
+    -- current.sources is authoritative; never feed the joined `source`
+    -- display string back into it (that duplicated "A,B" entries on every merge).
+    AddSourceEntries(current, incoming, incoming.uuid)
 
     for _, value in ipairs(incoming.aliasIds or {}) do AddUnique(current.aliasIds, value) end
-    for _, value in ipairs(current.aliasIds) do AddUnique(current.aliasIds, value) end
     AddUnique(current.aliasIds, current.uuid)
     AddUnique(current.aliasIds, current.id)
     AddUnique(current.aliasIds, current.cfgId)
@@ -152,43 +168,66 @@ local function MergeResourceMeta(current, incoming)
     return current
 end
 
+local function IsWeakIdentity(meta)
+    local uuid = meta.uuid
+    if uuid == nil then return true end
+    local text = tostring(uuid)
+    return text == "" or text:match("^%d+$") ~= nil
+end
+
 local function CandidateKeys(meta)
     local keys = {}
-    local function add(key)
-        if key ~= nil and key ~= "" then keys[#keys + 1] = key end
+    local nameKeys = {}
+    local function add(prefix, value)
+        if value == nil then return end
+        local text = tostring(value)
+        if text == "" then return end
+        keys[#keys + 1] = prefix .. text
     end
-    for _, alias in ipairs(meta.aliasIds or {}) do add("id|" .. tostring(alias)) end
-    add("id|" .. tostring(meta.uuid))
-    add("id|" .. tostring(meta.id))
-    add("cfg|" .. tostring(meta.cfgId))
+    for _, alias in ipairs(meta.aliasIds or {}) do add("id|", alias) end
+    add("id|", meta.uuid)
+    add("id|", meta.id)
+    if meta.cfgId ~= nil then add("cfg|", meta.cfgId) end
 
     local name = meta.name and tostring(meta.name) or ""
     if name ~= "" and meta.assetTypeId ~= nil then
-        add(table.concat({
+        nameKeys[#nameKeys + 1] = table.concat({
             "name", name, tostring(meta.assetTypeId), tostring(meta.firstClassify or ""),
-        }, "|"))
-        add(table.concat({
+        }, "|")
+        nameKeys[#nameKeys + 1] = table.concat({
             "name_type", name, tostring(meta.assetTypeId),
-        }, "|"))
+        }, "|")
     end
-    return keys
+    return keys, nameKeys
 end
 
 local function DedupeMetas(candidates)
     local groups = {}
     local byKey = {}
+    local byName = {}
+    local weakGroup = {}
     for _, meta in ipairs(candidates) do
         if meta.assetTypeId ~= nil and (meta.uuid ~= nil or meta.name ~= nil) then
-            local keys = CandidateKeys(meta)
+            local keys, nameKeys = CandidateKeys(meta)
+            local weak = IsWeakIdentity(meta)
             local targetIndex
             for _, key in ipairs(keys) do
                 local found = byKey[key]
                 if found and not targetIndex then targetIndex = found end
             end
+            if not targetIndex then
+                for _, key in ipairs(nameKeys) do
+                    local found = byName[key]
+                    if found and (weak or weakGroup[found]) and not targetIndex then
+                        targetIndex = found
+                    end
+                end
+            end
             local group
             if targetIndex then
                 group = groups[targetIndex]
                 MergeResourceMeta(group, meta)
+                if not weak then weakGroup[targetIndex] = false end
             else
                 meta.sources = {}
                 meta.sourceIds = meta.sourceIds or {}
@@ -201,9 +240,13 @@ local function DedupeMetas(candidates)
                 groups[#groups + 1] = meta
                 targetIndex = #groups
                 group = meta
+                weakGroup[targetIndex] = weak
             end
             for _, key in ipairs(keys) do
                 if byKey[key] == nil then byKey[key] = targetIndex end
+            end
+            for _, key in ipairs(nameKeys) do
+                if byName[key] == nil then byName[key] = targetIndex end
             end
             if group.source and #group.sources <= 1 then
                 group.source = table.concat(group.sources, ",")
@@ -276,7 +319,18 @@ local function DeletePrefabCascade(uuid, aliases, args, prefabHint)
         prefab_memory_deleted = false,
         libdir = args and args.libdir or nil,
         disk_cleaned = false,
+        editor_detached = false,
+        project_lib_cleaned = false,
+        async_save_cancelled = false,
     }
+    if type(M.DetachPrefabEditor) == "function" then
+        local detachOk, detach = pcall(M.DetachPrefabEditor, uuid, args and args.libdir or nil)
+        if detachOk and type(detach) == "table" then
+            result.editor_detached = detach.editor_detached == true
+            result.project_lib_cleaned = detach.project_lib_cleaned == true
+            result.async_save_cancelled = detach.async_save_cancelled == true
+        end
+    end
     local mgr = safe_instance("ScenePrefabMgr", "ScenePrefabMgr not available")
     local target = uuid ~= nil and tostring(uuid) or ""
     if mgr and type(mgr.LibDB) == "table" then
@@ -317,12 +371,63 @@ local function DeletePrefabCascade(uuid, aliases, args, prefabHint)
 end
 
 local function DeleteUiProjectCascade(uuid, args)
-    local result = { ui_project_cleaned = false, disk_cleaned = false, deleted_paths = {} }
+    local result = {
+        ui_project_cleaned = false,
+        disk_cleaned = false,
+        deleted_paths = {},
+        editor_detached = false,
+    }
     if uuid == nil then return result end
     local uiid = tostring(uuid)
 
     local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
     if modelMgr then
+        local dev = rawget(_G, "g_developerUI")
+        local view = type(dev) == "table" and dev.uiEditorNode or nil
+        local openUiid = type(modelMgr.data) == "table" and modelMgr.data.currentOpenUiid or nil
+        local viewMatches = type(view) == "table" and view._exited ~= true
+            and tostring(view.uiid or "") == uiid
+        if viewMatches or (openUiid ~= nil and tostring(openUiid) == uiid) then
+            if type(modelMgr.data) == "table" then modelMgr.data.currentOpenUiid = nil end
+            if type(modelMgr.data) == "table" and type(modelMgr.data.record) == "table"
+                and UIEditorDef and UIEditorDef.UIEDITOR_LIB_TYPE then
+                local editorType = UIEditorDef.UIEDITOR_LIB_TYPE.EDITOR
+                local editorRecord = modelMgr.data.record[editorType]
+                if type(editorRecord) == "table" then
+                    local kept = {}
+                    for _, model in ipairs(editorRecord) do
+                        local mid = type(model) == "table" and model.getUiid
+                            and model:getUiid() or nil
+                        if tostring(mid) ~= uiid then kept[#kept + 1] = model end
+                    end
+                    modelMgr.data.record[editorType] = kept
+                end
+            end
+            if type(view) == "table" and viewMatches then
+                pcall(function()
+                    if type(view.cancelSaveWait) == "function" then view:cancelSaveWait() end
+                end)
+                pcall(function()
+                    if type(view.OnExit) == "function" then view:OnExit() end
+                end)
+                pcall(function()
+                    if type(view.removeFromParent) == "function" then view:removeFromParent() end
+                end)
+                result.editor_detached = true
+            end
+            pcall(function()
+                if type(dev) == "table" and type(dev.uiEditorNode) == "table"
+                    and tostring(dev.uiEditorNode.uiid or "") == uiid then
+                    dev.uiEditorNode = nil
+                end
+            end)
+            pcall(function()
+                local uiEditorMgr = rawget(_G, "UIEditorMgr")
+                if uiEditorMgr and type(uiEditorMgr.CloseProject) == "function" then
+                    uiEditorMgr:CloseProject()
+                end
+            end)
+        end
         local ok1 = pcall(function()
             if modelMgr.delModOrMapModel then modelMgr:delModOrMapModel(uiid) end
         end)
@@ -413,6 +518,144 @@ local function DeleteAiProjectCascade(uuid, args)
     return result
 end
 
+local function NormalizeAssetKind(raw)
+    if raw == nil or raw == "" then return nil end
+    local key = string.lower(string.gsub(tostring(raw), "[%s_%-]", ""))
+    if key == "aitree" or key == "ai" or key == "aiproject" then return "ai_tree" end
+    if key == "uiproject" then return "ui_project" end
+    if key == "uitemplate" or key == "template" or key == "usertemplate" then return "ui_template" end
+    if key == "tablevar" or key == "var" or key == "variable" then return "table_var" end
+    if key == "resource" or key == "auto" then return "resource" end
+    return nil
+end
+
+local function FindAiProjectInfo(uuid)
+    if uuid == nil then return nil end
+    local treeid = tostring(uuid)
+    local mgr = safe_instance("AIProjectManager", "AIProjectManager not available")
+    if not mgr then return nil end
+    if type(mgr.LibDB) == "table" then
+        for libdir, projects in pairs(mgr.LibDB) do
+            if type(projects) == "table" then
+                for _, project in pairs(projects) do
+                    local pid = type(project) == "table"
+                        and (project.uuid
+                            or (type(project.GetUUID) == "function" and project:GetUUID()))
+                        or nil
+                    if pid ~= nil and tostring(pid) == treeid then
+                        local name = type(project) == "table" and (project.name or project.Name) or nil
+                        return { mgr = mgr, libdir = libdir, project = project, name = name }
+                    end
+                end
+            end
+        end
+    end
+    if type(mgr.GetProjectDirByTreeid) == "function" then
+        local ok, libdir = pcall(function() return mgr:GetProjectDirByTreeid(treeid) end)
+        if ok and libdir ~= nil and libdir ~= "" then
+            return { mgr = mgr, libdir = libdir, project = nil, name = nil }
+        end
+    end
+    return nil
+end
+
+local function FindUiTemplateInfo(uuid)
+    if uuid == nil then return nil end
+    local uiid = tostring(uuid)
+    local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
+    if modelMgr and type(modelMgr.getTemplateModel) == "function" then
+        local ok, model = pcall(function() return modelMgr:getTemplateModel(uiid) end)
+        if ok and model ~= nil then
+            local name = type(model) == "table"
+                and ((model.data and model.data.name)
+                    or (type(model.getName) == "function" and model:getName()))
+                or nil
+            return { model = model, name = name, modelMgr = modelMgr }
+        end
+    end
+    if UIProjectLibMgr and type(UIProjectLibMgr.GetProjcet) == "function" then
+        local tempType = rawget(_G, "UILIBTYPE_TEMP_USER") or 4
+        local ok, project = pcall(function() return UIProjectLibMgr:GetProjcet(tempType, uiid) end)
+        if ok and project ~= nil then
+            local name = type(project.GetName) == "function" and project:GetName() or project.name
+            return { model = project, name = name, modelMgr = modelMgr }
+        end
+    end
+    local paths = { "data/customui/template_user/" .. uiid, "customui/template_user/" .. uiid }
+    if type(gFunc_isStdioFileExist) == "function" then
+        for _, path in ipairs(paths) do
+            local ok, exists = pcall(gFunc_isStdioFileExist, path)
+            if ok and exists then
+                return { model = nil, name = nil, modelMgr = modelMgr }
+            end
+        end
+    end
+    return nil
+end
+
+local function DeleteUiTemplateCascade(uuid, args)
+    local result = { ui_template_cleaned = false, disk_cleaned = false, deleted_paths = {} }
+    if uuid == nil then return result end
+    local uiid = tostring(uuid)
+    local modelMgr = safe_instance("UIEditorModelManager", "UIEditorModelManager not available")
+    if modelMgr and type(modelMgr.delTemplateModel) == "function" then
+        local ok = pcall(function() modelMgr:delTemplateModel(uiid) end)
+        result.ui_template_cleaned = ok
+    end
+    if not result.ui_template_cleaned and UIProjectLibMgr
+        and type(UIProjectLibMgr.DeleteProject) == "function" then
+        local tempType = rawget(_G, "UILIBTYPE_TEMP_USER") or 4
+        local ok = pcall(function() UIProjectLibMgr:DeleteProject(tempType, uiid) end)
+        if ok then result.ui_template_cleaned = true end
+    end
+    local paths = { "data/customui/template_user/" .. uiid, "customui/template_user/" .. uiid }
+    local fs = safe_instance("UgcFileSystem", "UgcFileSystem not available")
+    for _, path in ipairs(paths) do
+        local ok = false
+        if fs and fs.DeleteDir then
+            ok = pcall(function() fs:DeleteDir(path) end)
+        elseif type(gFunc_deleteStdioDir) == "function" then
+            ok = pcall(gFunc_deleteStdioDir, path)
+        end
+        if ok then
+            result.disk_cleaned = true
+            result.deleted_paths[#result.deleted_paths + 1] = path
+        end
+    end
+    local _ = args
+    return result
+end
+
+local function FindTableVarInfo(uuid)
+    if uuid == nil then return nil end
+    local varid = tostring(uuid)
+    local vm = safe_instance("VarMgr", "VarMgr not available")
+    if not vm then return nil end
+    local def = nil
+    if type(vm.GetDef) == "function" then
+        local ok, value = pcall(function() return vm:GetDef(varid) end)
+        if ok then def = value end
+    end
+    if def == nil and type(vm.defDatas) == "table" then def = vm.defDatas[varid] end
+    if def == nil then return nil end
+    local name = type(def) == "table" and (def.name or def.Name) or nil
+    return { mgr = vm, def = def, name = name }
+end
+
+local function DeleteTableVarCascade(uuid, args)
+    local result = { table_var_deleted = false, name = nil }
+    local info = FindTableVarInfo(uuid)
+    if not info then return result end
+    result.name = info.name
+    local vm = info.mgr
+    if type(vm.DelVar) ~= "function" then return result end
+    local ok, deleted = pcall(function() return vm:DelVar(tostring(uuid)) end)
+    local stillThere = FindTableVarInfo(uuid) ~= nil
+    result.table_var_deleted = ok and deleted ~= false and not stillThere
+    local _ = args
+    return result
+end
+
 local function DeleteResourceCascade(args, data, meta, extra)
     args = args or {}
     extra = extra or {}
@@ -424,9 +667,14 @@ local function DeleteResourceCascade(args, data, meta, extra)
     if uuid ~= nil then aliasSet[tostring(uuid)] = true end
 
     local assetTypeId = meta.assetTypeId or (data and (data.assetType or data.Type)) or nil
-    local isPrefab = extra.prefab ~= nil or (UgcAssetType and assetTypeId == UgcAssetType.PREFAB)
-    local isUi = IsUiResource(meta) or IsUiResource(data or {})
-    local isAi = UgcAssetType and assetTypeId == UgcAssetType.AI
+    local requestedKind = extra.kind or "resource"
+    local isUiTemplate = requestedKind == "ui_template"
+    local isUi = not isUiTemplate and (requestedKind == "ui_project"
+        or IsUiResource(meta) or IsUiResource(data or {}))
+    local isPrefab = not isUi
+        and (extra.prefab ~= nil or (UgcAssetType and assetTypeId == UgcAssetType.PREFAB))
+    local isAi = requestedKind == "ai_tree"
+        or (UgcAssetType and assetTypeId == UgcAssetType.AI)
 
     local result = {
         uuid = uuid,
@@ -435,7 +683,11 @@ local function DeleteResourceCascade(args, data, meta, extra)
         map_cleaned = false,
         prefab_deleted = false,
         prefab_memory_deleted = false,
+        editor_detached = false,
+        project_lib_cleaned = false,
+        async_save_cancelled = false,
         ui_project_cleaned = false,
+        ui_template_cleaned = false,
         ai_project_cleaned = false,
         disk_cleaned = false,
         resource_rows_deleted = 0,
@@ -446,14 +698,24 @@ local function DeleteResourceCascade(args, data, meta, extra)
         local prefabResult = DeletePrefabCascade(uuid, aliases, args, extra)
         result.prefab_deleted = prefabResult.prefab_deleted
         result.prefab_memory_deleted = prefabResult.prefab_memory_deleted
+        result.editor_detached = prefabResult.editor_detached == true
+        result.project_lib_cleaned = prefabResult.project_lib_cleaned == true
+        result.async_save_cancelled = prefabResult.async_save_cancelled == true
         result.disk_cleaned = result.disk_cleaned or prefabResult.disk_cleaned
         result.libdir = result.libdir or prefabResult.libdir
         if prefabResult.prefab_deleted then result.resource_cleaned = true end
     end
 
-    if isUi then
+    if isUiTemplate then
+        local templateResult = DeleteUiTemplateCascade(uuid, args)
+        result.ui_template_cleaned = templateResult.ui_template_cleaned
+        result.disk_cleaned = result.disk_cleaned or templateResult.disk_cleaned
+        result.deleted_paths = templateResult.deleted_paths
+        if templateResult.ui_template_cleaned then result.resource_cleaned = true end
+    elseif isUi then
         local uiResult = DeleteUiProjectCascade(uuid, args)
         result.ui_project_cleaned = uiResult.ui_project_cleaned
+        result.editor_detached = uiResult.editor_detached == true
         result.disk_cleaned = result.disk_cleaned or uiResult.disk_cleaned
         result.deleted_paths = uiResult.deleted_paths
     end
@@ -544,6 +806,7 @@ local function DeleteResourceCascade(args, data, meta, extra)
         result.resource_cleaned = result.prefab_deleted == true
             or result.prefab_memory_deleted == true
             or result.ui_project_cleaned == true
+            or result.ui_template_cleaned == true
             or result.ai_project_cleaned == true
     end
     return result
@@ -626,8 +889,22 @@ MiniWorldMCP.register('list_resources', with_session(function(args)
     local rawTotal = #candidates
     local list = dedupe and DedupeMetas(candidates) or candidates
 
+    local function ResourceSortKey(meta)
+        return {
+            tostring(meta.name or ""),
+            tostring(meta.uuid or meta.id or ""),
+            tostring(meta.assetTypeId or meta.assetType or ""),
+            tostring(meta.source or ""),
+            tostring(meta.uniqueID or meta.resourceID or ""),
+        }
+    end
     table.sort(list, function(a, b)
-        return tostring(a.name or a.uuid or "") < tostring(b.name or b.uuid or "")
+        local ak = ResourceSortKey(a)
+        local bk = ResourceSortKey(b)
+        for i = 1, #ak do
+            if ak[i] ~= bk[i] then return ak[i] < bk[i] end
+        end
+        return false
     end)
 
     local total = #list
@@ -737,37 +1014,166 @@ MiniWorldMCP.register('delete_resource', with_session(function(args)
     end
 
     EnsureGlobals()
-
-    local data, source = FindResourceByIdLocal(args.uuid)
-    if not data then
-        return make_error("resource not found: " .. tostring(args.uuid), "NOT_FOUND")
+    local uuid = args.uuid
+    local requested_kind = "resource"
+    if args.asset_kind ~= nil and args.asset_kind ~= "" then
+        local parsed = NormalizeAssetKind(args.asset_kind)
+        if not parsed then
+            return make_error("unknown asset_kind: " .. tostring(args.asset_kind), "INVALID_PARAMS")
+        end
+        requested_kind = parsed
     end
 
-    local meta = ToResourceMeta(data, source)
-
-    if UgcAssetType and meta.assetTypeId == UgcAssetType.PREFAB and args.allow_prefab ~= true then
+    local data, source = FindResourceByIdLocal(uuid)
+    local meta = data and ToResourceMeta(data, source) or nil
+    local is_prefab = meta ~= nil and UgcAssetType ~= nil and meta.assetTypeId == UgcAssetType.PREFAB
+    local is_ui_project = data ~= nil
+        and (IsUiResource(meta or {}) or IsUiResource(data))
+    -- Internal guard for the delete_asset kind=prefab fallback: that path may
+    -- only ever touch a real PREFAB resource, never another resource type that
+    -- happens to share the uuid argument (including UI projects backed by a
+    -- PREFAB asset row).
+    if args._prefab_only == true then
+        if not meta or not is_prefab or is_ui_project then
+            return make_error("resource is not a PREFAB: " .. tostring(uuid), "NOT_FOUND")
+        end
+    end
+    if requested_kind == "resource" and is_ui_project then
+        return make_error(
+            "UI projects should be deleted with delete_asset kind=ui_project",
+            "INVALID_PARAMS")
+    end
+    if requested_kind == "resource" and is_prefab and args.allow_prefab ~= true then
         return make_error("PREFAB resources should be deleted with delete_prefab", "INVALID_PARAMS")
     end
 
+    local resolved_kind = requested_kind
+    local ai_info, template_info, var_info
+    if resolved_kind == "resource" and not data then
+        ai_info = FindAiProjectInfo(uuid)
+        if ai_info then
+            resolved_kind = "ai_tree"
+        else
+            template_info = FindUiTemplateInfo(uuid)
+            if template_info then
+                resolved_kind = "ui_template"
+            else
+                var_info = FindTableVarInfo(uuid)
+                if var_info then resolved_kind = "table_var" end
+            end
+        end
+    elseif resolved_kind == "ai_tree" then
+        ai_info = FindAiProjectInfo(uuid)
+    elseif resolved_kind == "ui_template" then
+        template_info = FindUiTemplateInfo(uuid)
+        if not template_info and is_ui_project then
+            resolved_kind = "ui_project"
+        end
+    elseif resolved_kind == "ui_project" then
+        if not is_ui_project then
+            return make_error("UI project not found: " .. tostring(uuid), "NOT_FOUND")
+        end
+    elseif resolved_kind == "table_var" then
+        var_info = FindTableVarInfo(uuid)
+    end
+
+    if resolved_kind == "ai_tree" and not ai_info then
+        return make_error("AI tree not found: " .. tostring(uuid), "NOT_FOUND")
+    end
+    if resolved_kind == "ui_template" and not template_info then
+        return make_error("UI template not found: " .. tostring(uuid)
+            .. " (for a UI project use delete_asset kind=ui_project)", "NOT_FOUND")
+    end
+    if resolved_kind == "table_var" and not var_info then
+        return make_error("table variable not found: " .. tostring(uuid), "NOT_FOUND")
+    end
+    if resolved_kind == "resource" and not data then
+        return make_error("resource not found: " .. tostring(uuid), "NOT_FOUND")
+    end
+
+    local name = meta and meta.name or nil
+    if not name and ai_info then name = ai_info.name end
+    if not name and template_info then name = template_info.name end
+    if not name and var_info then name = var_info.name end
     if args.safe_name_prefix and args.safe_name_prefix ~= "" then
-        local name = tostring(meta.name or "")
-        if string.sub(name, 1, #args.safe_name_prefix) ~= args.safe_name_prefix then
+        local name_text = tostring(name or "")
+        if string.sub(name_text, 1, #args.safe_name_prefix) ~= args.safe_name_prefix then
             return make_error("resource name does not match safe_name_prefix: "
                 .. tostring(args.safe_name_prefix), "INVALID_PARAMS")
         end
     end
 
-    local cascade = DeleteResourceCascade(args, data, meta)
+    if resolved_kind == "table_var" then
+        local var_result = DeleteTableVarCascade(uuid, args)
+        if not var_result.table_var_deleted then
+            return make_error("failed to delete table variable: " .. tostring(uuid), "EXEC_FAILED")
+        end
+        return make_success({
+            deleted = true,
+            kind = "table_var",
+            id = tostring(uuid),
+            uuid = tostring(uuid),
+            name = var_result.name,
+            table_var_deleted = true,
+        })
+    end
+
+    local cascade
+    if data then
+        cascade = DeleteResourceCascade(args, data, meta, { kind = resolved_kind })
+    else
+        cascade = {
+            uuid = uuid,
+            aliases = { uuid },
+            resource_cleaned = false,
+            map_cleaned = false,
+            prefab_deleted = false,
+            prefab_memory_deleted = false,
+            editor_detached = false,
+            project_lib_cleaned = false,
+            async_save_cancelled = false,
+            ui_project_cleaned = false,
+            ui_template_cleaned = false,
+            ai_project_cleaned = false,
+            disk_cleaned = false,
+            resource_rows_deleted = 0,
+            libdir = args.libdir,
+        }
+        if resolved_kind == "ai_tree" then
+            local ai_args = {
+                libdir = (ai_info and ai_info.libdir) or args.libdir,
+                owid = args.owid,
+            }
+            local ai_result = DeleteAiProjectCascade(uuid, ai_args)
+            cascade.ai_project_cleaned = ai_result.ai_project_cleaned
+            cascade.disk_cleaned = cascade.disk_cleaned or ai_result.disk_cleaned
+            cascade.libdir = cascade.libdir or ai_result.libdir
+            cascade.resource_cleaned = cascade.ai_project_cleaned or cascade.disk_cleaned
+        elseif resolved_kind == "ui_template" then
+            local template_result = DeleteUiTemplateCascade(uuid, args)
+            cascade.ui_template_cleaned = template_result.ui_template_cleaned
+            cascade.disk_cleaned = cascade.disk_cleaned or template_result.disk_cleaned
+            cascade.deleted_paths = template_result.deleted_paths
+            cascade.resource_cleaned = cascade.ui_template_cleaned or cascade.disk_cleaned
+        end
+    end
+
     return make_success({
         deleted = true,
+        kind = resolved_kind,
         resource = meta,
         prefab_deleted = cascade.prefab_deleted,
         prefab_memory_deleted = cascade.prefab_memory_deleted,
+        editor_detached = cascade.editor_detached == true,
+        project_lib_cleaned = cascade.project_lib_cleaned == true,
+        async_save_cancelled = cascade.async_save_cancelled == true,
         map_cleaned = cascade.map_cleaned,
         resource_cleaned = cascade.resource_cleaned,
-        resource_rows_deleted = cascade.resource_rows_deleted,
+        resource_rows_deleted = cascade.resource_rows_deleted or 0,
         ui_project_cleaned = cascade.ui_project_cleaned,
+        ui_template_cleaned = cascade.ui_template_cleaned == true,
         ai_project_cleaned = cascade.ai_project_cleaned,
         disk_cleaned = cascade.disk_cleaned,
+        libdir = cascade.libdir,
     })
 end))

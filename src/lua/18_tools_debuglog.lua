@@ -12,6 +12,7 @@ local make_error = M.make_error
 local SanitizeForJson = M.SanitizeForJson
 local safe_instance = M.safe_instance
 local tool_unavailable = M.tool_unavailable
+local JsonArray = M.JsonArray
 
 local LOG_LEVEL_PRINT = 1
 local LOG_LEVEL_WARN = 2
@@ -82,7 +83,7 @@ local function ProcessScriptHistory(history, objid, cmpid, cmpName, entries)
                 cmp_name = cmpName,
                 script_type = "script",
                 funcid = "script",
-                entries = itemEntries,
+                entries = JsonArray(itemEntries),
             }
         end
     end
@@ -143,7 +144,7 @@ local function ProcessTriggerHistory(history, funcid, objid, cmpid, cmpName, scr
                 script_type = scriptType,
                 funcid = funcid,
                 event = SanitizeForJson(hist.event),
-                entries = itemEntries,
+                entries = JsonArray(itemEntries),
                 timestamp = hist.ti,
             }
         end
@@ -204,7 +205,7 @@ local function FlattenDebugCache(cache, headTitle)
                                 cmp_name = cmpName,
                                 script_type = "unhandled",
                                 funcid = "raw",
-                                entries = {},
+                                entries = JsonArray({}),
                                 _raw_keys = rawKeys,
                             }
                         end
@@ -224,18 +225,31 @@ end
 MiniWorldMCP.register('read_debug_log', function(args)
     args = args or {}
 
+    local scriptType = args.script_type or args.head_title or "all"
+    if type(scriptType) ~= "string"
+        or (scriptType ~= "all" and scriptType ~= "script" and scriptType ~= "trigger") then
+        return make_error("script_type must be one of: all, script, trigger", "INVALID_PARAMS")
+    end
+    if args.level ~= nil then
+        local levelValue = tonumber(args.level)
+        if not levelValue or levelValue ~= math.floor(levelValue)
+            or levelValue < 1 or levelValue > 3 then
+            return make_error("level must be an integer 1-3", "INVALID_PARAMS")
+        end
+    end
+
     local ScriptLog, uerr = safe_instance("ScriptLog",
         "ScriptLog not available (UGC runtime not initialized)")
     if not ScriptLog then return tool_unavailable(uerr) end
 
     if not ScriptLog:IsOpenDebug() then
-        return make_error("Debug logging is not enabled. Enable it from the in-game DebugLog panel first; ScriptLog is not exposed to the UGC sandbox, so exec_ugc_code cannot toggle it.")
+        return make_error("Debug logging is not enabled. Enable it from the in-game DebugLog panel first; ScriptLog is not exposed to the UGC sandbox, so exec_lua(mode=ugc) cannot toggle it.")
     end
 
     local cache = ScriptLog:GetDebugCache()
     if not cache then
         return make_success({
-            entries = {},
+            entries = JsonArray({}),
             total = 0,
             debug_enabled = true,
             note = "No debug cache data available. Trigger some events first.",
@@ -268,7 +282,6 @@ MiniWorldMCP.register('read_debug_log', function(args)
     end
     end
 
-    local scriptType = args.script_type or args.head_title or "all"
     local entries = FlattenDebugCache(cache, scriptType)
 
     -- Filter by level
@@ -326,14 +339,14 @@ MiniWorldMCP.register('read_debug_log', function(args)
     end
 
     local result = {
-        entries = out,
+        entries = JsonArray(out),
         total = total,
         returned = #out,
         debug_enabled = true,
         script_type = scriptType,
     }
     if cacheKeys ~= nil then
-        result._debug_cache_keys = cacheKeys
+        result._debug_cache_keys = JsonArray(cacheKeys)
     end
     return make_success(result)
 end)

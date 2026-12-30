@@ -10,6 +10,7 @@
 local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
 local make_error = M.make_error
+local JsonArray = M.JsonArray
 
 MiniWorldMCP.register("fgui_session", function(args)
     return make_success(M.ui_session.status())
@@ -33,7 +34,19 @@ MiniWorldMCP.register("fgui_hit", function(args)
     if node == nil then
         return make_success({ hit = false })
     end
-    return make_success({ hit = true, node = M.ui.make(node) })
+    local made = M.ui.make(node)
+    local clickable = M.ui.clickable_target(node)
+    if clickable ~= nil then
+        made.click_ref = clickable.ref
+        made.click_path = clickable.path
+        made.click_target = {
+            ref = clickable.ref,
+            path = clickable.path,
+            name = clickable.name,
+            cls = clickable.cls,
+        }
+    end
+    return make_success({ hit = true, node = made })
 end)
 
 MiniWorldMCP.register("fgui_find", function(args)
@@ -46,7 +59,7 @@ MiniWorldMCP.register("fgui_find", function(args)
         end
     end
     local matches = M.ui.find(args, root)
-    return make_success({ matches = matches, count = #matches })
+    return make_success({ matches = JsonArray(matches), count = #matches })
 end)
 
 MiniWorldMCP.register("fgui_act", function(args)

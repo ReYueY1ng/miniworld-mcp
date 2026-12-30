@@ -136,7 +136,7 @@ end))
 MiniWorldMCP.register('create_trigger_component', with_session(function(args)
     args = args or {}
     if args.open_editor ~= true then
-        return make_error("create_trigger_component requires open_editor=true because trigger resources need a VisualCode project/content file")
+        return make_error("create_trigger_component requires open_editor=true because trigger resources need a VisualCode project/content file", "INVALID_PARAMS")
     end
 
     EnsureGlobals()

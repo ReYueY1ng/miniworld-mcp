@@ -39,7 +39,7 @@ from typing import Any
 import mwrc.api as api
 from fastmcp import FastMCP
 from fastmcp.server.auth import StaticTokenVerifier
-from fastmcp.tools import FunctionTool
+from fastmcp.tools import FunctionTool, ToolResult
 from loguru import logger
 from mcp.types import ToolAnnotations
 
@@ -67,10 +67,11 @@ the game may still have applied the call, so retrying a mutating tool can
 duplicate work. INVALID_PARAMS means the call was refused before it reached the
 game.
 
-Start with mcp_status (uin, owid, session state, open prefab, libs) and get_state
-(player and world). Prefab and Skill sessions start automatically on first use;
-init_session only forces a re-login. Deleting an asset needs confirm=true;
-exec_lua mode=global needs MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1 and confirm=true.
+Start with status: detail="bridge" (uin, owid, session state, open prefab, libs),
+detail="world" (player and world) or detail="ai" (AI session). Prefab and Skill
+sessions start automatically on first use; init (target=prefab|ai) only forces a
+re-login. Deleting an asset needs confirm=true on delete_asset; exec_lua
+mode=global needs MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1 and confirm=true.
 
 Configuration lives in config.json next to manifest.json; MINIWORLD_MCP_*
 environment variables override it. Documentation: miniworld-mcp://knowledge/<name>,
@@ -175,14 +176,17 @@ async def _attach_inline(outcome: Any) -> Any:
     summary["pending"] = False
     summary["sha256"] = hashlib.sha256(payload).hexdigest()
     text = _json.dumps({"success": True, "result": summary}, ensure_ascii=False)
-    return [
-        TextContent(type="text", text=text),
-        ImageContent(
-            type="image",
-            data=base64.b64encode(payload).decode("ascii"),
-            mimeType=str(mime),
-        ),
-    ]
+    return ToolResult(
+        content=[
+            TextContent(type="text", text=text),
+            ImageContent(
+                type="image",
+                data=base64.b64encode(payload).decode("ascii"),
+                mimeType=str(mime),
+            ),
+        ],
+        structured_content={"success": True, "result": summary},
+    )
 
 
 def _with_inline(handler: Any, selector: str | None = None, only: str | None = None) -> Any:
@@ -336,6 +340,14 @@ def _register_merged_tools(
                 timeout=facade.timeout + 10,
             )
         )
+
+
+def _register_host_tools(mcp: FastMCP, rm: Any, finish: Any) -> int:
+    """Register host-side tools (workspace_file, asset_io) that never proxy raw payloads."""
+    ht_mod = _load_sibling("host_tools")
+    for tool in ht_mod.HOST_TOOLS:
+        mcp.add_tool(ht_mod.make_function_tool(tool, rm, finish))
+    return len(ht_mod.HOST_TOOLS)
 
 
 def _register_bridged_tools(
@@ -548,6 +560,7 @@ class MiniWorldMCPPlugin(api.BasePlugin):
             self._rm,
             hf_mod._finish,
         )
+        self.host_tool_count = _register_host_tools(self._mcp, self._rm, hf_mod._finish)
         native_defs = tuple(td for td in td_mod.TOOL_DEFS if td.name not in self.covered_names)
         bridged_defs = tuple(
             td for td in td_mod.BRIDGED_TOOL_DEFS if td.name not in self.covered_names
@@ -569,12 +582,17 @@ class MiniWorldMCPPlugin(api.BasePlugin):
             native_names,
         )
         self.advertised_tool_count = (
-            len(self.facades) + len(native_defs) + len(bridged_defs) - len(self.shadowed_bridged)
+            len(self.facades)
+            + self.host_tool_count
+            + len(native_defs)
+            + len(bridged_defs)
+            - len(self.shadowed_bridged)
         )
         self.documented_resources = _register_docs(self._mcp, self._plugin_dir)
 
         logger.info(
             f"{self.name}: registered {len(self.facades)} merged + "
+            f"{self.host_tool_count} host + "
             f"{len(native_defs)} native + "
             f"{len(bridged_defs) - len(self.shadowed_bridged)} bridged "
             f"tools ({self.advertised_tool_count} advertised)",

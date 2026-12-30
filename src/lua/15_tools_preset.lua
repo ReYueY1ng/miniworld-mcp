@@ -44,6 +44,21 @@ local function CallRegisteredTool(toolName, args)
     return result, nil
 end
 
+local function PresetWaitSavedOnce(args, prefabUuid)
+    local waited, waitErr
+    if MiniWorldMCP.tools.wait_prefab_saved ~= nil then
+        waited, waitErr = CallRegisteredTool("wait_prefab_saved", {
+            owid = args.owid,
+            libdir = args.libdir,
+            uuid = prefabUuid,
+        })
+    end
+    if not waited then
+        waited, waitErr = CallRegisteredTool("wait_saved", { uuid = prefabUuid })
+    end
+    return waited, waitErr
+end
+
 local function Vec3ToArray(value)
     if type(value) ~= "table" then return nil end
     if #value >= 3 then return { value[1], value[2], value[3] } end
@@ -59,6 +74,140 @@ end
 
 local function DefaultPresetName(preset)
     return "mcp_preset_" .. SanitizePresetId(preset and preset.id) .. "_" .. tostring(os.time())
+end
+
+local function AddUnique(list, value)
+    if value == nil or value == "" then return end
+    for _, existing in ipairs(list) do
+        if existing == value then return end
+    end
+    list[#list + 1] = value
+end
+
+local function MergeInto(base, override)
+    if type(override) ~= "table" then return base end
+    if type(base) ~= "table" then base = {} end
+    for key, value in pairs(override) do
+        if type(value) == "table" and type(base[key]) == "table" then
+            MergeInto(base[key], value)
+        else
+            base[key] = CopyPresetValue(value)
+        end
+    end
+    return base
+end
+
+local function ApplyPresetOverrides(preset, overrides)
+    preset = CopyPresetValue(preset)
+    overrides = overrides or {}
+    preset.root = preset.root or {}
+    if type(overrides.required_components) == "table" then
+        preset.root.required_components = preset.root.required_components or {}
+        for _, componentName in ipairs(overrides.required_components) do
+            AddUnique(preset.root.required_components, componentName)
+        end
+    end
+    if type(overrides.remove_components) == "table" then
+        preset.root.remove_components = preset.root.remove_components or {}
+        for _, componentName in ipairs(overrides.remove_components) do
+            AddUnique(preset.root.remove_components, componentName)
+        end
+    end
+    if type(overrides.properties) == "table" then
+        preset.root.properties = preset.root.properties or {}
+        MergeInto(preset.root.properties, overrides.properties)
+    end
+    if type(overrides.transform) == "table" then
+        preset.root.transform = preset.root.transform or {}
+        MergeInto(preset.root.transform, overrides.transform)
+    end
+    if type(overrides.arrays) == "table" then
+        preset.root.arrays = preset.root.arrays or {}
+        for key, value in pairs(overrides.arrays) do
+            if type(key) == "string" and type(value) == "table" then
+                local dot = string.find(key, ".", 1, true)
+                if dot then
+                    preset.root.arrays[#preset.root.arrays + 1] = {
+                        mode = "replace",
+                        component = string.sub(key, 1, dot - 1),
+                        property = string.sub(key, dot + 1),
+                        items = CopyPresetValue(value),
+                    }
+                end
+            elseif type(value) == "table" then
+                preset.root.arrays[#preset.root.arrays + 1] = CopyPresetValue(value)
+            end
+        end
+    end
+    return preset
+end
+
+local function ApplyPresetArrays(args, prefabUuid, rootUuid, preset, report)
+    local arrays = preset.root and preset.root.arrays
+    if type(arrays) ~= "table" then return end
+    report.arrays = report.arrays or {}
+    for _, arrayDef in ipairs(arrays) do
+        local componentName = arrayDef.component
+        local propertyName = arrayDef.property
+        if componentName and propertyName then
+            if arrayDef.mode == "replace" or arrayDef.mode == nil then
+                local _, clearErr = CallRegisteredTool("array_op", {
+                    action = "clear",
+                    owid = args.owid,
+                    libdir = args.libdir,
+                    prefab_uuid = prefabUuid,
+                    node_uuid = rootUuid,
+                    component_name = componentName,
+                    property_name = propertyName,
+                })
+                if clearErr then
+                    report.warnings[#report.warnings + 1] =
+                        "array_clear failed: " .. tostring(componentName) .. "."
+                        .. tostring(propertyName) .. ": " .. tostring(clearErr)
+                end
+            end
+            for _, item in ipairs(arrayDef.items or {}) do
+                local added, addErr = CallRegisteredTool("array_op", {
+                    action = "add",
+                    owid = args.owid,
+                    libdir = args.libdir,
+                    prefab_uuid = prefabUuid,
+                    node_uuid = rootUuid,
+                    component_name = componentName,
+                    property_name = propertyName,
+                    value = CopyPresetValue(item),
+                })
+                if added then
+                    report.arrays_ok = (report.arrays_ok or 0) + 1
+                else
+                    report.arrays_failed = (report.arrays_failed or 0) + 1
+                    report.warnings[#report.warnings + 1] = "array_add_item failed: "
+                        .. tostring(componentName) .. "." .. tostring(propertyName)
+                        .. ": " .. tostring(addErr)
+                end
+            end
+            local listed = CallRegisteredTool("array_op", {
+                action = "list",
+                owid = args.owid,
+                libdir = args.libdir,
+                prefab_uuid = prefabUuid,
+                node_uuid = rootUuid,
+                component_name = componentName,
+                property_name = propertyName,
+            })
+            if listed and type(listed.result) == "table" then
+                local array = listed.result.array or {}
+                local total = listed.result.total or array.total or array.count or array.size
+                if total == nil and type(array.items) == "table" then total = #array.items end
+                if total == nil and type(array.list) == "table" then total = #array.list end
+                report.arrays[#report.arrays + 1] = {
+                    component = componentName,
+                    property = propertyName,
+                    total = total,
+                }
+            end
+        end
+    end
 end
 
  ---------------------------------------------------------------------------
@@ -118,31 +267,7 @@ local function CreateFromPresetInternal(args)
         return nil, "preset is not a prefab preset: " .. tostring(args.preset_id)
     end
 
-    if type(args.overrides) == "table" then
-        preset = CopyPresetValue(preset)
-        preset.root = preset.root or {}
-        if type(args.overrides.required_components) == "table" then
-            preset.root.required_components = preset.root.required_components or {}
-            for _, comp in ipairs(args.overrides.required_components) do
-                preset.root.required_components[#preset.root.required_components + 1] = comp
-            end
-        end
-        if type(args.overrides.properties) == "table" then
-            preset.root.properties = preset.root.properties or {}
-            for compName, compProps in pairs(args.overrides.properties) do
-                preset.root.properties[compName] = preset.root.properties[compName] or {}
-                for propName, propVal in pairs(compProps or {}) do
-                    preset.root.properties[compName][propName] = CopyPresetValue(propVal)
-                end
-            end
-        end
-        if type(args.overrides.transform) == "table" then
-            preset.root.transform = preset.root.transform or {}
-            for k, v in pairs(args.overrides.transform) do
-                preset.root.transform[k] = CopyPresetValue(v)
-            end
-        end
-    end
+    preset = ApplyPresetOverrides(preset, args.overrides)
 
     local createDef = preset.create
     if not createDef or not createDef.tool then
@@ -187,7 +312,7 @@ local function CreateFromPresetInternal(args)
     local report = {
         properties_ok = 0, properties_failed = 0,
         components_added = {}, components_removed = {},
-        arrays_ok = 0, arrays_failed = 0,
+        arrays_ok = 0, arrays_failed = 0, arrays = {},
         warnings = {}
     }
 
@@ -223,6 +348,13 @@ local function CreateFromPresetInternal(args)
 
     local props = preset.root and preset.root.properties
     if type(props) == "table" then
+        if args.name and args.name ~= "" then
+            for _, componentName in ipairs({ "BlockEdit", "ItemEdit" }) do
+                if type(props[componentName]) == "table" and props[componentName].name == nil then
+                    props[componentName].name = args.name
+                end
+            end
+        end
         for componentName, componentProps in pairs(props) do
             for propertyName, value in pairs(componentProps or {}) do
                 local propResult, propErr = CallRegisteredTool("set_property", {
@@ -264,6 +396,8 @@ local function CreateFromPresetInternal(args)
             report.warnings[#report.warnings + 1] = "set_transform failed: " .. tostring(tErr)
         end
     end
+
+    ApplyPresetArrays(args, prefabUuid, rootUuid, preset, report)
 
     if args.validate ~= false then
         local valResult, valErr = CallRegisteredTool("validate_prefab", {
@@ -339,9 +473,15 @@ local function CreateFromPresetInternal(args)
         components_added = report.components_added,
         components_removed = report.components_removed,
         properties = { ok = report.properties_ok, failed = report.properties_failed },
+        arrays = {
+            ok = report.arrays_ok,
+            failed = report.arrays_failed,
+            results = report.arrays,
+        },
         saved = saved,
         acceptance = acceptance,
         wait_saved = waitResult,
+        wait_attempts = waitResult ~= nil and 1 or nil,
         warnings = JsonArray(report.warnings),
     }
 end
@@ -363,6 +503,67 @@ MiniWorldMCP.register('create_from_preset', with_session(function(args)
             code = "EXEC_FAILED"
         end
         return make_error(err, code)
+    end
+    if args.wait_saved == true and type(result.wait_saved) == "table"
+        and result.wait_saved.ready ~= true then
+        local prefabUuid = type(result.prefab) == "table" and result.prefab.uuid or nil
+        local pool = rawget(_G, "threadpool")
+        local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+            and type(pool.wait) == "function"
+        if prefabUuid and prefabUuid ~= "" and hasWorker then
+            return {
+                __deferred = function(reply)
+                    local okStart, started, startError = pcall(pool.work, pool, function()
+                        local waitResult = result.wait_saved
+                        local attempts = result.wait_attempts or 1
+                        local timeout = tonumber(args.wait_timeout) or 10
+                        if timeout <= 0 then timeout = 0.1 end
+                        local maxAttempts = math.max(1, math.ceil(timeout / 0.05))
+                        local pollFailed = nil
+                        while type(waitResult) == "table" and waitResult.ready ~= true
+                            and attempts < maxAttempts do
+                            pool.wait(pool, 0.05)
+                            attempts = attempts + 1
+                            local waited, waitErr
+                            if MiniWorldMCP.tools.wait_prefab_saved ~= nil then
+                                waited, waitErr = CallRegisteredTool("wait_prefab_saved", {
+                                    owid = args.owid,
+                                    libdir = args.libdir,
+                                    uuid = prefabUuid,
+                                })
+                            end
+                            if not waited then
+                                waited, waitErr = CallRegisteredTool("wait_saved", {
+                                    uuid = prefabUuid,
+                                })
+                            end
+                            if waited and waited.result then
+                                waitResult = waited.result
+                            else
+                                pollFailed = waitErr or "wait_saved failed"
+                                break
+                            end
+                        end
+                        result.wait_attempts = attempts
+                        result.wait_saved = waitResult
+                        if type(waitResult) == "table" and waitResult.ready == true then
+                            result.waited = true
+                        else
+                            result.waited = false
+                            local reason = pollFailed
+                                or ("wait_saved timed out after " .. tostring(attempts)
+                                    .. " attempts")
+                            result.warnings[#result.warnings + 1] = reason
+                        end
+                        reply(make_success(result))
+                    end)
+                    if not okStart or started == false then
+                        reply(make_error("preset wait worker failed to start: "
+                            .. tostring(startError or started), "EXEC_FAILED"))
+                    end
+                end,
+            }
+        end
     end
     return make_success(result)
 end))
@@ -389,11 +590,13 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
     }
     local continueOnError = args.continue_on_error ~= false
     local namePrefix = args.name_prefix
+    local batchItemArgs = {}
 
     for index, item in ipairs(args.items) do
         item = CopyPresetValue(item or {})
         item.owid = item.owid or args.owid
         item.libdir = item.libdir or args.libdir
+        batchItemArgs[index] = { owid = item.owid, libdir = item.libdir }
         if item.validate == nil then item.validate = args.validate end
         if item.save == nil then item.save = args.save end
         if item.accept == nil then item.accept = args.accept end
@@ -436,8 +639,80 @@ MiniWorldMCP.register('create_preset_batch', with_session(function(args)
         end
     end
 
+    local pending = {}
+    if args.wait_saved == true then
+        for index, report in ipairs(out.items) do
+            local waitResult = report.wait_saved
+            local prefabUuid = type(report.prefab) == "table" and report.prefab.uuid or nil
+            if report.ok and type(waitResult) == "table" and waitResult.ready ~= true
+                and prefabUuid and prefabUuid ~= "" then
+                local itemArgs = batchItemArgs[index] or {}
+                pending[#pending + 1] = {
+                    report = report,
+                    uuid = prefabUuid,
+                    owid = itemArgs.owid or args.owid,
+                    libdir = itemArgs.libdir or args.libdir,
+                }
+            end
+        end
+    end
     out.items = JsonArray(out.items)
     out.warnings = JsonArray(out.warnings)
+    local pool = rawget(_G, "threadpool")
+    local hasWorker = type(pool) == "table" and type(pool.work) == "function"
+        and type(pool.wait) == "function"
+    if #pending > 0 and hasWorker then
+        return {
+            __deferred = function(reply)
+                local okStart, started, startError = pcall(pool.work, pool, function()
+                    local timeout = tonumber(args.wait_timeout) or 10
+                    if timeout <= 0 then timeout = 0.1 end
+                    local maxAttempts = math.max(1, math.ceil(timeout / 0.05))
+                    local rounds = 0
+                    while #pending > 0 and rounds < maxAttempts do
+                        rounds = rounds + 1
+                        local nextPending = {}
+                        for _, entry in ipairs(pending) do
+                            local report = entry.report
+                            if type(report.wait_saved) == "table"
+                                and report.wait_saved.ready == true then
+                                report.waited = true
+                            else
+                                local waited, waitErr = PresetWaitSavedOnce(entry, entry.uuid)
+                                report.wait_attempts = (report.wait_attempts or 1) + 1
+                                if waited and waited.result then
+                                    report.wait_saved = waited.result
+                                    if report.wait_saved.ready == true then
+                                        report.waited = true
+                                    else
+                                        nextPending[#nextPending + 1] = entry
+                                    end
+                                else
+                                    report.waited = false
+                                    report.wait_error = tostring(waitErr or "wait_saved failed")
+                                    report.warnings[#report.warnings + 1] = report.wait_error
+                                end
+                            end
+                        end
+                        pending = nextPending
+                        if #pending > 0 then pool.wait(pool, 0.05) end
+                    end
+                    for _, entry in ipairs(pending) do
+                        local report = entry.report
+                        report.waited = false
+                        report.warnings[#report.warnings + 1] =
+                            "wait_saved timed out after " .. tostring(report.wait_attempts or 1)
+                            .. " attempts"
+                    end
+                    reply(make_success(out))
+                end)
+                if not okStart or started == false then
+                    reply(make_error("preset wait worker failed to start: "
+                        .. tostring(startError or started), "EXEC_FAILED"))
+                end
+            end,
+        }
+    end
     return make_success(out)
 end))
 M.LoadPresetDef = LoadPresetDef

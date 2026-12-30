@@ -36,6 +36,9 @@ ALIASES: dict[str, set[str]] = {
     # read_debug_log keeps its pre-refactor head_title spelling; the debug-log
     # field cleanup is explicitly out of this plan's scope.
     "read_debug_log": {"head_title"},
+    # Internal flag sent only by the delete_asset kind=prefab fallback: it must
+    # never delete a resource whose type is not PREFAB.
+    "delete_resource": {"_prefab_only"},
 }
 
 _REGISTER_RE = re.compile(r"MiniWorldMCP\.register\(\s*'([\w]+)'")
@@ -67,6 +70,13 @@ def _load_tool_defs(path: Path = TOOL_DEFS_PATH) -> dict[str, list[str]]:
                         and isinstance(elt.args[0], ast.Constant)
                     ):
                         params.append(str(elt.args[0].value))
+                    elif (
+                        isinstance(elt, ast.Starred)
+                        and isinstance(elt.value, ast.Call)
+                        and isinstance(elt.value.func, ast.Name)
+                        and elt.value.func.id == "_node_selector_params"
+                    ):
+                        params.extend(["node_uuid", "node_path", "node_index", "node_name"])
         if name:
             tools[name] = params
     return tools
@@ -220,6 +230,15 @@ function F.add_array(node, recorder)
         if self.value[index] then self.value[index].value = value end
         return true
     end
+    function property:SetItemMemberValue(index, key, value)
+        recorder.members = recorder.members or {}
+        recorder.members[key] = value
+        if self.value[index] then
+            self.value[index].value = self.value[index].value or {}
+            self.value[index].value[key] = value
+        end
+        return true
+    end
     node.components[1].properties[#node.components[1].properties + 1] = property
     return property
 end
@@ -294,7 +313,7 @@ def test_array_op_add_applies_value(client: SimpleNamespace) -> None:
 
     assert result.success is True, result.result
     assert result.result.value_applied is True
-    assert recorder.set_value.speed == 9
+    assert recorder.members.speed == 9
     assert result.result.array.total == 1
 
 

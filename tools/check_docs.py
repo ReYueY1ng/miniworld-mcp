@@ -195,6 +195,14 @@ def load_registry() -> dict[str, int]:
     sys.modules[merged_spec.name] = merged
     merged_spec.loader.exec_module(merged)
 
+    host_path = PLUGIN_DIR / "host_tools.py"
+    host_spec = importlib.util.spec_from_file_location("check_docs_host_tools", host_path)
+    if host_spec is None or host_spec.loader is None:
+        raise RuntimeError(f"cannot load {host_path}")
+    host = importlib.util.module_from_spec(host_spec)
+    sys.modules[host_spec.name] = host
+    host_spec.loader.exec_module(host)
+
     native = len(module.TOOL_DEFS)
     bridged = by_surface.get("bridged", 0)
     if len(module.BRIDGED_TOOL_DEFS) != bridged:
@@ -210,8 +218,10 @@ def load_registry() -> dict[str, int]:
     native_names = {definition.name for definition in module.TOOL_DEFS}
     covered = {target.tool for facade in merged.FACADES for _, target in facade.targets}
     covered |= set(merged.RETIRED)
-    advertised = len(merged.FACADES) + len(
-        (native_names | {td.name for td in module.BRIDGED_TOOL_DEFS}) - covered
+    advertised = (
+        len(merged.FACADES)
+        + len(host.HOST_TOOLS)
+        + len((native_names | {td.name for td in module.BRIDGED_TOOL_DEFS}) - covered)
     )
     return {
         "advertised": advertised,

@@ -208,7 +208,8 @@ async def test_server_publishes_instructions_and_knowledge_resources(srv_mod: An
             for part in await client.read_resource("miniworld-mcp://knowledge/ui-agent/ui_runtime")
         )
 
-    assert "mcp_status" in instructions
+    assert 'detail="bridge"' in instructions
+    assert "status" in instructions
     assert "INVALID_PARAMS" in instructions
     assert "miniworld-mcp://knowledge/quickstart" in uris
     assert "mwrc://knowledge/quickstart" in uris

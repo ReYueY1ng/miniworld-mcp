@@ -31,7 +31,7 @@ MiniWorldMCP.register('validate_prefab', with_session(function(args)
 
     local knownComponents = {}
     local SchemaExporter = UGCGetInst("SchemaExporter")
-    if SchemaExporter then
+    if SchemaExporter and type(SchemaExporter.BuildComponentCatalog) == "function" then
         local catalog = SchemaExporter:BuildComponentCatalog()
         if catalog then
             for name in pairs(catalog) do knownComponents[name] = true end
@@ -117,7 +117,7 @@ MiniWorldMCP.register('validate_prefab', with_session(function(args)
                 if libdir and mgr then
                     local tgt = mgr:GetPrefabByUUID(libdir, target)
                     if not tgt then
-                        pushIssue(report.warnings, "dangling_refer", referPath,
+                        pushIssue(report.errors, "dangling_refer", referPath,
                             "target prefab not found in lib: " .. target)
                     elseif tgt.IsReferPrefab and tgt:IsReferPrefab(prefab.uuid) then
                         pushIssue(report.errors, "cyclic_refer", referPath,

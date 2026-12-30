@@ -3,8 +3,9 @@
 Version: `3.2.0`.
 
 This file is the migration contract for the public MCP surface. The 3.2.0
-server advertises exactly **42** tools: 30 facades plus 12 standalone tools.
-Under them it keeps **70 native** plugin handlers and **68 tools bridged** from
+server advertises exactly **44** tools: 30 facades plus 14 standalone tools
+(12 game-backed plus the 2 host tools `workspace_file` and `asset_io`).
+Under them it keeps **76 native** plugin handlers and **68 tools bridged** from
 the official Mini World MCP catalog, so the old per-operation names remain
 dispatchable through a facade. The **14** official names in the table below
 are adapter-only and never advertised; the **New name** column names the
@@ -42,7 +43,7 @@ one as an alias of that handler, and the Python server rewrites an MCP call
 using the old name to the advertised facade before dispatch. Existing clients
 can therefore keep calling the old name.
 
-## Facade map (2.2)
+## Facade map (3.x)
 
 Every other per-operation tool is now reached through one of these facades;
 the facade validates the selector against that target's schema and forwards
@@ -56,7 +57,7 @@ only its parameters.
 | Components | `node_component` | `action` = add, list, info, schema, set |
 | Component source | `component_code` | `action` = get, save |
 | References | `prefab_refer` | `action` = attach, detach, get, scan |
-| Deletion | `delete_asset` | `kind` = prefab, resource, skill, timeline, node, component, ui_node |
+| Deletion | `delete_asset` | `kind` = prefab, resource, skill, timeline, ai_tree, ui_template, table_var, node, component, ui_node |
 | Validation | `validate` | `target` = prefab, ai_tree, skill |
 | Acceptance | `accept` | `target` = prefab, ai_tree, skill, resources, batch |
 | UI project | `ui_project` | `action` = create, save, close, save_template |
@@ -75,7 +76,7 @@ only its parameters.
 | Session/status | `status` / `init` | `detail` = bridge, world, ai / `target` = prefab, ai |
 | Assets/components | `create_asset` / `create_component` | `kind` = skybox, filter, emitter, material, effect / script, trigger |
 | Presets/resources | `preset` | `action` = list, get, create, batch, asset |
-| Presets/resources | `preset` | `action=list|get|create|batch|asset` |
+| Live UI control | `fgui` | `action` = session, snapshot, find, hit, act, wait, shot, events, screen, probe, key |
 
 ## Behavior: business failures stay results, transport failures are errors
 
@@ -151,7 +152,7 @@ original value preserved in `error.upstream_code`.
 | `EXEC_FAILED` | The tool body raised or returned a failure without a more specific code. |
 | `UPSTREAM_ERROR` | The official or engine error had no recognized code; the raw value is in `upstream_code`. |
 | `INTERNAL_ERROR` | The plugin failed before or while dispatching the request (for example a transport or host-loop failure). |
-| `RAW_LOADER_MISSING` | No raw Lua compiler is available (`MWRCClient.rawLoadstring`, `MWRC.loadstring`, `SecurityMgr.native.loadstring`, `_G.loadstring` are all missing), so `exec_code`/`exec_ugc_code` could not compile the body. |
+| `RAW_LOADER_MISSING` | No raw Lua compiler is available (`MWRCClient.rawLoadstring`, `MWRC.loadstring`, `SecurityMgr.native.loadstring`, `_G.loadstring` are all missing), so `exec_lua` could not compile the body. |
 
 ## Agent-facing argument and error contract
 
@@ -172,17 +173,19 @@ These rules hold for every advertised tool, before, during and after a call.
 - Optional parameters are advertised by omission (`required` lists only the
   mandatory ones) instead of a `T | null` union, because the wire never
   carries `null`: an omitted argument and an explicit `null` mean the same
-  thing, and the shorter form keeps the 42-tool advertised surface within a
+  thing, and the shorter form keeps the 44-tool advertised surface within a
   workable context budget.
 - The game's own `error` object is forwarded unchanged: `code`, `message`,
   `outcome` and `retryable` survive the bridge, and the original code is also
   kept in `upstream_code`.
-- `confirm` is a required argument of `delete_prefab`, `remove_node`,
-  `remove_component`, `delete_resource`, `delete_skill_bundle`,
-  `delete_timeline_asset` and `remove_ui_node`; pass `confirm: true`.
-- `get_state` returns `owid`; `ping` reports the game client's `os.time()`.
-- `set_property` on a `SceneDataArray` property is `INVALID_PARAMS` naming
-  `array_op`; it is no longer a successful call that changes nothing.
+- Destructive operations require `confirm: true`: `delete_asset` for every
+  kind, plus guarded `fgui` actions (guarded words and dangerous invoke
+  methods).
+- `status` with `detail="world"` returns `owid`; `ping` reports the game
+  client's `os.time()`.
+- `node_component` with `action="set"` on a `SceneDataArray` property is
+  `INVALID_PARAMS` naming `array_op`; it is no longer a successful call that
+  changes nothing.
 - `list_prefabs` takes `limit` (1-1000, default 200) and always returns
   `total` plus `truncated`.
 - Every native tool accepts every parameter its official twin accepts. The
@@ -193,8 +196,8 @@ These rules hold for every advertised tool, before, during and after a call.
   of `blueprint_type` on `list_blueprints` and `place_blueprint`.
   `create_trigger_component.open_editor` is required here too, matching the
   official schema.
-- `exec_ugc_code` returns `{"returns": [...]}` with every value the chunk
-  returned; the leading `pcall` flag is gone.
+- `exec_lua` with `mode="ugc"` returns `{"returns": [...]}` with every value
+  the chunk returned; the leading `pcall` flag is gone.
 - The server publishes `initialize.instructions` and serves the reference
   material as `miniworld-mcp://knowledge/<name>` resources, indexed at
   `miniworld-mcp://knowledge/index` (the legacy `mwrc://knowledge/...` URIs
@@ -203,7 +206,9 @@ These rules hold for every advertised tool, before, during and after a call.
 ## Adapters not advertised
 
 The 14 old names are intentionally absent from `tools/list` so a client sees
-one tool per published capability, not two names for the same operation. The
-replacement tools accept the documented arguments directly; no alias entry is
-registered for the old names. Folded names are therefore alias-only names for
-protocol purposes and must never be advertised.
+one tool per published capability, not two names for the same operation.
+`FoldedAliasMiddleware` in Python rewrites a call using an old folded name to
+its advertised replacement (after validating the official argument schema),
+and `src/lua/21_bridge_dispatch.lua` registers the matching Lua-side aliases.
+Folded names are therefore alias-only names for protocol purposes and must
+never be advertised.

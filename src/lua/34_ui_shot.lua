@@ -464,8 +464,15 @@ function M.ui_shot_run(args)
     local height = tonumber(args.height) or 0
     if width <= 0 or height <= 0 then
         local size = M.ui.call(ui.groot(), "getSize")
-        width = size and size.x or 1280
-        height = size and size.y or 720
+        local w, h
+        if size then
+            local okW, valueW = pcall(function() return size.x or size.width end)
+            local okH, valueH = pcall(function() return size.y or size.height end)
+            if okW then w = tonumber(valueW) end
+            if okH then h = tonumber(valueH) end
+        end
+        width = w or 1280
+        height = h or 720
     end
 
     --- The engine writes the frame on its own thread a moment later.  Blocking

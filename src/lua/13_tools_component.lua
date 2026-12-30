@@ -18,17 +18,18 @@ MiniWorldMCP.register('add_component', with_session(function(args)
     if err then return make_error(err) end
 
     if not args.component_name or args.component_name == "" then
-        return make_error("Missing component_name")
+        return make_error("Missing component_name", "INVALID_PARAMS")
     end
 
     if node:GetComponentByName(args.component_name) then
-        return make_error("Component already exists on node: " .. args.component_name)
+        return make_error("Component already exists on node: " .. args.component_name, "INVALID_PARAMS")
     end
 
     local comp = node:CreateComponent(args.component_name)
     if not comp then
-        return make_error("CreateComponent failed; check that component name is valid")
+        return make_error("CreateComponent failed; check that component name is valid", "INVALID_PARAMS")
     end
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({ component = Resolver.ComponentMeta(comp) })
 end))
@@ -42,22 +43,23 @@ MiniWorldMCP.register('remove_component', with_session(function(args)
     if err then return make_error(err) end
 
     if not args.component_name or args.component_name == "" then
-        return make_error("Missing component_name")
+        return make_error("Missing component_name", "INVALID_PARAMS")
     end
 
     if not node:GetComponentByName(args.component_name) then
-        return make_error("Component not found on node: " .. args.component_name)
+        return make_error("Component not found on node: " .. args.component_name, "NOT_FOUND")
     end
 
     local ok = node:DeleteComponentByName(args.component_name)
     if not ok then
-        return make_error("DeleteComponentByName returned false")
+        return make_error("DeleteComponentByName returned false", "EXEC_FAILED")
     end
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
     return make_success({
         removed = true,
         component_name = args.component_name,
-        node_uuid = args.node_uuid,
+        node_uuid = node.uuid or args.node_uuid,
     })
 end))
 
@@ -73,7 +75,9 @@ MiniWorldMCP.register('list_node_components', with_session(function(args)
     end
 
     return make_success({
-        node_uuid = args.node_uuid,
+        node_uuid = node.uuid or args.node_uuid,
+        node_path = Resolver.NodePath(node),
+        node_index = node.index,
         components = list,
         total = #list,
     })
@@ -235,7 +239,61 @@ local function ArrayMeta(property, includeCustomDef)
     return meta
 end
 
-local function ValidateArrayIndex(index, required, maxIndex)
+local function IsCustomDataArrayItem(property, item)
+    if property and ScriptParamType and property.itemtype == ScriptParamType.CustomData then
+        return true
+    end
+    if type(item) == "table" and item.__type__ == "CustomData" then
+        return true
+    end
+    if type(item) == "table" and item.GetType then
+        local customType = SceneTreeDefine and SceneTreeDefine.DataType
+            and SceneTreeDefine.DataType.CustomData
+            and SceneTreeDefine.DataType.CustomData.type
+        local ok, itemType = pcall(function() return item:GetType() end)
+        if ok and customType ~= nil and itemType == customType then return true end
+    end
+    return false
+end
+
+local function ApplyItemMembers(property, index, value)
+    if type(value) ~= "table" then return true, {} end
+    local applied = {}
+    for key, memberValue in pairs(value) do
+        local ok, result = pcall(function()
+            return property:SetItemMemberValue(index, key, memberValue)
+        end)
+        if not ok then return false, tostring(result), applied end
+        if result == false then
+            return false, "SetItemMemberValue returned false for member: " .. tostring(key), applied
+        end
+        applied[#applied + 1] = tostring(key)
+    end
+    table.sort(applied)
+    return true, applied
+end
+
+local function SetArrayItemPlainValue(property, index, item, value)
+    if IsCustomDataArrayItem(property, item) and type(value) == "table" then
+        return ApplyItemMembers(property, index, value)
+    end
+    if property.SetItemValue then
+        local ok, result = pcall(function()
+            return property:SetItemValue(index, value)
+        end)
+        if not ok then return false, tostring(result) end
+        return true, {}
+    end
+    if type(item) == "table" and item.SetValue then
+        local ok, result = pcall(function() return item:SetValue(value) end)
+        if not ok then return false, tostring(result) end
+        if result == false then return false, "item:SetValue returned false" end
+        return true, {}
+    end
+    return false, "array item does not support plain value assignment"
+end
+
+local function ValidateArrayIndex(index, required, maxIndex, displayLength)
     if index == nil then
         if required then return nil, "index required" end
         return nil
@@ -244,7 +302,8 @@ local function ValidateArrayIndex(index, required, maxIndex)
         return nil, "index must be a 1-based positive integer"
     end
     if maxIndex ~= nil and index > maxIndex then
-        return nil, string.format("index %d out of range (array length %d)", index, maxIndex)
+        local length = displayLength ~= nil and displayLength or maxIndex
+        return nil, string.format("index %d out of range (array length %d)", index, length)
     end
     return index
 end
@@ -280,6 +339,29 @@ local function NormalizeColor(value)
     local a = value.a or value[4] or 255
     if not IsFiniteNumber(a) then return nil, false end
     return { r = r, g = g, b = b, a = a }, true
+end
+
+local COPYID_COMPONENTS = {
+    BlockEdit = true, ItemEdit = true, MonsterEdit = true,
+    StatusEdit = true, CraftingEdit = true, BiomeEdit = true,
+}
+
+local function SyncPrefabCopyId(prefab, componentName, propertyName, value)
+    if propertyName ~= "copyid" or not COPYID_COMPONENTS[componentName] then
+        return nil
+    end
+    local copyId = tonumber(value)
+    if not copyId then
+        return false, "copyid is not numeric"
+    end
+    if not prefab or type(prefab.SetCopyId) ~= "function" then
+        return false, "prefab:SetCopyId unavailable"
+    end
+    local ok, err = pcall(function() prefab:SetCopyId(copyId) end)
+    if not ok then
+        return false, tostring(err)
+    end
+    return true
 end
 
 local PASS_THROUGH_TYPES = {
@@ -456,6 +538,10 @@ MiniWorldMCP.register('set_property', with_session(function(args)
 
     property:SetValue(value)
 
+    local copyIdSynced, copyIdSyncError =
+        SyncPrefabCopyId(prefab, args.component_name, args.property_name, args.value)
+    if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
+
     return make_success({
         applied = {
             component = args.component_name,
@@ -463,6 +549,8 @@ MiniWorldMCP.register('set_property', with_session(function(args)
             value = Resolver.PropertyValueForJson(property),
             previous_value = previous,
             csv_property_added = csvPropertyAdded == true,
+            copyid_synced = copyIdSynced == true,
+            copyid_sync_error = copyIdSyncError,
         },
         component = Resolver.ComponentMeta(comp),
     })
@@ -525,7 +613,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
     if action == "add" then
         local beforeItems = ArrayItems(property)
         local beforeCount = #beforeItems
-        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1)
+        local index, indexErr = ValidateArrayIndex(args.index, false, beforeCount + 1, beforeCount)
         if indexErr then return make_error(indexErr, "INVALID_PARAMS") end
 
         local ok, itemOrErr = pcall(function()
@@ -547,24 +635,23 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         end
 
         local valueApplied = false
+        local appliedMembers = {}
         if args.value ~= nil then
-            local appliedOk, appliedErr = pcall(function()
-                if property.SetItemValue then
-                    return property:SetItemValue(newIndex, args.value)
-                end
-                if type(itemOrErr) == "table" and itemOrErr.SetValue then
-                    return itemOrErr:SetValue(args.value)
-                end
-                error("array item does not support plain value assignment")
-            end)
-            if not appliedOk then return make_error(tostring(appliedErr)) end
+            local appliedOk, appliedOrErr, partial = SetArrayItemPlainValue(
+                property, newIndex, itemOrErr, args.value)
+            if not appliedOk then return make_error(tostring(appliedOrErr)) end
             valueApplied = true
+            appliedMembers = (type(partial) == "table" and partial)
+                or (type(appliedOrErr) == "table" and appliedOrErr)
+                or {}
         end
 
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
         return make_success({
             added = true,
             index = newIndex,
             value_applied = valueApplied,
+            applied_members = JsonArray(appliedMembers),
             item = {
                 index = newIndex,
                 type = type(itemOrErr) == "table" and itemOrErr.__type__ or type(itemOrErr),
@@ -583,11 +670,20 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             return make_error("member_name required", "INVALID_PARAMS")
         end
 
+        local item = ArrayItems(property)[index]
+        local valueTable = type(item) == "table" and type(item.value) == "table" and item.value or nil
+        if valueTable ~= nil and next(valueTable) ~= nil
+            and valueTable[args.member_name] == nil then
+            return make_error("unknown member_name for array item: " .. tostring(args.member_name),
+                "INVALID_PARAMS")
+        end
+
         local ok, result = pcall(function()
             return property:SetItemMemberValue(index, args.member_name, args.value, args.extraData)
         end)
         if not ok then return make_error(tostring(result)) end
         if result == false then return make_error("SetItemMemberValue returned false") end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             applied = true,
@@ -613,6 +709,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
         if result == false and afterCount >= beforeCount then
             return make_error("RemoveItem returned false", "EXEC_FAILED")
         end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             removed = true,
@@ -639,6 +736,7 @@ MiniWorldMCP.register('array_op', with_session(function(args)
             end
         end)
         if not ok then return make_error(tostring(clearErr)) end
+        if type(M.MarkPrefabDirty) == "function" then M.MarkPrefabDirty(prefab) end
 
         return make_success({
             cleared = true,

@@ -32,6 +32,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import threading
 import time
 from collections.abc import Callable
 from enum import Enum
@@ -173,6 +174,38 @@ def build_error(envelope: dict[str, Any]) -> dict[str, Any]:
 
 
 AUDIT_VALUE_LIMIT = 160
+_audit_lock = threading.Lock()
+
+
+def _audit_target() -> tuple[Path | None, bool]:
+    """Return (audit file path, console flag) from current settings."""
+    module = _settings()
+    base = Path(__file__).resolve().parent
+    settings = module.load_settings(base)
+    raw = settings.audit_file
+    if not raw:
+        return None, bool(settings.audit_console)
+    path = Path(raw).expanduser()
+    return (path if path.is_absolute() else base / path), bool(settings.audit_console)
+
+
+def emit_audit(line: str) -> None:
+    """Write one audit line to the configured JSONL file (console is opt-in)."""
+    try:
+        path, console = _audit_target()
+    except Exception:
+        path, console = None, False
+    if console:
+        logger.info(line)
+    if path is None:
+        return
+    try:
+        with _audit_lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+    except OSError as exc:
+        logger.warning("miniworld-mcp: cannot write audit file {}: {}", path, exc)
 
 
 def _audit_args(args: dict[str, Any]) -> dict[str, Any]:
@@ -446,7 +479,7 @@ def _finish(
         outcome, audit_envelope = _failure_result(result)
 
     duration_ms = (time.perf_counter() - started) * 1000
-    logger.info(format_audit_line(td.name, payload, audit_envelope, duration_ms, tag))
+    emit_audit(format_audit_line(td.name, payload, audit_envelope, duration_ms, tag))
     return outcome
 
 
@@ -685,7 +718,9 @@ class ResultRenderingMiddleware(Middleware):
             return result
 
         tool = str(getattr(context.message, "name", "<unknown>"))
-        result.content = [TextContent(type="text", text=render_success_text(tool, structured))]
+        rendered = TextContent(type="text", text=render_success_text(tool, structured))
+        # Preserve trailing non-text blocks (for example fgui_shot's image).
+        result.content = [rendered, *content[1:]]
         return result
 
 
@@ -713,7 +748,7 @@ class FoldedAliasMiddleware(Middleware):
             envelope = _error_envelope("INVALID_PARAMS", message)
             logger.warning("{}: refused folded alias before dispatch: {}", name, message)
             result, _ = _failure_result(envelope)
-            logger.info(format_audit_line(name, arguments, envelope, 0.0, None))
+            emit_audit(format_audit_line(name, arguments, envelope, 0.0, None))
             return result
         arguments.update(route.get("inject") or {})
         message = context.message.model_copy(
@@ -740,7 +775,7 @@ class ArgumentErrorMiddleware(Middleware):
             logger.warning("{}: refused before dispatch: {}", tool, message)
             envelope = _error_envelope("INVALID_PARAMS", message)
             result, _ = _failure_result(envelope)
-            logger.info(format_audit_line(tool, arguments, envelope, 0.0, None))
+            emit_audit(format_audit_line(tool, arguments, envelope, 0.0, None))
             return result
 
 

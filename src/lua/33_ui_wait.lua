@@ -21,10 +21,14 @@ end
 ---@return table
 local function probe(args)
     args = args or {}
-    local node, err = ui.resolve(args.target)
     local condition = args.condition or "exists"
+    if condition ~= "exists" and condition ~= "visible"
+        and condition ~= "gone" and condition ~= "text" then
+        return { ok = false, error = "condition must be exists|visible|gone|text", code = "INVALID_PARAMS" }
+    end
+    local node, err = ui.resolve(args.target)
     if node == nil then
-        if condition == "gone" and err and string.find(err, "STALE_REF", 1, true) then
+        if condition == "gone" and (not err or string.find(err, "STALE_REF", 1, true)) then
             return { ok = true, condition = "gone", value = true, exists = false }
         end
         if err then

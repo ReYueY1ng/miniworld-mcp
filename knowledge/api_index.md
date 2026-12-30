@@ -2,9 +2,9 @@
 
 本文档提供 UGC 框架 API 分类索引。完整 API 面在 dump 的 `luascript/` 下：客户端入口是 `luascript/api_init.lua`，UGC 逻辑在 `luascript/ugc/`，服务实现在 `luascript/services/`。路径由 `MINIWORLD_MCP_DUMPS`（兼容旧名 `MWRC_DUMPS`）指向。
 
-## 与 2.0 工具面的关系
+## 与当前工具面的关系
 
-本索引描述引擎层 API，不是 MCP 工具清单。2.1 的 `tools/list` 总计 **42 个工具**：30 个 action/kind 门面加 12 个独立工具。底层仍注册 **70 个原生工具** 和 **68 个桥接工具**，由门面按选择器转发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`。工具面的兼容映射见 `knowledge/compat-map.md`。
+本索引描述引擎层 API，不是 MCP 工具清单。当前（3.2）的 `tools/list` 总计 **44 个工具**：30 个 action/kind 门面加 14 个独立工具（其中 2 个是宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **76 个原生工具** 和 **68 个桥接工具**，由门面按选择器转发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`。工具面的兼容映射见 `knowledge/compat-map.md`。
 
 ## API 分类索引
 | 分类 | 中文名 | 服务模块 | 说明 |

@@ -273,12 +273,18 @@ MiniWorldMCP.register('list_blueprints', with_session(function(args)
     local limit = tonumber(args.limit) or 100
     if limit < 1 then limit = 1 end
     if limit > 500 then limit = 500 end
+    local offset = tonumber(args.offset) or 0
+    if offset < 0 then offset = 0 end
+    offset = math.floor(offset)
 
     local out = {}
-    for i = 1, math.min(limit, total) do out[i] = list[i] end
+    for i = offset + 1, math.min(offset + limit, total) do out[#out + 1] = list[i] end
 
     return make_success({
-        blueprints = JsonArray(out), total = total, returned = #out
+        blueprints = JsonArray(out),
+        total = total,
+        returned = #out,
+        offset = offset,
     })
 end))
 
