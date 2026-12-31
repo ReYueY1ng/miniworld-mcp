@@ -12458,18 +12458,9 @@ end
 end
 
 do
--- 20_tools_trigger.lua — VisualCode trigger (event/condition/action) editing
--- Dependencies: 00_util (make_success, make_error, DeepCopy, SanitizeForJson),
---               02_session (with_session), 01_registry (MiniWorldMCP)
--- Registers: list_triggers, list_trigger_blocks, create_trigger,
---            add_trigger_block, set_trigger_block, remove_trigger, save_trigger
---
--- The trigger editor stores its graph in the VisualCode workspace model:
---   workspace.topBlockDB[id] = VCTriggerBlock {children = {event/condition/action}}
--- Every edit here writes that model, then asks the open editor page to rebuild
--- from it (VisualCodeMsgHandler RESET_WORKSPACE, which the main view turns into
--- a full stage re-render + event-list refresh).  Mutations stay in memory until
--- save_trigger runs, mirroring "type in the editor, save when done".
+-- 20_tools_visualcode.lua — 3.0 VisualCode component trigger editing
+-- Dependencies: 00_util, 01_registry, 02_session.
+-- 3.0 only: legacy ActorType <= 999 is rejected.
 
 local MiniWorldMCP = M.MiniWorldMCP
 local make_success = M.make_success
@@ -12480,10 +12471,8 @@ local SanitizeForJson = M.SanitizeForJson
 local with_session = M.with_session
 
 local VC_EDITOR_UI = "VisualCodeMainViewAutoGen"
+local BRANCHES = { "event", "condition", "action" }
 
--- Module paths use the casing the game itself uses in its chunknames; both the
--- camel-case directory ("visualCode") and the flat dump casing are attempted
--- because older builds load the tree through package.loaded only.
 local VC_MODULES = {
     "miniui.module.ugc.visualCode.common.VisualCodeDef",
     "miniui.module.ugc.visualCode.blockly.VCUtils",
@@ -12492,13 +12481,18 @@ local VC_MODULES = {
     "miniui.module.ugc.visualCode.blockly.core.VCBlockMgr",
     "miniui.module.ugc.visualCode.blockly.core.VCTriggerMgr",
     "miniui.module.ugc.visualCode.blockly.core.VCBlockEventSys",
+    "miniui.module.ugc.visualCode.blockly.core.VCFunctionMgr",
+    "miniui.module.ugc.visualCode.blockly.core.VCVariableMgr",
+    "miniui.module.ugc.visualCode.blockly.core.VCCustomMsgMgr",
     "miniui.module.ugc.visualCode.common.VisualCodeDataManager",
     "miniui.module.ugc.visualCode.common.VisualCodeMsgHandler",
     "miniui.module.ugc.visualCode.view.VisualCodeUIHelper",
     "miniui.module.ugc.visualCode.blockly.actor.VCActorMgr",
+    "miniui.module.ugc.visualCode.blockly.generatecmp.VCGenerateCodeCmp",
+    "miniui.module.ugc.visualCode.blockly.generatecmp.VCTriggerGenCodeCmp",
+    "luascript.ugc.scriptsupport.visualcode.VisualCodeCmpApiCfg",
+    "miniui.module.ugc.visualCode.common.VisualCodeInterface",
 }
-
-local BRANCHES = { "event", "condition", "action" }
 
 local function Trim(value)
     if value == nil then return nil end
@@ -12517,8 +12511,7 @@ end
 
 local function SafeRequire(path)
     if type(require) ~= "function" then return false end
-    local ok = pcall(require, path)
-    if ok then return true end
+    if pcall(require, path) then return true end
     local lower = path:gsub("visualCode", "visualcode")
     if lower ~= path then
         return pcall(require, lower)
@@ -12526,12 +12519,21 @@ local function SafeRequire(path)
     return false
 end
 
---- Load the VisualCode runtime and confirm the core singletons are reachable.
----@return table|nil vc
----@return string|nil err
+local function IsList(value)
+    return type(value) == "table" and (value[1] ~= nil or next(value) == nil)
+end
+
+local function AsArray(value)
+    if type(value) ~= "table" then return {} end
+    if value.__mcp_empty_array then return {} end
+    local out = {}
+    for index = 1, #value do out[#out + 1] = value[index] end
+    return out
+end
+
 local function EnsureRuntime()
-    local wsMgrLoaded = type(GetInst) == "function" and GetInst("VCWorkSpaceMgr") ~= nil
-    if not VisualCodeDef or not wsMgrLoaded then
+    local wsLoaded = type(GetInst) == "function" and GetInst("VCWorkSpaceMgr") ~= nil
+    if not VisualCodeDef or not wsLoaded then
         for _, path in ipairs(VC_MODULES) do SafeRequire(path) end
     end
     if type(GetInst) ~= "function" then
@@ -12543,19 +12545,40 @@ local function EnsureRuntime()
         actorMgr = GetInst("VCActorMgr"),
         wsMgr = GetInst("VCWorkSpaceMgr"),
         blockMgr = GetInst("VCBlockMgr"),
+        blockCfgMgr = GetInst("VCBlockCfgMgr"),
         triggerMgr = GetInst("VCTriggerMgr"),
         dataMgr = GetInst("VisualCodeDataManager"),
         msgHandler = GetInst("VisualCodeMsgHandler"),
         uiHelper = GetInst("VisualCodeUIHelper"),
+        genCmp = GetInst("VCGenerateCodeCmp"),
+        interface = GetInst("VisualCodeInterface"),
+        variableMgr = GetInst("VCVariableMgr"),
+        msgMgr = GetInst("VCCustomMsgMgr"),
+        functionMgr = GetInst("VCFunctionMgr"),
+        componentsMgr = (UGCGetInst and UGCGetInst("ComponentsMgr")) or GetInst("ComponentsMgr"),
+        ugcMgr = (UGCGetInst and UGCGetInst("UGCMgr")) or GetInst("UGCMgr"),
+        resourceMgr = (UGCGetInst and UGCGetInst("UGCMapResourceMgr")) or GetInst("UGCMapResourceMgr"),
+        cmpApi = VisualCodeCmpApiCfg,
     }
-    if not vc.def or not vc.def.ActorType then
-        return nil, "VisualCodeDef not available (open the trigger editor once in this world)"
+    if not vc.def or not vc.def.ActorType or not vc.def.ActorType.CmpBegin then
+        return nil, "VisualCodeDef not available (open a VisualCode editor once in this world)"
     end
     if not vc.actorMgr or not vc.actorMgr.GetActorById then
-        return nil, "VCActorMgr not available (open the trigger editor once in this world)"
+        return nil, "VCActorMgr not available (open a VisualCode editor once in this world)"
     end
     if not vc.wsMgr or not vc.wsMgr.GetMainWorkspace then
-        return nil, "VCWorkSpaceMgr not available (open the trigger editor once in this world)"
+        return nil, "VCWorkSpaceMgr not available (open a VisualCode editor once in this world)"
+    end
+    if not vc.dataMgr then
+        return nil, "VisualCodeDataManager not available"
+    end
+    if not vc.genCmp then
+        SafeRequire("miniui.module.ugc.visualCode.blockly.generatecmp.VCGenerateCodeCmp")
+        vc.genCmp = GetInst("VCGenerateCodeCmp")
+    end
+    if not vc.cmpApi then
+        SafeRequire("luascript.ugc.scriptsupport.visualcode.VisualCodeCmpApiCfg")
+        vc.cmpApi = VisualCodeCmpApiCfg
     end
     return vc, nil
 end
@@ -12582,72 +12605,127 @@ local function OpenActor(vc)
     return nil
 end
 
-local function ActorPathFor(vc, uiid)
+local function ActorPathFor(vc, uiid, actorType)
     local param = {
-        actorType = vc.def.ActorType.WorldCmp,
+        actorType = actorType,
         uiid = uiid,
         packageUUID = "",
     }
     local ok, path = pcall(function() return vc.actorMgr:GetActorPath(param) end)
-    if ok then return path end
+    if ok and type(path) == "string" and path ~= "" then return path end
     return "ugc/scene/logic/components/triggers/projects/" .. tostring(uiid)
+end
+
+local function IsComponentActor(actor)
+    return type(actor) == "table" and tonumber(actor.actorType) ~= nil
+        and tonumber(actor.actorType) > 999
 end
 
 local function ResolveActor(vc, args, editorOpen)
     local uiid = FirstString(args.uiid, args.component_id, args.uuid)
     local openActor = OpenActor(vc)
+    local actorType = tonumber(args.actor_type or args.actorType)
 
+    if not uiid and openActor then
+        uiid = tostring(openActor.id)
+    end
     if not uiid then
-        if openActor then
-            return openActor, nil, nil, true
-        end
         return nil, "INVALID_PARAMS",
-            "uiid (trigger component id) is required when no trigger editor is open", false
+            "uiid (component id) is required when no VisualCode editor is open", false
     end
 
     if openActor and tostring(openActor.id) == uiid then
+        local actual = tonumber(openActor.actorType)
+        if actorType and actual and actorType ~= actual then
+            return nil, "INVALID_PARAMS",
+                "actor_type " .. tostring(actorType) .. " does not match the open component "
+                .. tostring(actual), false
+        end
+        actorType = actorType or actual
+        if not actorType or actorType <= vc.def.ActorType.CmpBegin then
+            return nil, "NOT_SUPPORTED",
+                "2.0 VisualCode is not supported; this tool edits 3.0 component triggers only",
+                true
+        end
         return openActor, nil, nil, true
     end
+
     if editorOpen and openActor then
         return nil, "INVALID_PARAMS",
-            "another trigger component (" .. tostring(openActor.id)
-            .. ") is open in VisualCode; close it or pass that uiid", false
+            "another VisualCode component (" .. tostring(openActor.id)
+            .. ") is open; close it or pass that component id", false
     end
 
-    local path = ActorPathFor(vc, uiid)
+    if not actorType then
+        return nil, "INVALID_PARAMS",
+            "actor_type is required when the VisualCode editor is closed "
+            .. "(the component's actorType, ObjType + 1000)", false
+    end
+    if actorType <= vc.def.ActorType.CmpBegin then
+        return nil, "NOT_SUPPORTED",
+            "2.0 VisualCode is not supported; this tool edits 3.0 component triggers only", false
+    end
+
+    local path = ActorPathFor(vc, uiid, actorType)
     local ok, actor = pcall(function() return vc.actorMgr:GetActorById(path, uiid) end)
     if not ok then
-        return nil, "EXEC_FAILED", "failed to load trigger project: " .. tostring(actor), false
+        return nil, "EXEC_FAILED", "failed to load component project: " .. tostring(actor), false
     end
     if not actor then
         return nil, "NOT_FOUND",
-            "trigger project not found for " .. uiid
+            "VisualCode component project not found for " .. uiid
             .. " (create it with create_component kind=trigger open_editor=true)", false
     end
 
-    -- Headless codegen recomputes the component selectType from actorType
-    -- (VCWorkSpaceMgr:MainWorkspaceGenCode -> RuleMgr:GetSelectType), so a
-    -- guessed value would rewrite the component's scope. Require the caller
-    -- to pass the ObjType+1000 value returned by create_component.
-    local actorType = tonumber(args.actor_type) or tonumber(actor.actorType)
-    if not actorType then
-        return nil, "INVALID_PARAMS",
-            "actor_type is required when the trigger editor is closed "
-            .. "(ObjType + 1000, e.g. 1003 for world scope)", false
-    end
     actor.actorType = actorType
+    local sstype
+    if vc.actorMgr.InitSsType then
+        local named, value = pcall(function()
+            return vc.actorMgr:InitSsType({ actorType = actorType, uiid = uiid, packageUUID = "" })
+        end)
+        if named then sstype = value end
+    end
 
-    -- Attach the actor the same way entering VisualCode does, so trigger.db
-    -- bookkeeping and actor:Save() go to this component's directory.
-    vc.actorMgr.curRootDir = path
-    vc.actorMgr.curActor = actor
-    pcall(function() actor:OnSelected() end)
-
+    local selected
+    if vc.actorMgr.SelectActor then
+        local okSelect, result = pcall(function()
+            return vc.actorMgr:SelectActor(path, uiid, sstype)
+        end)
+        if okSelect and result then selected = result end
+    end
+    if not selected then
+        vc.actorMgr.curRootDir = path
+        vc.actorMgr.curActor = actor
+        pcall(function() actor:OnSelected() end)
+    end
     return actor, nil, nil, false
 end
 
+local function ResolveActorContext(args)
+    local vc, runtimeErr = EnsureRuntime()
+    if not vc then return nil, runtimeErr, "SESSION_UNAVAILABLE" end
+
+    local editorOpen = IsEditorOpen()
+    local actor, code, err, isOpen = ResolveActor(vc, args, editorOpen)
+    if not actor then return nil, err, code end
+    if not IsComponentActor(actor) then
+        return nil, "2.0 VisualCode is not supported; this tool edits 3.0 component triggers only",
+            "NOT_SUPPORTED"
+    end
+
+    return {
+        vc = vc,
+        actor = actor,
+        actor_type = tonumber(actor.actorType),
+        uiid = tostring(actor.id),
+        editor_open = editorOpen == true,
+        open_actor = OpenActor(vc),
+        is_open_actor = isOpen == true,
+    }, nil, nil
+end
+
 local function PickWorkspace(vc, actor, args)
-    local requested = FirstString(args.workspace_id, args.workspaceId, args.canvas_id)
+    local requested = FirstString(args.workspace_id)
     if requested then
         local brief = actor:GetWorkspaceById(requested)
         if not brief then
@@ -12676,89 +12754,72 @@ local function PickWorkspace(vc, actor, args)
 end
 
 local function SelectWorkspace(vc, ctx, wsId)
-    if vc.wsMgr:GetMainWorkspace() and vc.wsMgr:GetMainWorkspace():GetId() == wsId then
-        return true
-    end
-    if ctx.editor_open and ctx.open_actor and tostring(ctx.open_actor.id) == tostring(ctx.actor.id)
-        and vc.uiHelper and vc.uiHelper.ChooseActorWorkSpace then
+    local main = vc.wsMgr.GetMainWorkspace and vc.wsMgr:GetMainWorkspace() or nil
+    if main and main:GetId() == wsId then return true end
+
+    if ctx.editor_open and ctx.is_open_actor and vc.uiHelper and vc.uiHelper.ChooseActorWorkSpace then
         local ok = pcall(function() vc.uiHelper:ChooseActorWorkSpace(wsId) end)
-        if ok and vc.wsMgr:GetMainWorkspace() and vc.wsMgr:GetMainWorkspace():GetId() == wsId then
-            return true
+        if ok then
+            local after = vc.wsMgr.GetMainWorkspace and vc.wsMgr:GetMainWorkspace() or nil
+            if after and after:GetId() == wsId then return true end
         end
     end
+
     local ok, selected = pcall(function() return ctx.actor:SelectWorkspace(wsId) end)
     return ok and selected == true
 end
 
 local function NewWorkspace(vc, actor)
     local ok, brief = pcall(function() return actor:CreateWorkspace(true) end)
-    if not ok or not brief then return nil, tostring(brief or "CreateWorkspace failed") end
+    if not ok or not brief then
+        return nil, tostring(brief or "CreateWorkspace failed")
+    end
 
     local name
     if vc.uiHelper and vc.uiHelper.GetNewWorkSpaceName then
         local named, value = pcall(function() return vc.uiHelper:GetNewWorkSpaceName() end)
         if named then name = value end
     end
-    if not name then name = string.format("trigger_canvas_%d", os.time()) end
+    if not name then name = string.format("visualcode_canvas_%d", os.time()) end
     pcall(function() actor:SetWorkspaceName(brief.id, name) end)
+    pcall(function() actor:SetWorkspaceModifyTime(brief.id, os.time()) end)
     return brief, nil
 end
 
---- Resolve actor + workspace for one tool call.
---- opts.create_workspace makes mutating tools create a canvas when none exists.
----@return table|nil ctx
----@return string|nil err
----@return string|nil code
 local function ResolveContext(args, opts)
     args = args or {}
     opts = opts or {}
 
-    local vc, runtimeErr = EnsureRuntime()
-    if not vc then return nil, runtimeErr, "SESSION_UNAVAILABLE" end
+    local ctx, err, code = ResolveActorContext(args)
+    if not ctx then return nil, err, code end
 
-    local editorOpen = IsEditorOpen()
-    local actor, code, err, isOpenActor = ResolveActor(vc, args, editorOpen)
-    if not actor then return nil, err, code end
-
+    local vc = ctx.vc
+    local actor = ctx.actor
     local brief, wsCode, wsErr = PickWorkspace(vc, actor, args)
     if wsCode then return nil, wsErr, wsCode end
     if not brief and opts.create_workspace then
         local created, createErr = NewWorkspace(vc, actor)
-        if not created then return nil, "failed to create trigger canvas: " .. createErr, "EXEC_FAILED" end
+        if not created then
+            return nil, "failed to create VisualCode workspace: " .. tostring(createErr), "EXEC_FAILED"
+        end
         brief = created
     end
     if not brief then
-        return {
-            vc = vc,
-            actor = actor,
-            uiid = tostring(actor.id),
-            workspace = nil,
-            workspace_name = nil,
-            ws_attached = false,
-            editor_open = editorOpen,
-            open_actor = OpenActor(vc),
-        }
+        ctx.workspace = nil
+        ctx.workspace_name = nil
+        ctx.ws_attached = false
+        return ctx, nil, nil
     end
 
-    if not SelectWorkspace(vc, {
-        actor = actor,
-        editor_open = editorOpen,
-        open_actor = OpenActor(vc),
-    }, brief.id) then
+    if not SelectWorkspace(vc, ctx, brief.id) then
         return nil, "failed to open workspace " .. tostring(brief.id), "EXEC_FAILED"
     end
 
     local main = vc.wsMgr:GetMainWorkspace()
-    return {
-        vc = vc,
-        actor = actor,
-        uiid = tostring(actor.id),
-        workspace = main,
-        workspace_name = actor:GetWorkspaceName(brief.id) or brief.name,
-        ws_attached = main ~= nil and main:GetId() == brief.id,
-        editor_open = editorOpen,
-        open_actor = OpenActor(vc),
-    }
+    ctx.workspace = main
+    ctx.workspace_name = actor:GetWorkspaceName(brief.id) or brief.name
+    ctx.ws_attached = main ~= nil and main:GetId() == brief.id
+    return ctx, nil, nil
 end
 
 local function FirstTopBlockId(workspace)
@@ -12769,9 +12830,6 @@ local function FirstTopBlockId(workspace)
     return nil
 end
 
---- Rebuild the open editor page from the (already mutated) model.
----@return boolean refreshed
----@return string|nil err
 local function RefreshEditor(ctx, focusId)
     if not ctx or not ctx.editor_open then
         return false, "editor not open"
@@ -12786,9 +12844,11 @@ local function RefreshEditor(ctx, focusId)
     local msg = vc.def and vc.def.msg and vc.def.msg.RESET_WORKSPACE
     if not msg then return false, "VisualCodeDef.msg.RESET_WORKSPACE not available" end
 
-    local focus = focusId or FirstTopBlockId(ctx.workspace) or "0"
     local ok, err = pcall(function()
-        vc.msgHandler:dispatcher(msg, { forceBlockId = focus })
+        vc.msgHandler:dispatcher(msg, {
+            forceBlockId = focusId or FirstTopBlockId(ctx.workspace) or "0",
+            needReloadWorkSpace = true,
+        })
     end)
     if not ok then return false, tostring(err) end
     return true, nil
@@ -12802,22 +12862,19 @@ local function SaveContext(ctx)
             ctx.actor:SetWorkspaceModifyTime(ctx.workspace:GetId(), os.time())
         end)
     end
-    if ctx.workspace and ctx.ws_attached then
-        saved.workspace = pcall(function() ctx.vc.wsMgr:SaveMainWorkspace() end) and true or false
-        saved.code = pcall(function() ctx.vc.wsMgr:MainWorkspaceGenCode() end) and true or false
-    end
-    saved.actor = pcall(function() ctx.actor:Save() end) and true or false
+
+    -- 3.0 save: actor/function/trigger DBs, workspace, then Component codegen.
+    local ok = pcall(function() ctx.actor:Save() end)
+    saved.actor = ok
+    saved.workspace = ok
+    saved.code = ok
     return saved
 end
 
 local function MaybeSave(ctx, args)
-    if args and args.save == true then
-        return SaveContext(ctx)
-    end
+    if args and args.save == true then return SaveContext(ctx) end
     return nil
 end
-
--- Argument / catalog helpers -------------------------------------------------
 
 local function BlockArgs(block, messageIndex)
     local message = block and block.messages and block.messages[messageIndex or 1]
@@ -12838,6 +12895,10 @@ local function ArgSummary(block, messageIndex, argIndex)
         valuetype = arg.valuetype,
         check = arg.check,
         checktype = arg.checktype,
+        leftorright = arg.leftorright,
+        name = arg.name,
+        output = arg.output,
+        refer_id = arg.referId,
     }
     local valueType = type(arg.value)
     if valueType == "number" or valueType == "string" or valueType == "boolean" then
@@ -12848,10 +12909,12 @@ local function ArgSummary(block, messageIndex, argIndex)
     if type(arg.enumid) == "number" or type(arg.enumid) == "string" then
         out.enumid = arg.enumid
     end
+    if arg.innerBlock then out.has_inner_block = true end
     return out
 end
 
 local function BlockSummary(block, branch, index)
+    if not block then return nil end
     local out = {
         id = block.id,
         def_id = block.ID,
@@ -12859,11 +12922,18 @@ local function BlockSummary(block, branch, index)
         type = block.type,
         name = block.name,
         action_name = block.actionName,
+        output = block.output,
+        check = block.check,
+        refer_id = block.referId,
         enabled = block.switch ~= false,
+        invalid = block.invalid == true,
         branch = branch,
         index = index,
         x = block.x,
         y = block.y,
+        parent_id = block.parentId,
+        has_next = block.nextBlock ~= nil,
+        has_inner = block.innerBlock ~= nil,
         args = {},
     }
     if block.messages and block.messages[1] and block.messages[1].msg then
@@ -12882,7 +12952,8 @@ local function BlockSummary(block, branch, index)
 end
 
 local function TriggerName(block)
-    local key = VisualCodeDef and VisualCodeDef.ExtraParamKey and VisualCodeDef.ExtraParamKey.Name or "1"
+    local key = VisualCodeDef and VisualCodeDef.ExtraParamKey
+        and VisualCodeDef.ExtraParamKey.Name or "1"
     local extra = block.extraParam
     local name = extra and extra[key]
     if not name and block.GetExtraParam then
@@ -12908,10 +12979,11 @@ local function TriggerSummary(trigger)
         local list = children[branch] or {}
         for index = 1, #list do
             local entry = list[index]
-            local block = entry.block
-            local summary = BlockSummary(block, branch, index)
-            summary.enabled = entry.activate ~= false
-            out[branch .. "s"][#out[branch .. "s"] + 1] = summary
+            local summary = BlockSummary(entry.block, branch, index)
+            if summary then
+                summary.enabled = entry.activate ~= false
+                out[branch .. "s"][#out[branch .. "s"] + 1] = summary
+            end
         end
         out[branch .. "s"] = JsonArray(out[branch .. "s"])
     end
@@ -12944,56 +13016,214 @@ local function SortedTriggers(workspace)
     return triggers
 end
 
---- Classify a block definition by the trigger branch it can fill.
-local function BranchOfCfg(cfg)
-    local vcDef = VisualCodeDef
-    if not cfg or not vcDef then return nil end
-    if cfg.BlockType == 1 then return "event" end
-    if cfg.output == "Boolean" then return "condition" end
-    if cfg.name == "ACTION" then return "action" end
+local function FindBlockLocation(workspace, block)
+    if not block then return nil end
+    if block.parentId then
+        local parent = workspace:GetBlockById(block.parentId)
+        if parent and parent.children then
+            for _, branch in ipairs(BRANCHES) do
+                local list = parent.children[branch] or {}
+                for index = 1, #list do
+                    if list[index].block and list[index].block.id == block.id then
+                        return parent, branch, index
+                    end
+                end
+            end
+        end
+    end
     return nil
 end
 
-local function CatalogEntry(cfg, typeDef)
+local function DiscardBlock(workspace, block, branch)
+    if not block then return end
+    local parent, actualBranch = FindBlockLocation(workspace, block)
+    if parent and parent.children then
+        local targetBranch = branch or actualBranch
+        if targetBranch then
+            pcall(function() workspace:UnPlugFromTrigger(block.id, targetBranch) end)
+        end
+    else
+        if block.preBlock and workspace.BlockUnPlugStack then
+            pcall(function() workspace:BlockUnPlugStack(block.id) end)
+        elseif block.outerBlock and workspace.BlockUnPlugRow then
+            pcall(function() workspace:BlockUnPlugRow(block.id) end)
+        end
+    end
+    pcall(function() workspace:DeleteBlockById(block.id) end)
+end
+
+local function CallBool(obj, method, value)
+    if not obj or type(obj[method]) ~= "function" then return nil end
+    local ok, result = pcall(function() return obj[method](obj, value) end)
+    if ok then return result == true end
+    return nil
+end
+
+local function IsConditionCfg(vc, cfg)
+    if CallBool(vc.blockMgr, "CanBeTriggerCondition", cfg) ~= true then return false end
+    return type(cfg.actionName) == "string" and cfg.actionName ~= ""
+end
+
+local function BranchOfCfg(vc, cfg)
+    if not cfg then return nil end
+    local blockMgr = vc.blockMgr
+    local event = CallBool(blockMgr, "CanBeTriggerEvent", cfg)
+    if event == true then return "event" end
+    local action = CallBool(blockMgr, "CanBeTriggerAction", cfg)
+    if action == true then return "action" end
+    if IsConditionCfg(vc, cfg) then return "condition" end
+
+    if cfg.name == "EVENT" then return "event" end
+    if cfg.name == "ACTION" then return "action" end
+    if type(cfg.actionName) == "string" and cfg.actionName ~= ""
+        and (cfg.output == "Boolean" or cfg.output == (VCValueType and VCValueType.Boolean)) then
+        return "condition"
+    end
+    return nil
+end
+
+local function UsageOfCfg(vc, cfg)
+    local usage = {}
+    if CallBool(vc.blockMgr, "CanBeTriggerEvent", cfg) == true or cfg.name == "EVENT" then
+        usage[#usage + 1] = "event"
+    end
+    if IsConditionCfg(vc, cfg)
+        or (type(cfg.actionName) == "string" and cfg.actionName ~= ""
+            and (cfg.output == "Boolean" or cfg.output == (VCValueType and VCValueType.Boolean))) then
+        usage[#usage + 1] = "condition"
+    end
+    if CallBool(vc.blockMgr, "CanBeTriggerAction", cfg) == true or cfg.name == "ACTION" then
+        usage[#usage + 1] = "action"
+    end
+    return usage
+end
+
+local function ParamSummary(arg, messageIndex, argIndex)
+    local out = {
+        message = messageIndex,
+        index = argIndex,
+        id = arg.id,
+        paramid = arg.paramid,
+        valuetype = arg.valuetype,
+        check = arg.check,
+        checktype = arg.checktype,
+        leftorright = arg.leftorright,
+        name = arg.name,
+        output = arg.output,
+        event_arg_name = arg.eventArgName,
+        refer_id = arg.referId,
+    }
+    local valueType = type(arg.value)
+    if valueType == "number" or valueType == "string" or valueType == "boolean" then
+        out.value = arg.value
+    elseif arg.value ~= nil then
+        out.value = SanitizeForJson(arg.value)
+    end
+    if type(arg.enumid) == "number" or type(arg.enumid) == "string" then
+        out.enumid = arg.enumid
+    end
+    if arg.innerBlock then out.has_inner_block = true end
+    return out
+end
+
+local function CatalogEntry(vc, cfg, category, categoryName)
     local message = cfg.messages and cfg.messages[1] and cfg.messages[1].msg
-    local params = cfg.messages and cfg.messages[1] and cfg.messages[1].args
+    local params = {}
+    local messages = cfg.messages or {}
+    for messageIndex = 1, #messages do
+        local args = messages[messageIndex].args or {}
+        for argIndex = 1, #args do
+            params[#params + 1] = ParamSummary(args[argIndex], messageIndex, argIndex)
+        end
+    end
+    local usage = UsageOfCfg(vc, cfg)
     return {
         id = cfg.ID,
         type = cfg.type,
         name = cfg.cfgName or cfg.Name or cfg.name,
-        branch = BranchOfCfg(cfg),
-        category = typeDef and typeDef.category,
-        category_name = typeDef and typeDef.name,
+        block_type = cfg.BlockType,
+        category = category,
+        category_name = categoryName,
+        branch = BranchOfCfg(vc, cfg),
+        action_name = cfg.actionName,
+        usage = JsonArray(usage),
         message = message,
-        param_count = params and #params or 0,
-    }
+        param_count = #params,
+        params = JsonArray(params),
+        output = cfg.output,
+        scene_filter = cfg.SceneFilter,
+    }, usage
 end
 
-local function IterateCatalog(vc)
+local function CatalogFromDataManager(vc)
     local dm = vc.dataMgr
-    if not dm then return nil, "VisualCodeDataManager not available" end
-    local ok, err = pcall(function() dm:GetToolBoxList() end)
-    if not ok then return nil, "failed to load block catalog: " .. tostring(err) end
-
-    local list = dm.blockToolList
-    if type(list) ~= "table" then return nil, "block catalog is empty" end
+    if not dm or not dm.blockToolList then return nil end
+    local ok = pcall(function() dm:GetToolBoxList() end)
+    if not ok or type(dm.blockToolList) ~= "table" then return nil end
+    local cmpType = dm.blockTypeEnum and dm.blockTypeEnum.Cmp or 2
+    if dm.blockType ~= cmpType then return nil end
 
     local entries = {}
-    for _, typeDef in ipairs(list) do
+    for _, typeDef in ipairs(dm.blockToolList) do
         local blocklist = typeDef and typeDef.blocklist
         if type(blocklist) == "table" then
             for _, sortList in pairs(blocklist) do
                 if type(sortList) == "table" then
                     for _, cfg in ipairs(sortList) do
                         if type(cfg) == "table" and cfg.ID then
-                            entries[#entries + 1] = CatalogEntry(cfg, typeDef)
+                            local entry, usage = CatalogEntry(vc, cfg, typeDef.category, typeDef.name)
+                            entries[#entries + 1] = { cfg = cfg, entry = entry, usage = usage }
                         end
                     end
                 end
             end
         end
     end
-    return entries, nil
+    return entries
+end
+
+local function CatalogFromCsv(vc)
+    local csv = GetInst and GetInst("CsvConfig")
+    if not csv or not csv.GetLineNum or not csv.GetOneLineValues then return nil end
+    local ok, lineSize = pcall(function() return csv:GetLineNum("CmpCodeBlockConfig") end)
+    if not ok or not lineSize then return nil end
+
+    local entries = {}
+    for index = 1, lineSize do
+        local row
+        local rowOk, value = pcall(function() return csv:GetOneLineValues("CmpCodeBlockConfig", index) end)
+        if rowOk then row = value end
+        if type(row) == "table" and row.ID then
+            local cfg
+            if vc.blockCfgMgr and vc.blockCfgMgr.CsvToBlocklyDef then
+                local cfgOk, valueCfg = pcall(function()
+                    return vc.blockCfgMgr:CsvToBlocklyDef(row, true)
+                end)
+                if cfgOk then cfg = valueCfg end
+            end
+            if type(cfg) == "table" and cfg.ID then
+                local category = tostring(row.Type or "")
+                local categoryName = category
+                local sorts = vc.dataMgr and vc.dataMgr.define and vc.dataMgr.define.toolSortDef
+                local typeDef = sorts and sorts[tonumber(row.Type) or 0]
+                if typeDef then
+                    category = typeDef.category or category
+                    categoryName = typeDef.name or categoryName
+                end
+                local entry, usage = CatalogEntry(vc, cfg, category, categoryName)
+                entries[#entries + 1] = { cfg = cfg, entry = entry, usage = usage }
+            end
+        end
+    end
+    return entries
+end
+
+local function IterateCatalog(vc)
+    local entries = CatalogFromDataManager(vc)
+    if entries and #entries > 0 then return entries end
+    entries = CatalogFromCsv(vc)
+    if entries and #entries > 0 then return entries end
+    return nil, "3.0 CmpCodeBlockConfig catalog is empty or unavailable"
 end
 
 local function MatchesQuery(entry, needle)
@@ -13004,27 +13234,27 @@ local function MatchesQuery(entry, needle)
         entry.name,
         entry.message,
         entry.category,
+        entry.category_name,
     }
     for _, text in ipairs(haystacks) do
-        if text and tostring(text):lower():find(needle, 1, true) then
-            return true
-        end
+        if text and tostring(text):lower():find(needle, 1, true) then return true end
     end
     return false
 end
 
-local function FindBlockDef(vc, ref, branch)
+local function FindBlockDef(vc, args, branch)
     local entries, err = IterateCatalog(vc)
     if not entries then return nil, err end
 
-    local wantedId = tonumber(ref.block_id or ref.blockId or ref.def_id)
-    local wantedType = Trim(ref.block_type or ref.blockType or ref.type)
-    local wantedMessage = Trim(ref.message)
-    local wantedName = Trim(ref.name)
+    local wantedId = tonumber(args.def_id or args.block_id)
+    local wantedType = Trim(args.block_type or args.blockType or args.type)
+    local wantedMessage = Trim(args.message)
+    local wantedName = Trim(args.name)
 
     local matches = {}
-    for _, entry in ipairs(entries) do
-        if not branch or entry.branch == branch then
+    for _, item in ipairs(entries) do
+        local entry = item.entry
+        if (not branch or entry.branch == branch) then
             local hit = false
             if wantedId and entry.id == wantedId then
                 hit = true
@@ -13036,30 +13266,27 @@ local function FindBlockDef(vc, ref, branch)
                 and tostring(entry.message):find(wantedMessage, 1, true) then
                 hit = true
             end
-            if hit then matches[#matches + 1] = entry end
+            if hit then matches[#matches + 1] = item end
         end
     end
 
     if #matches == 0 then
-        return nil, "no block definition matches "
-            .. (wantedId and ("id " .. wantedId) or wantedType
-                or wantedName or wantedMessage or "the reference")
+        return nil, "no 3.0 block definition matches "
+            .. (wantedId and ("id " .. wantedId) or wantedType or wantedName or wantedMessage
+                or "the reference")
             .. (branch and (" in branch " .. branch) or "")
     end
-
     if not wantedId and #matches > 1 then
         local preview = {}
         for index = 1, math.min(#matches, 5) do
-            local entry = matches[index]
+            local entry = matches[index].entry
             preview[#preview + 1] = string.format("%s#%s", tostring(entry.type), tostring(entry.id))
         end
         return nil, "ambiguous block reference (" .. table.concat(preview, ", ")
-            .. "); pass block_id"
+            .. "); pass def_id"
     end
 
-    local entry = matches[1]
-    local cfg = vc.dataMgr:GetBlockDef(entry.id)
-    return cfg, nil, entry
+    return DeepCopy(matches[1].cfg), matches[1].entry
 end
 
 local function CloneCfg(cfg)
@@ -13070,35 +13297,92 @@ local function CloneCfg(cfg)
     return DeepCopy(cfg)
 end
 
---- Write one argument value with the same encoding the editor uses.
-local function SetArgValue(vc, workspace, arg, value, valuetype)
-    local vt = tonumber(valuetype)
-    if vt == nil then vt = arg.valuetype end
+local function PreprocessCfg(vc, cfg, workspace)
+    local copy = CloneCfg(cfg)
+    local dm = vc.dataMgr
+    if dm and dm.ChangeCfgDefBeforeCreate then
+        local ok, prepared = pcall(function()
+            return dm:ChangeCfgDefBeforeCreate(copy, workspace:GetId())
+        end)
+        if not ok then return nil, "ChangeCfgDefBeforeCreate failed: " .. tostring(prepared) end
+        if not prepared then return nil, "block definition was rejected before creation" end
+        copy = prepared
+    end
+    return copy
+end
+
+local function PrepareArgValue(vc, arg, item)
+    local vt = tonumber(item.valuetype) or arg.valuetype
+    local value = item.value
+    local enumid = item.enumid
 
     if vt == 5 then
-        -- Option arg: the UI stores value = enum string, enumid = numeric id.
+        local id = tonumber(enumid) or (type(value) == "number" and value) or nil
+        if not id then
+            return nil, "option arg " .. tostring(arg.id)
+                .. " needs a numeric enum value (or enumid)"
+        end
+        local stored
+        local display
         local dm = vc.dataMgr
-        local info
         if dm and dm.GetParamInfo then
-            local ok, result = pcall(function() return dm:GetParamInfo(arg.paramid, 5, value) end)
-            if ok then info = result end
+            local ok, info = pcall(function() return dm:GetParamInfo(arg.paramid, 5, id) end)
+            if ok and info then
+                stored = info.param
+                display = info.desc
+                if stored == nil then stored = info.desc end
+            end
         end
-        local enumString = info and info.param or nil
-        if enumString ~= nil then
-            workspace:SetBlockValue(arg.id, enumString, value, 5)
-        else
-            workspace:SetBlockValue(arg.id, value, nil, 5)
+        if stored == nil and vc.cmpApi and vc.cmpApi.GetEnumInfo then
+            local ok, info = pcall(function() return vc.cmpApi:GetEnumInfo(id) end)
+            if ok and info then
+                stored = info.param or info.name
+                display = info.desc or display
+                if stored == nil then stored = info.desc end
+            end
         end
-        return true
+        if stored == nil then
+            return nil, "option enum id " .. tostring(id) .. " is not defined"
+        end
+        return { value = stored, enumid = id, valuetype = 5, display = display }
     end
 
-    workspace:SetBlockValue(arg.id, value, nil, vt)
-    return true
+    if value == nil and item.enumid ~= nil then value = item.enumid end
+    return { value = value, enumid = enumid, valuetype = vt }
 end
 
 local function NormalizeParams(params)
     local out = {}
     if type(params) ~= "table" then return out end
+    if not IsList(params) then
+        if params.index ~= nil or params.arg_index ~= nil or params.value ~= nil then
+            return { {
+                index = tonumber(params.index or params.arg_index) or 1,
+                message = tonumber(params.message or params.message_index) or 1,
+                value = params.value,
+                enumid = params.enumid,
+                valuetype = params.valuetype,
+            } }
+        end
+        local keys = {}
+        for key in pairs(params) do
+            local number = tonumber(key)
+            if number then keys[#keys + 1] = number end
+        end
+        table.sort(keys)
+        for _, key in ipairs(keys) do
+            local item = params[key]
+            if type(item) == "table" then
+                item = DeepCopy(item)
+                item.index = item.index or key
+                out[#out + 1] = item
+            else
+                out[#out + 1] = { index = key, message = 1, value = item }
+            end
+        end
+        return out
+    end
+
     for index = 1, #params do
         local item = params[index]
         if type(item) == "table" then
@@ -13106,6 +13390,7 @@ local function NormalizeParams(params)
                 index = tonumber(item.index or item.arg_index) or index,
                 message = tonumber(item.message or item.message_index) or 1,
                 value = item.value,
+                enumid = item.enumid,
                 valuetype = item.valuetype,
             }
         else
@@ -13115,56 +13400,52 @@ local function NormalizeParams(params)
     return out
 end
 
-local function ApplyParams(vc, workspace, block, params)
+local function PrepareParams(vc, block, params)
     local items = NormalizeParams(params)
-    local applied = 0
+    local prepared = {}
     for _, item in ipairs(items) do
         local args = BlockArgs(block, item.message)
         local arg = args and args[item.index]
         if not arg then
-            return false, string.format(
+            return nil, string.format(
                 "params[%d] has no matching arg (message %d has %d args)",
                 item.index, item.message, args and #args or 0)
         end
-        SetArgValue(vc, workspace, arg, item.value, item.valuetype)
-        applied = applied + 1
+        local value, err = PrepareArgValue(vc, arg, item)
+        if not value then return nil, err end
+        prepared[#prepared + 1] = { arg = arg, value = value }
     end
-    return true, applied
+    return prepared, nil, #prepared
 end
 
-local function TriggerLabel(vc, workspace)
-    if vc.uiHelper and vc.uiHelper.GetNewBlockName then
-        local ok, name = pcall(function()
-            return vc.uiHelper:GetNewBlockName(8, nil) -- VSBlockType.TriggerBlock
-        end)
-        if ok and type(name) == "string" and name ~= "" then return name end
+local function ApplyPrepared(workspace, prepared)
+    for _, item in ipairs(prepared or {}) do
+        local value = item.value
+        workspace:SetBlockValue(item.arg.id, value.value, value.enumid, value.valuetype)
     end
-    return string.format("trigger_%d", os.time())
-end
-
-local function FindBlockLocation(workspace, block)
-    if not block or not block.parentId then return nil end
-    local parent = workspace:GetBlockById(block.parentId)
-    if not parent or not parent.children then return nil end
-    for _, branch in ipairs(BRANCHES) do
-        local list = parent.children[branch] or {}
-        for index = 1, #list do
-            if list[index].block and list[index].block.id == block.id then
-                return parent, branch, index
-            end
-        end
-    end
-    return nil
 end
 
 local function WorkspaceSummary(ctx)
-    if not ctx or not ctx.workspace then
-        return nil
-    end
+    if not ctx or not ctx.workspace then return nil end
+    local brief = ctx.actor:GetWorkspaceById(ctx.workspace:GetId())
     return {
         id = ctx.workspace:GetId(),
-        name = ctx.workspace_name,
+        name = ctx.workspace_name or ctx.workspace:GetName(),
         attached = ctx.ws_attached == true,
+        activate = brief and brief.activate,
+        visible = brief and brief.visible,
+        modify_time = brief and brief.modifyTime or ctx.workspace:GetModifyTime(),
+    }
+end
+
+local function ActorSummary(ctx)
+    local actor = ctx.actor
+    return {
+        uiid = ctx.uiid,
+        name = actor.GetName and actor:GetName() or actor.name,
+        actor_type = ctx.actor_type,
+        path = actor.GetFilePath and actor:GetFilePath() or actor.root,
+        workspace_count = actor.GetWorkspaceCount and actor:GetWorkspaceCount() or 0,
     }
 end
 
@@ -13177,32 +13458,283 @@ local function TriggerList(ctx)
     return out
 end
 
-local function EditorState(ctx)
+local function FlatBlocks(ctx, limit)
+    local out = {}
+    if not ctx.workspace or not ctx.workspace.GetBlockDB then return out end
+    local map = ctx.workspace:GetBlockDB() or {}
+    local ids = {}
+    for id in pairs(map) do ids[#ids + 1] = id end
+    table.sort(ids, function(left, right) return tostring(left) < tostring(right) end)
+    local max = math.max(1, math.min(tonumber(limit) or 1000, 5000))
+    for index = 1, math.min(#ids, max) do
+        out[#out + 1] = BlockSummary(map[ids[index]], nil, 0)
+    end
+    return out, #ids > max
+end
+
+local function TreeBlocks(ctx, limit)
+    local roots = {}
+    if not ctx.workspace or not ctx.workspace.GetTopBlockDB then return roots, false end
+    local seen = {}
+    local count = 0
+    local max = math.max(1, math.min(tonumber(limit) or 500, 2000))
+    local truncated = false
+
+    local function node(block, depth, path)
+        if not block or seen[block.id] or count >= max then
+            if block and count >= max then truncated = true end
+            return nil
+        end
+        seen[block.id] = true
+        count = count + 1
+        local out = BlockSummary(block, nil, 0)
+        out.depth = depth
+        out.path = path
+        out.next = nil
+        out.inner = nil
+        out.children = nil
+        if block.nextBlock then
+            out.next = node(block.nextBlock, depth + 1, path .. "/next")
+        end
+        if block.innerBlock then
+            out.inner = node(block.innerBlock, depth + 1, path .. "/inner")
+        end
+        if block.messages then
+            for mi, message in ipairs(block.messages) do
+                for ai, arg in ipairs(message.args or {}) do
+                    if arg.innerBlock then
+                        out.arg_children = out.arg_children or {}
+                        out.arg_children[#out.arg_children + 1] = {
+                            message = mi,
+                            index = ai,
+                            id = arg.id,
+                            inner = node(arg.innerBlock, depth + 1,
+                                path .. "/args/" .. mi .. "/" .. ai),
+                        }
+                    end
+                end
+            end
+        end
+        if block.children then
+            out.children = {}
+            for _, branch in ipairs(BRANCHES) do
+                out.children[branch] = {}
+                local list = block.children[branch] or {}
+                for index = 1, #list do
+                    local entry = list[index]
+                    out.children[branch][#out.children[branch] + 1] = {
+                        activate = entry.activate ~= false,
+                        block = node(entry.block, depth + 1,
+                            path .. "/" .. branch .. "/" .. index),
+                    }
+                end
+                out.children[branch] = JsonArray(out.children[branch])
+            end
+        end
+        return out
+    end
+
+    local top = ctx.workspace:GetTopBlockDB() or {}
+    local ids = {}
+    for id in pairs(top) do ids[#ids + 1] = id end
+    table.sort(ids, function(left, right) return tostring(left) < tostring(right) end)
+    for index, id in ipairs(ids) do
+        roots[#roots + 1] = node(top[id], 0, tostring(index - 1))
+    end
+    return roots, truncated
+end
+
+local function CodePreview(ctx)
+    local ok, code = pcall(function() return ctx.workspace:ToComponentCode() end)
+    if not ok then return nil, tostring(code) end
+    return code or "", nil
+end
+
+local function ValidateWorkspace(ctx)
+    local issues = {}
+    local seen = {}
+    local function add(issue)
+        if issue and not seen[issue.block_id .. ":" .. issue.kind] then
+            seen[issue.block_id .. ":" .. issue.kind] = true
+            issues[#issues + 1] = issue
+        end
+    end
+
+    local invalidRefs = {}
+    if ctx.workspace.GetInvalidReferList then
+        local ok, list = pcall(function() return ctx.workspace:GetInvalidReferList() end)
+        if ok and type(list) == "table" then
+            for _, id in ipairs(list) do
+                invalidRefs[#invalidRefs + 1] = id
+                add({ kind = "invalid_reference", block_id = id,
+                    message = "block references a missing or out-of-root block" })
+            end
+        end
+    end
+
+    local map = ctx.workspace.GetBlockDB and ctx.workspace:GetBlockDB() or {}
+    for id, block in pairs(map) do
+        if block and block.invalid == true then
+            add({ kind = "invalid_block", block_id = id, message = "block is marked invalid" })
+        end
+        if block and block.referId and not map[block.referId] then
+            add({ kind = "missing_referent", block_id = id,
+                message = "referId " .. tostring(block.referId) .. " does not exist" })
+        end
+    end
+
+    for _, trigger in ipairs(SortedTriggers(ctx.workspace)) do
+        local children = trigger.children or {}
+        for _, branch in ipairs(BRANCHES) do
+            for index, entry in ipairs(children[branch] or {}) do
+                local child = entry.block
+                if not child then
+                    add({ kind = "empty_branch_slot", block_id = trigger.id,
+                        branch = branch, index = index, message = "branch slot has no block" })
+                else
+                    local expected = branch
+                    local actual = BranchOfCfg(ctx.vc, child)
+                    if actual and actual ~= expected then
+                        add({ kind = "branch_mismatch", block_id = child.id,
+                            branch = branch, index = index,
+                            message = "block is a " .. tostring(actual) .. " but is plugged into "
+                                .. tostring(expected) })
+                    end
+                end
+            end
+        end
+    end
+
     return {
-        editor_open = ctx.editor_open == true,
-        attached = ctx.ws_attached == true,
+        valid = #issues == 0,
+        issues = JsonArray(issues),
+        invalid_refs = JsonArray(invalidRefs),
+        block_count = (function()
+            local count = 0
+            for _ in pairs(map) do count = count + 1 end
+            return count
+        end)(),
     }
 end
 
--- Tools ---------------------------------------------------------------------
-
-MiniWorldMCP.register('list_triggers', with_session(function(args)
+MiniWorldMCP.register('visualcode_list_projects', with_session(function(args)
     args = args or {}
+    local vc, err = EnsureRuntime()
+    if not vc then return make_error(err, "SESSION_UNAVAILABLE") end
+
+    local out = {}
+    local seen = {}
+    local triggerDev = (ComponentSourceType and ComponentSourceType.TriggerDev) or 102
+    local triggerSource = (ComponentSourceType and ComponentSourceType.Trigger) or 1
+    local triggerType = UgcAssetType and UgcAssetType.TRIGGER
+
+    local infos
+    local mgr = vc.componentsMgr
+    if mgr and mgr.GetAllComponentInfo then
+        local ok, value = pcall(function() return mgr:GetAllComponentInfo() end)
+        if ok then infos = value end
+    end
+    if type(infos) ~= "table" and mgr then infos = mgr.scriptInfo end
+
+    for name, info in pairs(infos or {}) do
+        if type(info) == "table" then
+            local source = tonumber(info.sourceType)
+            local kind = tonumber(info.type)
+            if source == triggerDev or source == triggerSource or (triggerType and kind == triggerType) then
+                local id = tostring(info.name or name)
+                if not seen[id] then
+                    seen[id] = true
+                    local actor = vc.actorMgr.actorDB and vc.actorMgr.actorDB[id]
+                    out[#out + 1] = {
+                        uiid = id,
+                        name = info.displayName or info.name or id,
+                        source_type = info.sourceType,
+                        select_type = SanitizeForJson(info.selectType or info.users or {}),
+                        path = info.path,
+                        actor_type = actor and actor.actorType,
+                        workspace_count = actor and actor.GetWorkspaceCount
+                            and actor:GetWorkspaceCount() or nil,
+                        loaded = actor ~= nil,
+                    }
+                end
+            end
+        end
+    end
+
+    if vc.actorMgr.actorDB then
+        for id, actor in pairs(vc.actorMgr.actorDB) do
+            if actor and IsComponentActor(actor) and not seen[tostring(id)] then
+                seen[tostring(id)] = true
+                out[#out + 1] = {
+                    uiid = tostring(id),
+                    name = actor:GetName(),
+                    actor_type = actor.actorType,
+                    path = actor.GetFilePath and actor:GetFilePath() or actor.root,
+                    workspace_count = actor.GetWorkspaceCount and actor:GetWorkspaceCount() or 0,
+                    loaded = true,
+                }
+            end
+        end
+    end
+
+    table.sort(out, function(left, right) return tostring(left.uiid) < tostring(right.uiid) end)
+    return make_success({
+        projects = JsonArray(out),
+        total = #out,
+        lane = "3.0",
+    })
+end))
+
+MiniWorldMCP.register('visualcode_get_workspace', with_session(function(args)
+    args = args or {}
+    local detail = Trim(args.detail) or "triggers"
+    if detail ~= "triggers" and detail ~= "tree" and detail ~= "flat"
+        and detail ~= "code" and detail ~= "all" then
+        return make_error("detail must be triggers|tree|flat|code|all", "INVALID_PARAMS")
+    end
+
     local ctx, err, code = ResolveContext(args, {})
     if not ctx then return make_error(err, code) end
+    if not ctx.workspace then
+        return make_success({ uiid = ctx.uiid, actor = ActorSummary(ctx),
+            workspace = nil, triggers = JsonArray({}), total = 0,
+            editor_open = ctx.editor_open, lane = "3.0" })
+    end
 
-    local triggers = TriggerList(ctx)
     local result = {
         uiid = ctx.uiid,
+        actor = ActorSummary(ctx),
         workspace = WorkspaceSummary(ctx),
-        triggers = JsonArray(triggers),
-        total = #triggers,
+        editor_open = ctx.editor_open == true,
+        lane = "3.0",
     }
-    for key, value in pairs(EditorState(ctx)) do result[key] = value end
+    if detail == "triggers" or detail == "all" then
+        local triggers = TriggerList(ctx)
+        result.triggers = JsonArray(triggers)
+        result.total = #triggers
+    end
+    if detail == "tree" or detail == "all" then
+        local tree, truncated = TreeBlocks(ctx, args.max_nodes)
+        result.tree = JsonArray(tree)
+        result.tree_truncated = truncated == true
+    end
+    if detail == "flat" or detail == "all" then
+        local flat, truncated = FlatBlocks(ctx, args.max_blocks)
+        result.blocks = JsonArray(flat)
+        result.blocks_truncated = truncated == true
+    end
+    if detail == "code" or detail == "all" then
+        local code, codeErr = CodePreview(ctx)
+        result.code = code
+        result.code_error = codeErr
+        result.code_lines = code and select(2, code:gsub("\n", "\n")) or 0
+    end
+    result.component_script_path = ctx.actor.GetComponentScritpPath
+        and ctx.actor:GetComponentScritpPath() or nil
     return make_success(result)
 end))
 
-MiniWorldMCP.register('list_trigger_blocks', with_session(function(args)
+MiniWorldMCP.register('visualcode_list_blocks', with_session(function(args)
     args = args or {}
     local vc, err = EnsureRuntime()
     if not vc then return make_error(err, "SESSION_UNAVAILABLE") end
@@ -13210,24 +13742,20 @@ MiniWorldMCP.register('list_trigger_blocks', with_session(function(args)
     local branch = Trim(args.branch)
     if branch and branch ~= "all" then
         local known = false
-        for _, name in ipairs(BRANCHES) do
-            if name == branch then known = true end
-        end
-        if not known then
-            return make_error("branch must be event|condition|action|all", "INVALID_PARAMS")
-        end
+        for _, name in ipairs(BRANCHES) do if name == branch then known = true end end
+        if not known then return make_error("branch must be event|condition|action|all", "INVALID_PARAMS") end
     else
         branch = nil
     end
 
     local entries, catErr = IterateCatalog(vc)
     if not entries then return make_error(catErr, "TOOL_UNAVAILABLE") end
-
     local query = Trim(args.query)
     if query then query = query:lower() end
 
     local matched = {}
-    for _, entry in ipairs(entries) do
+    for _, item in ipairs(entries) do
+        local entry = item.entry
         if (not branch or entry.branch == branch) and MatchesQuery(entry, query) then
             matched[#matched + 1] = entry
         end
@@ -13240,15 +13768,12 @@ MiniWorldMCP.register('list_trigger_blocks', with_session(function(args)
 
     local total = #matched
     local offset = math.max(tonumber(args.offset) or 0, 0)
-    local limit = tonumber(args.limit) or 50
-    limit = math.max(1, math.min(limit, 200))
-
+    local limit = math.max(1, math.min(tonumber(args.limit) or 50, 200))
     local page = {}
-    for index = offset + 1, math.min(total, offset + limit) do
-        page[#page + 1] = matched[index]
-    end
+    for index = offset + 1, math.min(total, offset + limit) do page[#page + 1] = matched[index] end
 
     return make_success({
+        lane = "3.0",
         blocks = JsonArray(page),
         total = total,
         offset = offset,
@@ -13257,7 +13782,88 @@ MiniWorldMCP.register('list_trigger_blocks', with_session(function(args)
     })
 end))
 
-MiniWorldMCP.register('create_trigger', with_session(function(args)
+MiniWorldMCP.register('visualcode_describe', with_session(function(args)
+    args = args or {}
+    local kind = Trim(args.kind) or "block"
+    if kind == "block" then
+        local vc, err = EnsureRuntime()
+        if not vc then return make_error(err, "SESSION_UNAVAILABLE") end
+        local entries, catErr = IterateCatalog(vc)
+        if not entries then return make_error(catErr, "TOOL_UNAVAILABLE") end
+        local query = Trim(args.query)
+        if query then query = query:lower() end
+        local wanted = tonumber(args.def_id or args.id)
+        local out = {}
+        for _, item in ipairs(entries) do
+            local hit = wanted and item.entry.id == wanted
+            if not wanted then hit = MatchesQuery(item.entry, query) end
+            if hit then
+                out[#out + 1] = item.entry
+                if #out >= 50 then break end
+            end
+        end
+        return make_success({ lane = "3.0", kind = "block", blocks = JsonArray(out), total = #out })
+    end
+
+    if kind == "event" or kind == "factor" then
+        local api = VisualCodeCmpApiCfg
+        if not api then
+            SafeRequire("luascript.ugc.scriptsupport.visualcode.VisualCodeCmpApiCfg")
+            api = VisualCodeCmpApiCfg
+        end
+        if not api then return make_error("VisualCodeCmpApiCfg not available", "TOOL_UNAVAILABLE") end
+        local id = tonumber(args.event_id or args.id)
+        local info
+        if id and api.GetEventInfo then
+            local ok, value = pcall(function() return api:GetEventInfo(id) end)
+            if ok then info = value end
+        end
+        if id and not info and api.GetCmpEventInfo then
+            local ok, value = pcall(function() return api:GetCmpEventInfo(id) end)
+            if ok then info = value end
+        end
+        return make_success({ lane = "3.0", kind = kind, event_id = id,
+            info = SanitizeForJson(info or {}), found = info ~= nil })
+    end
+
+    if kind == "enum" then
+        local api = VisualCodeCmpApiCfg
+        if not api then
+            SafeRequire("luascript.ugc.scriptsupport.visualcode.VisualCodeCmpApiCfg")
+            api = VisualCodeCmpApiCfg
+        end
+        if not api then return make_error("VisualCodeCmpApiCfg not available", "TOOL_UNAVAILABLE") end
+        local id = tonumber(args.enum_id or args.id)
+        local info
+        if id and api.GetEnumInfo then
+            local ok, value = pcall(function() return api:GetEnumInfo(id) end)
+            if ok then info = value end
+        end
+        return make_success({ lane = "3.0", kind = "enum", enum_id = id,
+            info = SanitizeForJson(info or {}), found = info ~= nil })
+    end
+
+    if kind == "param" then
+        local vc, err = EnsureRuntime()
+        if not vc then return make_error(err, "SESSION_UNAVAILABLE") end
+        local paramid = tonumber(args.param_id or args.id)
+        local valtype = tonumber(args.valuetype) or 5
+        local value = args.value
+        local info
+        if paramid and vc.dataMgr and vc.dataMgr.GetParamInfo then
+            local ok, result = pcall(function()
+                return vc.dataMgr:GetParamInfo(paramid, valtype, value)
+            end)
+            if ok then info = result end
+        end
+        return make_success({ lane = "3.0", kind = "param", param_id = paramid,
+            info = SanitizeForJson(info or {}), found = info ~= nil })
+    end
+
+    return make_error("kind must be block|event|enum|param", "INVALID_PARAMS")
+end))
+
+MiniWorldMCP.register('visualcode_create_trigger', with_session(function(args)
     args = args or {}
     local ctx, err, code = ResolveContext(args, { create_workspace = true })
     if not ctx then return make_error(err, code) end
@@ -13265,30 +13871,35 @@ MiniWorldMCP.register('create_trigger', with_session(function(args)
         return make_error("workspace is not attached to the editor", "EXEC_FAILED")
     end
 
-    local vc = ctx.vc
-    local workspace = ctx.workspace
-    local name = Trim(args.name) or TriggerLabel(vc, workspace)
+    local name = Trim(args.name)
+    if not name then
+        local helper = ctx.vc.uiHelper
+        if helper and helper.GetNewBlockName then
+            local ok, value = pcall(function() return helper:GetNewBlockName(8) end)
+            if ok and type(value) == "string" and value ~= "" then name = value end
+        end
+    end
+    if not name then name = string.format("visualcode_trigger_%d", os.time()) end
 
-    local count = #SortedTriggers(workspace)
+    local count = #SortedTriggers(ctx.workspace)
     local cfg = {
         type = "trigger_block",
         blockType = 8,
         children = { event = {}, condition = {}, action = {} },
     }
     local ok, trigger = pcall(function()
-        return workspace:CreateTriggerBlock(CloneCfg(cfg), nil, name)
+        return ctx.workspace:CreateTriggerBlock(CloneCfg(cfg), nil, name)
     end)
     if not ok then return make_error("CreateTriggerBlock failed: " .. tostring(trigger), "EXEC_FAILED") end
     if not trigger then return make_error("CreateTriggerBlock returned nil", "EXEC_FAILED") end
-
-    local x = tonumber(args.x) or 0
-    local y = tonumber(args.y) or (40 + count * 8)
-    pcall(function() trigger:SetPos(x, y) end)
+    pcall(function()
+        trigger:SetPos(tonumber(args.x) or 0, tonumber(args.y) or (40 + count * 8))
+    end)
 
     local refreshed, refreshErr = RefreshEditor(ctx, trigger.id)
     local saved = MaybeSave(ctx, args)
-
     return make_success({
+        lane = "3.0",
         uiid = ctx.uiid,
         workspace = WorkspaceSummary(ctx),
         trigger = TriggerSummary(trigger),
@@ -13296,74 +13907,72 @@ MiniWorldMCP.register('create_trigger', with_session(function(args)
         refresh_error = refreshErr,
         saved = saved,
         editor_open = ctx.editor_open == true,
-        note = "in-memory until save_trigger; the open editor page was rebuilt",
+        note = "in-memory until visualcode action=save; the editor page was rebuilt",
     })
 end))
 
-MiniWorldMCP.register('add_trigger_block', with_session(function(args)
+MiniWorldMCP.register('visualcode_add_block', with_session(function(args)
     args = args or {}
     local branch = Trim(args.branch)
     if not branch then return make_error("branch required (event|condition|action)", "INVALID_PARAMS") end
     local known = false
-    for _, name in ipairs(BRANCHES) do
-        if name == branch then known = true end
-    end
+    for _, name in ipairs(BRANCHES) do if name == branch then known = true end end
     if not known then return make_error("branch must be event|condition|action", "INVALID_PARAMS") end
 
     local ctx, err, code = ResolveContext(args, { create_workspace = true })
     if not ctx then return make_error(err, code) end
-    if not ctx.workspace then return make_error("no trigger canvas in this project", "NOT_FOUND") end
+    if not ctx.workspace then return make_error("no VisualCode workspace in this project", "NOT_FOUND") end
 
-    local vc = ctx.vc
-    local workspace = ctx.workspace
     local triggerId = FirstString(args.trigger_id)
     if not triggerId then return make_error("trigger_id required", "INVALID_PARAMS") end
-
-    local trigger = workspace:GetBlockById(triggerId)
+    local trigger = ctx.workspace:GetBlockById(triggerId)
     if not trigger or not IsTriggerBlock(trigger) then
         return make_error("trigger not found: " .. triggerId, "NOT_FOUND")
     end
 
-    local cfg, defErr = FindBlockDef(vc, args, branch)
+    local cfg, defErr = FindBlockDef(ctx.vc, args, branch)
     if not cfg then return make_error(defErr, "INVALID_PARAMS") end
+    local prepared, prepErr = PreprocessCfg(ctx.vc, cfg, ctx.workspace)
+    if not prepared then return make_error(prepErr, "INVALID_PARAMS") end
 
-    local ok, block = pcall(function()
-        return workspace:CreateTopBlock(CloneCfg(cfg))
-    end)
+    local ok, block = pcall(function() return ctx.workspace:CreateTopBlock(prepared) end)
     if not ok then return make_error("CreateTopBlock failed: " .. tostring(block), "EXEC_FAILED") end
     if not block then return make_error("CreateTopBlock returned nil", "EXEC_FAILED") end
 
-    local children = trigger.children[branch]
+    local children = trigger.children[branch] or {}
     local index = tonumber(args.index) or (#children + 1)
     index = math.max(1, math.min(index, #children + 1))
 
     local plugOk, plugged = pcall(function()
-        return workspace:PlugToTrigger(trigger.id, block.id, branch, index)
+        return ctx.workspace:PlugToTrigger(trigger.id, block.id, branch, index)
     end)
     if not plugOk or plugged ~= true then
-        pcall(function() workspace:DeleteBlockById(block.id) end)
+        DiscardBlock(ctx.workspace, block, branch)
         return make_error("PlugToTrigger failed: " .. tostring(plugged), "EXEC_FAILED")
     end
 
     local enabled = args.enabled ~= false
     pcall(function() block:SetSwitch(enabled) end)
-    pcall(function() workspace:SetTriggerBlockChildActivate(trigger.id, branch, index, enabled) end)
+    pcall(function()
+        ctx.workspace:SetTriggerBlockChildActivate(trigger.id, branch, index, enabled)
+    end)
 
-    local applied, paramErr = ApplyParams(vc, workspace, block, args.params)
-    if not applied then
-        pcall(function() workspace:DeleteBlockById(block.id) end)
+    local preparedArgs, paramErr, applied = PrepareParams(ctx.vc, block, args.params)
+    if not preparedArgs then
+        DiscardBlock(ctx.workspace, block, branch)
         return make_error(paramErr, "INVALID_PARAMS")
     end
+    ApplyPrepared(ctx.workspace, preparedArgs)
 
     local refreshed, refreshErr = RefreshEditor(ctx, block.id)
     local saved = MaybeSave(ctx, args)
-
     return make_success({
+        lane = "3.0",
         uiid = ctx.uiid,
         workspace = WorkspaceSummary(ctx),
         trigger_id = trigger.id,
         block = BlockSummary(block, branch, index),
-        params_applied = paramErr or 0,
+        params_applied = applied or 0,
         refreshed = refreshed,
         refresh_error = refreshErr,
         saved = saved,
@@ -13371,24 +13980,25 @@ MiniWorldMCP.register('add_trigger_block', with_session(function(args)
     })
 end))
 
-MiniWorldMCP.register('set_trigger_block', with_session(function(args)
+MiniWorldMCP.register('visualcode_set_block_param', with_session(function(args)
     args = args or {}
     local blockId = FirstString(args.block_id)
     if not blockId then return make_error("block_id required", "INVALID_PARAMS") end
 
     local ctx, err, code = ResolveContext(args, {})
     if not ctx then return make_error(err, code) end
-    if not ctx.workspace then return make_error("no trigger canvas in this project", "NOT_FOUND") end
+    if not ctx.workspace then return make_error("no VisualCode workspace in this project", "NOT_FOUND") end
 
-    local vc = ctx.vc
     local workspace = ctx.workspace
     local block = workspace:GetBlockById(blockId)
     if not block then return make_error("block not found: " .. blockId, "NOT_FOUND") end
 
     local changed = {}
+
     local name = Trim(args.name)
     if name then
-        local key = VisualCodeDef and VisualCodeDef.ExtraParamKey and VisualCodeDef.ExtraParamKey.Name or "1"
+        local key = VisualCodeDef and VisualCodeDef.ExtraParamKey
+            and VisualCodeDef.ExtraParamKey.Name or "1"
         pcall(function() block:SetExtraParam(key, name) end)
         pcall(function() workspace:SetBlockExtraParam(block.id, key, name) end)
         changed.name = name
@@ -13398,7 +14008,7 @@ MiniWorldMCP.register('set_trigger_block', with_session(function(args)
         local enabled = args.enabled == true
         pcall(function() block:SetSwitch(enabled) end)
         local parent, branch, index = FindBlockLocation(workspace, block)
-        if parent then
+        if parent and branch and index then
             pcall(function()
                 workspace:SetTriggerBlockChildActivate(parent.id, branch, index, enabled)
             end)
@@ -13406,29 +14016,53 @@ MiniWorldMCP.register('set_trigger_block', with_session(function(args)
         changed.enabled = enabled
     end
 
-    if args.value ~= nil or args.arg_index ~= nil then
-        local messageIndex = math.max(tonumber(args.message_index) or 1, 1)
-        local argIndex = math.max(tonumber(args.arg_index) or 1, 1)
-        local args_list = BlockArgs(block, messageIndex)
-        local arg = args_list and args_list[argIndex]
-        if not arg then
-            return make_error(string.format(
-                "block %s has no arg %d in message %d (arg count %d)",
-                blockId, argIndex, messageIndex, args_list and #args_list or 0), "INVALID_PARAMS")
+    if args.x ~= nil or args.y ~= nil then
+        local x = tonumber(args.x) or block.x or 0
+        local y = tonumber(args.y) or block.y or 0
+        pcall(function() block:SetPos(x, y) end)
+        changed.x, changed.y = x, y
+    end
+
+    local params = args.params
+    if params == nil and args.arg_index ~= nil then
+        params = {
+            {
+                message = args.message_index or 1,
+                index = args.arg_index,
+                value = args.value,
+                enumid = args.enumid,
+                valuetype = args.valuetype,
+            },
+        }
+    end
+
+    local prepared
+    if params ~= nil then
+        local paramErr
+        prepared, paramErr = PrepareParams(ctx.vc, block, params)
+        if not prepared then return make_error(paramErr, "INVALID_PARAMS") end
+        ApplyPrepared(workspace, prepared)
+        changed.args = {}
+        for _, item in ipairs(prepared) do
+            changed.args[#changed.args + 1] = {
+                id = item.arg.id,
+                value = item.value.value,
+                enumid = item.value.enumid,
+                valuetype = item.value.valuetype,
+            }
         end
-        SetArgValue(vc, workspace, arg, args.value, args.valuetype)
-        changed.arg = { message = messageIndex, index = argIndex, value = args.value }
+        changed.args = JsonArray(changed.args)
     end
 
     if next(changed) == nil then
-        return make_error("nothing to set: pass name, enabled or value/arg_index", "INVALID_PARAMS")
+        return make_error("nothing to set: pass name, enabled, x/y or params/value", "INVALID_PARAMS")
     end
 
     local refreshed, refreshErr = RefreshEditor(ctx, block.id)
     local saved = MaybeSave(ctx, args)
-
     local parent, branch, index = FindBlockLocation(workspace, block)
     return make_success({
+        lane = "3.0",
         uiid = ctx.uiid,
         workspace = WorkspaceSummary(ctx),
         block = BlockSummary(block, branch or "trigger", index or 0),
@@ -13440,38 +14074,60 @@ MiniWorldMCP.register('set_trigger_block', with_session(function(args)
     })
 end))
 
-MiniWorldMCP.register('remove_trigger', with_session(function(args)
+MiniWorldMCP.register('visualcode_remove_block', with_session(function(args)
     args = args or {}
     local blockId = FirstString(args.block_id)
-    if not blockId then return make_error("block_id required (a trigger id or any block id)", "INVALID_PARAMS") end
+    if not blockId then return make_error("block_id required", "INVALID_PARAMS") end
+    if args.confirm ~= true then
+        return make_error("confirm=true is required to delete a VisualCode block", "CONFIRM_REQUIRED")
+    end
 
     local ctx, err, code = ResolveContext(args, {})
     if not ctx then return make_error(err, code) end
-    if not ctx.workspace then return make_error("no trigger canvas in this project", "NOT_FOUND") end
+    if not ctx.workspace then return make_error("no VisualCode workspace in this project", "NOT_FOUND") end
 
     local workspace = ctx.workspace
     local block = workspace:GetBlockById(blockId)
     if not block then return make_error("block not found: " .. blockId, "NOT_FOUND") end
 
-    local removed = { trigger = IsTriggerBlock(block), block_id = blockId, blocks = {} }
+    local parent, branch, index = FindBlockLocation(workspace, block)
+    local removed = {
+        block_id = blockId,
+        trigger = IsTriggerBlock(block),
+        branch = branch,
+        index = index,
+        blocks = {},
+    }
     if removed.trigger then
-        for _, branch in ipairs(BRANCHES) do
-            local list = block.children and block.children[branch] or {}
-            for index = 1, #list do
-                if list[index].block then removed.blocks[#removed.blocks + 1] = list[index].block.id end
+        for _, childBranch in ipairs(BRANCHES) do
+            for _, entry in ipairs(block.children and block.children[childBranch] or {}) do
+                if entry.block then removed.blocks[#removed.blocks + 1] = entry.block.id end
             end
         end
     end
     removed.blocks = JsonArray(removed.blocks)
 
-    local ok, deleted = pcall(function() return workspace:DeleteBlockById(blockId) end)
+    if not removed.trigger and parent and branch then
+        local unplugOk = pcall(function() workspace:UnPlugFromTrigger(block.id, branch) end)
+        if not unplugOk then
+            return make_error("failed to unplug block from trigger", "EXEC_FAILED")
+        end
+    elseif not removed.trigger then
+        if block.preBlock and workspace.BlockUnPlugStack then
+            pcall(function() workspace:BlockUnPlugStack(block.id) end)
+        elseif block.outerBlock and workspace.BlockUnPlugRow then
+            pcall(function() workspace:BlockUnPlugRow(block.id) end)
+        end
+    end
+
+    local ok, deleted = pcall(function() return workspace:DeleteBlockById(block.id) end)
     if not ok then return make_error("DeleteBlockById failed: " .. tostring(deleted), "EXEC_FAILED") end
     if deleted == false then return make_error("block not found: " .. blockId, "NOT_FOUND") end
 
     local refreshed, refreshErr = RefreshEditor(ctx, FirstTopBlockId(workspace))
     local saved = MaybeSave(ctx, args)
-
     return make_success({
+        lane = "3.0",
         uiid = ctx.uiid,
         workspace = WorkspaceSummary(ctx),
         removed = removed,
@@ -13482,22 +14138,378 @@ MiniWorldMCP.register('remove_trigger', with_session(function(args)
     })
 end))
 
-MiniWorldMCP.register('save_trigger', with_session(function(args)
+MiniWorldMCP.register('visualcode_generate_code', with_session(function(args)
     args = args or {}
     local ctx, err, code = ResolveContext(args, {})
     if not ctx then return make_error(err, code) end
+    if not ctx.workspace then return make_error("no VisualCode workspace in this project", "NOT_FOUND") end
 
-    local saved = SaveContext(ctx)
-    local refreshed, refreshErr = RefreshEditor(ctx, args.focus_block_id)
-
+    local generated, codeErr = CodePreview(ctx)
+    if generated == nil then
+        return make_error("ToComponentCode failed: " .. tostring(codeErr), "EXEC_FAILED")
+    end
     return make_success({
+        lane = "3.0",
+        uiid = ctx.uiid,
+        workspace = WorkspaceSummary(ctx),
+        code = generated,
+        lines = select(2, generated:gsub("\n", "\n")),
+        empty = generated == "",
+        component_script_path = ctx.actor.GetComponentScritpPath
+            and ctx.actor:GetComponentScritpPath() or nil,
+        saved = false,
+    })
+end))
+
+MiniWorldMCP.register('visualcode_save_workspace', with_session(function(args)
+    args = args or {}
+    local ctx, err, code = ResolveContext(args, {})
+    if not ctx then return make_error(err, code) end
+    if not ctx.workspace then return make_error("no VisualCode workspace in this project", "NOT_FOUND") end
+
+    local before = CodePreview(ctx)
+    local saved = SaveContext(ctx)
+    local after, afterErr = CodePreview(ctx)
+    local refreshed, refreshErr = RefreshEditor(ctx, args.focus_block_id)
+    return make_success({
+        lane = "3.0",
         uiid = ctx.uiid,
         workspace = WorkspaceSummary(ctx),
         saved = saved,
+        code = after,
+        code_error = afterErr,
+        code_before = before,
         refreshed = refreshed,
         refresh_error = refreshErr,
+        component_script_path = ctx.actor.GetComponentScritpPath
+            and ctx.actor:GetComponentScritpPath() or nil,
         editor_open = ctx.editor_open == true,
     })
+end))
+
+MiniWorldMCP.register('visualcode_validate', with_session(function(args)
+    args = args or {}
+    local ctx, err, code = ResolveContext(args, {})
+    if not ctx then return make_error(err, code) end
+    if not ctx.workspace then return make_error("no VisualCode workspace in this project", "NOT_FOUND") end
+    local result = ValidateWorkspace(ctx)
+    result.lane = "3.0"
+    result.uiid = ctx.uiid
+    result.workspace = WorkspaceSummary(ctx)
+    result.editor_open = ctx.editor_open == true
+    return make_success(result)
+end))
+
+MiniWorldMCP.register('visualcode_workspace', with_session(function(args)
+    args = args or {}
+    local op = Trim(args.op) or "list"
+    if op ~= "list" and op ~= "create" and op ~= "copy" and op ~= "rename"
+        and op ~= "delete" and op ~= "activate" and op ~= "select" then
+        return make_error("op must be list|create|copy|rename|delete|activate|select", "INVALID_PARAMS")
+    end
+
+    local ctx, err, code = ResolveActorContext(args)
+    if not ctx then return make_error(err, code) end
+    local vc = ctx.vc
+    local actor = ctx.actor
+
+    local function list()
+        local out = {}
+        for index = 1, actor:GetWorkspaceCount() do
+            local brief = actor:GetWorkspaceByIndex(index)
+            out[#out + 1] = {
+                id = brief.id,
+                name = brief.name,
+                activate = brief.activate,
+                visible = brief.visible,
+                modify_time = brief.modifyTime,
+                create_time = brief.createTime,
+                index = index,
+            }
+        end
+        return out
+    end
+
+    if op == "list" then
+        local workspaces = list()
+        return make_success({ lane = "3.0", uiid = ctx.uiid, workspaces = JsonArray(workspaces),
+            total = #workspaces, editor_open = ctx.editor_open })
+    end
+
+    if op == "create" then
+        local brief, createErr = NewWorkspace(vc, actor)
+        if not brief then return make_error("CreateWorkspace failed: " .. tostring(createErr), "EXEC_FAILED") end
+        if Trim(args.name) then actor:SetWorkspaceName(brief.id, Trim(args.name)) end
+        local selected = true
+        if args.select == false then selected = false else selected = SelectWorkspace(vc, ctx, brief.id) end
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        local saved = MaybeSave(ctx, args)
+        return make_success({ lane = "3.0", uiid = ctx.uiid, workspace = {
+            id = brief.id, name = actor:GetWorkspaceName(brief.id), selected = selected },
+            workspaces = JsonArray(list()), refreshed = refreshed, refresh_error = refreshErr,
+            saved = saved, editor_open = ctx.editor_open })
+    end
+
+    local workspaceId = FirstString(args.workspace_id, args.src_id)
+    if not workspaceId then return make_error("workspace_id required for op=" .. op, "INVALID_PARAMS") end
+    local brief = actor:GetWorkspaceById(workspaceId)
+    if not brief then return make_error("workspace not found: " .. workspaceId, "NOT_FOUND") end
+
+    if op == "copy" then
+        local copied, copyErr = pcall(function() return actor:CopyWorkspace(workspaceId) end)
+        if not copied or not copyErr then
+            return make_error("CopyWorkspace failed: " .. tostring(copyErr), "EXEC_FAILED")
+        end
+        local newBrief = copyErr
+        if Trim(args.name) and newBrief and newBrief.id then
+            actor:SetWorkspaceName(newBrief.id, Trim(args.name))
+        end
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        local saved = MaybeSave(ctx, args)
+        return make_success({ lane = "3.0", uiid = ctx.uiid,
+            workspace = newBrief and { id = newBrief.id, name = newBrief.name } or nil,
+            workspaces = JsonArray(list()), refreshed = refreshed, refresh_error = refreshErr,
+            saved = saved, editor_open = ctx.editor_open })
+    end
+
+    if op == "rename" then
+        local name = Trim(args.name)
+        if not name then return make_error("name required for op=rename", "INVALID_PARAMS") end
+        local ok, changed = pcall(function() return actor:SetWorkspaceName(workspaceId, name) end)
+        if not ok or changed == false then
+            return make_error("SetWorkspaceName failed", "EXEC_FAILED")
+        end
+        local main = vc.wsMgr.GetMainWorkspace and vc.wsMgr:GetMainWorkspace() or nil
+        if main and main:GetId() == workspaceId then pcall(function() main:SetName(name) end) end
+        if vc.uiHelper and vc.uiHelper.GetInst then
+            pcall(function()
+                local codeActor = GetInst("CodeActorMgr")
+                if codeActor and codeActor.ModifyWorkSpaceName then
+                    codeActor:ModifyWorkSpaceName(workspaceId, name)
+                end
+            end)
+        end
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        local saved = MaybeSave(ctx, args)
+        return make_success({ lane = "3.0", uiid = ctx.uiid,
+            workspace = { id = workspaceId, name = name }, workspaces = JsonArray(list()),
+            refreshed = refreshed, refresh_error = refreshErr, saved = saved,
+            editor_open = ctx.editor_open })
+    end
+
+    if op == "delete" then
+        if args.confirm ~= true then
+            return make_error("confirm=true is required to delete a workspace", "CONFIRM_REQUIRED")
+        end
+        local isCurrent = actor.curWorkspaceId == workspaceId
+        local ok, deleted = pcall(function() return actor:DeleteWorkspace(workspaceId, true) end)
+        if not ok or deleted == false then
+            return make_error("DeleteWorkspace failed", "EXEC_FAILED")
+        end
+        if isCurrent then
+            actor.curWorkspaceId = nil
+            local remaining = list()
+            if remaining[1] then SelectWorkspace(vc, ctx, remaining[1].id) end
+        end
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        local saved = MaybeSave(ctx, args)
+        return make_success({ lane = "3.0", uiid = ctx.uiid, deleted = workspaceId,
+            workspaces = JsonArray(list()), refreshed = refreshed, refresh_error = refreshErr,
+            saved = saved, editor_open = ctx.editor_open })
+    end
+
+    if op == "activate" then
+        local enabled = args.enabled ~= false
+        local ok, changed = pcall(function() return actor:SetWorkspaceActivate(workspaceId, enabled) end)
+        if not ok or changed == false then
+            return make_error("SetWorkspaceActivate failed", "EXEC_FAILED")
+        end
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        local saved = MaybeSave(ctx, args)
+        return make_success({ lane = "3.0", uiid = ctx.uiid,
+            workspace = { id = workspaceId, activate = enabled }, workspaces = JsonArray(list()),
+            refreshed = refreshed, refresh_error = refreshErr, saved = saved,
+            editor_open = ctx.editor_open })
+    end
+
+    if op == "select" then
+        local selected = SelectWorkspace(vc, ctx, workspaceId)
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        return make_success({ lane = "3.0", uiid = ctx.uiid,
+            workspace = { id = workspaceId, name = actor:GetWorkspaceName(workspaceId),
+                selected = selected },
+            workspaces = JsonArray(list()), refreshed = refreshed, refresh_error = refreshErr,
+            editor_open = ctx.editor_open })
+    end
+
+    return make_error("unsupported workspace op: " .. op, "INVALID_PARAMS")
+end))
+
+MiniWorldMCP.register('visualcode_comments', with_session(function(args)
+    args = args or {}
+    local op = Trim(args.op) or "list"
+    if op ~= "list" and op ~= "add" and op ~= "update" and op ~= "delete" then
+        return make_error("op must be list|add|update|delete", "INVALID_PARAMS")
+    end
+
+    local ctx, err, code = ResolveContext(args, {})
+    if not ctx then return make_error(err, code) end
+    if not ctx.workspace then return make_error("no VisualCode workspace in this project", "NOT_FOUND") end
+    local workspace = ctx.workspace
+
+    if op == "list" then
+        local comments = workspace.GetAllComments and workspace:GetAllComments() or {}
+        return make_success({ lane = "3.0", uiid = ctx.uiid,
+            comments = JsonArray(SanitizeForJson(comments)), total = #comments })
+    end
+
+    if op == "add" then
+        local text = Trim(args.text)
+        if not text then return make_error("text required for op=add", "INVALID_PARAMS") end
+        local id = Trim(args.comment_id)
+        if not id then
+            if type(VCGenUUIDString) == "function" then
+                id = VCGenUUIDString()
+            else
+                id = string.format("comment_%d_%d", os.time(), math.random(10000, 99999))
+            end
+        end
+        local comment = {
+            id = id,
+            text = text,
+            x = tonumber(args.x) or 40,
+            y = tonumber(args.y) or 40,
+            width = tonumber(args.width) or 240,
+            height = tonumber(args.height) or 120,
+            status = tonumber(args.status) or 1,
+            createComments = true,
+        }
+        pcall(function() workspace:AddGlobalComments(comment) end)
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        local saved = MaybeSave(ctx, args)
+        return make_success({ lane = "3.0", uiid = ctx.uiid, comment = SanitizeForJson(comment),
+            refreshed = refreshed, refresh_error = refreshErr, saved = saved,
+            editor_open = ctx.editor_open })
+    end
+
+    local commentId = Trim(args.comment_id)
+    if not commentId then return make_error("comment_id required for op=" .. op, "INVALID_PARAMS") end
+    local existing = workspace.GetOneComments and workspace:GetOneComments(commentId)
+    if not existing then return make_error("comment not found: " .. commentId, "NOT_FOUND") end
+
+    if op == "update" then
+        local text = Trim(args.text)
+        if text then workspace:SetGlobalComments(commentId, text) end
+        if args.x ~= nil or args.y ~= nil then
+            workspace:SetCommentsPosition(commentId, tonumber(args.x) or existing.x,
+                tonumber(args.y) or existing.y)
+        end
+        if args.width ~= nil or args.height ~= nil then
+            workspace:SetCommentsSize(commentId, tonumber(args.width) or existing.width,
+                tonumber(args.height) or existing.height)
+        end
+        if args.status ~= nil then workspace:SetCommentsStatus(commentId, tonumber(args.status)) end
+        local refreshed, refreshErr = RefreshEditor(ctx, nil)
+        local saved = MaybeSave(ctx, args)
+        return make_success({ lane = "3.0", uiid = ctx.uiid,
+            comment = SanitizeForJson(workspace:GetOneComments(commentId)),
+            refreshed = refreshed, refresh_error = refreshErr, saved = saved,
+            editor_open = ctx.editor_open })
+    end
+
+    if args.confirm ~= true then
+        return make_error("confirm=true is required to delete a comment", "CONFIRM_REQUIRED")
+    end
+    pcall(function() workspace:RemoveGlobalComments(commentId) end)
+    local refreshed, refreshErr = RefreshEditor(ctx, nil)
+    local saved = MaybeSave(ctx, args)
+    return make_success({ lane = "3.0", uiid = ctx.uiid, deleted = commentId,
+        refreshed = refreshed, refresh_error = refreshErr, saved = saved,
+        editor_open = ctx.editor_open })
+end))
+
+MiniWorldMCP.register('visualcode_symbols', with_session(function(args)
+    args = args or {}
+    local ctx, err, code = ResolveContext(args, {})
+    if not ctx then return make_error(err, code) end
+    local vc = ctx.vc
+    local actorId = ctx.actor.id
+
+    local variables = {}
+    local function addVar(list, scope)
+        for _, variable in ipairs(list or {}) do
+            variables[#variables + 1] = {
+                id = variable.id,
+                name = variable.name,
+                scope = scope,
+                block_type = variable.blockType,
+                output = variable.output,
+            }
+        end
+    end
+    if vc.variableMgr then
+        addVar(vc.variableMgr.globalVariableList, "global")
+        addVar(vc.variableMgr:GetActorVarList(actorId), "local")
+    end
+
+    local messages = {}
+    if vc.msgMgr and vc.msgMgr.GetMsgList then
+        for _, message in ipairs(vc.msgMgr:GetMsgList() or {}) do
+            messages[#messages + 1] = {
+                id = message.id,
+                name = message.name,
+                arg_count = #(message.argList or {}),
+            }
+        end
+    end
+
+    local functions = {}
+    if vc.functionMgr and vc.functionMgr.GetFuncDeclareList then
+        for _, fn in ipairs(vc.functionMgr:GetFuncDeclareList() or {}) do
+            functions[#functions + 1] = {
+                id = fn.referId,
+                name = fn.name or fn.referId,
+                switch = fn.switch,
+                workspace_id = fn.workspaceId,
+                arg_count = #(fn.argList or {}),
+            }
+        end
+    end
+
+    return make_success({
+        lane = "3.0",
+        uiid = ctx.uiid,
+        workspace = WorkspaceSummary(ctx),
+        variables = JsonArray(variables),
+        messages = JsonArray(messages),
+        functions = JsonArray(functions),
+        note = "read-only symbol inventory; block params are set through visualcode action=set",
+    })
+end))
+
+MiniWorldMCP.register('visualcode_open_editor', with_session(function(args)
+    args = args or {}
+    local ctx, err, code = ResolveActorContext(args)
+    if not ctx then return make_error(err, code) end
+    if ctx.editor_open and ctx.is_open_actor then
+        return make_success({ lane = "3.0", uiid = ctx.uiid, opened = true,
+            already_open = true, actor_type = ctx.actor_type })
+    end
+    local vc = ctx.vc
+    if not vc.interface or not vc.interface.OpenVisualCode then
+        return make_error("VisualCodeInterface not available", "TOOL_UNAVAILABLE")
+    end
+    local sourceType = (ComponentSourceType and ComponentSourceType.TriggerDev) or 102
+    local param = {
+        fromId = tonumber(args.from_id) or 1,
+        actorType = ctx.actor_type,
+        sourceType = sourceType,
+        uiid = ctx.uiid,
+    }
+    local ok, openErr = pcall(function() vc.interface:OpenVisualCode(param) end)
+    if not ok then return make_error("OpenVisualCode failed: " .. tostring(openErr), "EXEC_FAILED") end
+    return make_success({ lane = "3.0", uiid = ctx.uiid, opened = true,
+        already_open = false, actor_type = ctx.actor_type })
 end))
 
 end
@@ -22969,6 +23981,475 @@ MiniWorldMCP.bridge_dispatch = bridge_dispatch
 M.bridge_resolve = bridge_resolve
 M.bridge_dispatch = bridge_dispatch
 M.official_tool = official_tool
+
+end
+
+do
+-- 22_tools_world_block.lua — world block read/write (map blocks)
+-- Dependencies: 00_util (make_success, make_error, JsonArray), 01_registry (MiniWorldMCP)
+-- Registers: get_block, set_block, destroy_block, fill_blocks
+--
+-- These tools edit the blocks of the *current world* (the map open in the
+-- scene editor or the running game), not prefab nodes.  Writes follow the
+-- same paths as the editor's own AI building executor:
+--   1. the UGC framework service Service.Block (2-size blocks, archive
+--      notification and the script-use check),
+--   2. CurWorld directly (world:setBlockAll / setBlockEx / destroyBlockEx)
+--      when the framework service is not initialized.
+-- Edits apply immediately and are not recorded on the editor undo stack; the
+-- caller is expected to save/exit the editor as usual.
+
+local MiniWorldMCP = M.MiniWorldMCP
+local make_success = M.make_success
+local make_error = M.make_error
+local JsonArray = M.JsonArray
+
+-- Hard ceiling for one fill call; bigger regions must be split so a single
+-- request never freezes the main Lua thread for long.
+local MAX_FILL_BLOCKS = 16384
+local DEFAULT_FILL_BLOCKS = 4096
+local FAILURE_SAMPLES = 5
+
+-- Ids the Block service hard-codes as two-grid blocks in addition to the
+-- definition flags below (mirrors services/block.lua is2Sizeblock).
+local TWO_SIZE_IDS = { [582] = true, [722] = true, [883] = true, [828] = true, [884] = true, [885] = true, [1180] = true }
+
+local function IsFiniteNumber(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+---@param value any
+---@return integer|nil
+local function ToBlockCoord(value)
+    local number = tonumber(value)
+    if not IsFiniteNumber(number) then return nil end
+    return math.floor(number)
+end
+
+local function ToInt(value)
+    local number = tonumber(value)
+    if not IsFiniteNumber(number) then return nil end
+    return math.floor(number)
+end
+
+local function ServiceTable()
+    return rawget(_G, "Service")
+end
+
+--- Current world: Service.World:GetWorldById(nil) returns CurWorld in the
+--- official world service; fall back to the CurWorld global directly.
+local function CurrentWorld()
+    local service = ServiceTable()
+    if type(service) == "table" and type(service.World) == "table"
+        and type(service.World.GetWorldById) == "function" then
+        local ok, world = pcall(function() return service.World:GetWorldById(nil) end)
+        if ok and world then return world end
+    end
+    return rawget(_G, "CurWorld")
+end
+
+local function CurrentWorldId()
+    local service = ServiceTable()
+    if type(service) == "table" and type(service.World) == "table"
+        and type(service.World.GetCurMapId) == "function" then
+        local ok, id = pcall(function() return service.World:GetCurMapId() end)
+        if ok and IsFiniteNumber(tonumber(id)) then return tonumber(id) end
+    end
+    local world = CurrentWorld()
+    if world and type(world.getCurMapID) == "function" then
+        local ok, id = pcall(function() return world:getCurMapID() end)
+        if ok and IsFiniteNumber(tonumber(id)) then return tonumber(id) end
+    end
+    return nil
+end
+
+--- The UGC framework block service.  It is the only path that handles
+--- two-grid blocks and notifies WorldArchiveMgr after a write.
+local function BlockService()
+    local service = ServiceTable()
+    if type(service) == "table" and type(service.Block) == "table" then
+        return service.Block
+    end
+    return nil
+end
+
+local function Context()
+    local world = CurrentWorld()
+    if not world then
+        return nil, "no current world is loaded; open a map first", "SESSION_UNAVAILABLE"
+    end
+    return {
+        world = world,
+        world_id = CurrentWorldId(),
+        service = BlockService(),
+    }
+end
+
+local function NotifyChanged()
+    local manager = rawget(_G, "WorldArchiveMgr")
+    if type(manager) == "table" and type(manager.OnBlockChangedByManual) == "function" then
+        pcall(function() manager:OnBlockChangedByManual() end)
+    end
+end
+
+--- Read the block id at a coordinate: framework service first (custom blocks
+--- come back as their asset id string), then the world object directly.
+---@return integer|string|nil
+local function ReadBlockId(ctx, x, y, z)
+    local service = ctx.service
+    if service and type(service.GetBlockID) == "function" then
+        local ok, value = pcall(function()
+            return service:GetBlockID(x, y, z, ctx.world_id)
+        end)
+        if ok and value ~= nil and value ~= false then
+            return tonumber(value) or value
+        end
+    end
+    local world = ctx.world
+    if world and type(world.getBlockID) == "function" then
+        local ok, value = pcall(function() return world:getBlockID(x, y, z) end)
+        if ok and value ~= nil and value ~= false then
+            return tonumber(value) or value
+        end
+    end
+    return nil
+end
+
+local function ReadBlockData(ctx, x, y, z)
+    local service = ctx.service
+    if service and type(service.GetBlockData) == "function" then
+        local ok, value = pcall(function() return service:GetBlockData(x, y, z, ctx.world_id) end)
+        if ok and value ~= nil then return tonumber(value) or value end
+    end
+    local world = ctx.world
+    if world and type(world.getBlockData) == "function" then
+        local ok, value = pcall(function() return world:getBlockData(x, y, z) end)
+        if ok and value ~= nil then return tonumber(value) or value end
+    end
+    return 0
+end
+
+local function BlockName(blockId)
+    if blockId == nil then return nil end
+    if tonumber(blockId) == 0 then return "air" end
+    local service = BlockService()
+    if service and type(service.GetBlockDefName) == "function" then
+        local ok, name = pcall(function() return service:GetBlockDefName(blockId) end)
+        if ok and type(name) == "string" and name ~= "" then return name end
+    end
+    local csv = rawget(_G, "BlockDefCsv")
+    if type(csv) == "table" and type(csv.get) == "function" then
+        local ok, def = pcall(csv.get, csv, tonumber(blockId) or blockId, false)
+        if ok and type(def) == "table" and type(def.Name) == "string" then return def.Name end
+    end
+    return nil
+end
+
+local function IsTwoSize(blockId)
+    local id = tonumber(blockId)
+    if not id then return false end
+    if TWO_SIZE_IDS[id] then return true end
+    local defMgr = rawget(_G, "DefMgr")
+    if type(defMgr) == "table" and type(defMgr.getBlockDef) == "function" then
+        local ok, def = pcall(defMgr.getBlockDef, defMgr, id, false)
+        if ok and type(def) == "table" then
+            if def.MultiGridsBlockType then return true end
+            if tonumber(def.sMultiSize) and tonumber(def.sMultiSize) > 0 then return true end
+        end
+    end
+    return false
+end
+
+--- Place one non-air block.  Returns true when the write was accepted.
+local function WriteBlock(ctx, x, y, z, blockId, data)
+    local service = ctx.service
+    if service and type(service.SetBlockAll) == "function" then
+        local ok, ret = pcall(function()
+            return service:SetBlockAll(x, y, z, blockId, data, ctx.world_id, true)
+        end)
+        return ok and ret == true
+    end
+
+    local world = ctx.world
+    local numericId = tonumber(blockId)
+    if not world or not numericId then return false end
+
+    if IsTwoSize(numericId) and type(world.setBlockEx) == "function" then
+        local ok, ret = pcall(function() return world:setBlockEx(numericId, x, y, z, data) end)
+        if ok and ret ~= false then NotifyChanged() return true end
+    end
+    if type(world.setBlockAll) == "function" then
+        local ok, ret = pcall(function() return world:setBlockAll(x, y, z, numericId, data, 3) end)
+        if not ok then
+            ok, ret = pcall(function() return world:setBlockAll(x, y, z, numericId, data) end)
+        end
+        if ok and ret ~= false then NotifyChanged() return true end
+    end
+    return false
+end
+
+--- Remove one block (block id 0).  Returns true when the cell is gone.
+local function RemoveBlock(ctx, x, y, z, drop)
+    local service = ctx.service
+    if service and type(service.DestroyBlock) == "function" then
+        local ok, ret = pcall(function()
+            return service:DestroyBlock(x, y, z, drop == true, ctx.world_id, true)
+        end)
+        return ok and ret == true
+    end
+
+    local world = ctx.world
+    if world and type(world.destroyBlockEx) == "function" then
+        local ok, ret = pcall(function() return world:destroyBlockEx(x, y, z, drop == true) end)
+        if ok and ret ~= false then NotifyChanged() return true end
+    end
+    if world and type(world.setBlockAll) == "function" then
+        local ok, ret = pcall(function() return world:setBlockAll(x, y, z, 0, 0, 3) end)
+        if ok and ret ~= false then NotifyChanged() return true end
+    end
+    return false
+end
+
+local function BlockFlag(ctx, method, x, y, z)
+    local service = ctx.service
+    if service and type(service[method]) == "function" then
+        local ok, value = pcall(function()
+            return service[method](service, x, y, z, ctx.world_id)
+        end)
+        if ok and type(value) == "boolean" then return value end
+    end
+    local world = ctx.world
+    local worldMethod = method:sub(1, 1):lower() .. method:sub(2)
+    if world and type(world[worldMethod]) == "function" then
+        local ok, value = pcall(function() return world[worldMethod](world, x, y, z) end)
+        if ok and type(value) == "boolean" then return value end
+    end
+    return nil
+end
+
+local function SameBlock(left, right)
+    if left == nil or right == nil then return false end
+    return tostring(left) == tostring(right)
+end
+
+local function BlockInfo(ctx, x, y, z)
+    local id = ReadBlockId(ctx, x, y, z)
+    return {
+        x = x,
+        y = y,
+        z = z,
+        block_id = id,
+        block_name = BlockName(id),
+        data = ReadBlockData(ctx, x, y, z),
+    }
+end
+
+local function CoordArgs(args)
+    local x = ToBlockCoord(args.x)
+    local y = ToBlockCoord(args.y)
+    local z = ToBlockCoord(args.z)
+    if not x or not y or not z then return nil end
+    return x, y, z
+end
+
+local function BlockIdArg(value)
+    if IsFiniteNumber(tonumber(value)) then
+        local id = math.floor(tonumber(value))
+        if id < 0 then return nil end
+        return id
+    end
+    if type(value) == "string" and value ~= "" then return value end
+    return nil
+end
+
+MiniWorldMCP.register('get_block', function(args)
+    args = args or {}
+    local x, y, z = CoordArgs(args)
+    if not x then
+        return make_error("x, y and z are required block coordinates", "INVALID_PARAMS")
+    end
+    local ctx, err, code = Context()
+    if not ctx then return make_error(err, code) end
+
+    local info = BlockInfo(ctx, x, y, z)
+    if info.block_id == nil then
+        return make_error("could not read the block at " .. x .. "," .. y .. "," .. z,
+            "EXEC_FAILED")
+    end
+    info.world_id = ctx.world_id
+    info.solid = BlockFlag(ctx, "IsSolidBlock", x, y, z)
+    info.liquid = BlockFlag(ctx, "IsLiquidBlock", x, y, z)
+    info.air = BlockFlag(ctx, "IsAirBlock", x, y, z)
+    return make_success(info)
+end)
+
+MiniWorldMCP.register('set_block', function(args)
+    args = args or {}
+    local x, y, z = CoordArgs(args)
+    if not x then
+        return make_error("x, y and z are required block coordinates", "INVALID_PARAMS")
+    end
+    local blockId = BlockIdArg(args.block_id)
+    if blockId == nil then
+        return make_error("block_id required (a block id; 0 clears the cell)", "INVALID_PARAMS")
+    end
+    local isClear = tonumber(blockId) == 0
+    if isClear and args.confirm ~= true then
+        return make_error("clearing a block (block_id=0) requires confirm=true",
+            "CONFIRM_REQUIRED")
+    end
+    local data = ToInt(args.data) or 0
+
+    local ctx, err, code = Context()
+    if not ctx then return make_error(err, code) end
+
+    local previous = BlockInfo(ctx, x, y, z)
+    local ok
+    if isClear then
+        ok = RemoveBlock(ctx, x, y, z, false)
+    else
+        ok = WriteBlock(ctx, x, y, z, blockId, data)
+    end
+    if not ok then
+        return make_error("block write failed at " .. x .. "," .. y .. "," .. z
+            .. " (block_id " .. tostring(blockId) .. ")", "EXEC_FAILED")
+    end
+
+    local now = BlockInfo(ctx, x, y, z)
+    return make_success({
+        world_id = ctx.world_id,
+        x = x,
+        y = y,
+        z = z,
+        block_id = now.block_id,
+        block_name = now.block_name,
+        data = now.data,
+        requested_block_id = blockId,
+        requested_data = data,
+        previous = previous,
+        verified = isClear and tonumber(now.block_id) == 0 or SameBlock(now.block_id, blockId),
+    })
+end)
+
+MiniWorldMCP.register('destroy_block', function(args)
+    args = args or {}
+    if args.confirm ~= true then
+        return make_error("destroy_block requires confirm=true", "CONFIRM_REQUIRED")
+    end
+    local x, y, z = CoordArgs(args)
+    if not x then
+        return make_error("x, y and z are required block coordinates", "INVALID_PARAMS")
+    end
+
+    local ctx, err, code = Context()
+    if not ctx then return make_error(err, code) end
+
+    local previous = BlockInfo(ctx, x, y, z)
+    if tonumber(previous.block_id) == 0 then
+        return make_success({
+            world_id = ctx.world_id,
+            x = x,
+            y = y,
+            z = z,
+            destroyed = false,
+            already_air = true,
+            previous = previous,
+        })
+    end
+
+    local ok = RemoveBlock(ctx, x, y, z, args.drop == true)
+    if not ok then
+        return make_error("destroy failed at " .. x .. "," .. y .. "," .. z, "EXEC_FAILED")
+    end
+    local now = BlockInfo(ctx, x, y, z)
+    return make_success({
+        world_id = ctx.world_id,
+        x = x,
+        y = y,
+        z = z,
+        destroyed = true,
+        drop = args.drop == true,
+        previous = previous,
+        block_id = now.block_id,
+        verified = tonumber(now.block_id) == 0,
+    })
+end)
+
+MiniWorldMCP.register('fill_blocks', function(args)
+    args = args or {}
+    if args.confirm ~= true then
+        return make_error("fill_blocks requires confirm=true", "CONFIRM_REQUIRED")
+    end
+    local x1 = ToBlockCoord(args.x1)
+    local y1 = ToBlockCoord(args.y1)
+    local z1 = ToBlockCoord(args.z1)
+    local x2 = ToBlockCoord(args.x2)
+    local y2 = ToBlockCoord(args.y2)
+    local z2 = ToBlockCoord(args.z2)
+    if not x1 or not y1 or not z1 or not x2 or not y2 or not z2 then
+        return make_error("x1, y1, z1, x2, y2 and z2 are required block coordinates",
+            "INVALID_PARAMS")
+    end
+    local blockId = BlockIdArg(args.block_id)
+    if blockId == nil then
+        return make_error("block_id required (a block id; 0 clears the box)", "INVALID_PARAMS")
+    end
+    local data = ToInt(args.data) or 0
+    local isClear = tonumber(blockId) == 0
+
+    local limit = ToInt(args.max_blocks) or DEFAULT_FILL_BLOCKS
+    limit = math.max(1, math.min(limit, MAX_FILL_BLOCKS))
+
+    local fromX, toX = math.min(x1, x2), math.max(x1, x2)
+    local fromY, toY = math.min(y1, y2), math.max(y1, y2)
+    local fromZ, toZ = math.min(z1, z2), math.max(z1, z2)
+    local volume = (toX - fromX + 1) * (toY - fromY + 1) * (toZ - fromZ + 1)
+    if volume > limit then
+        return make_error(string.format(
+            "region has %d blocks, exceeds max_blocks=%d; split the region or raise max_blocks (ceiling %d)",
+            volume, limit, MAX_FILL_BLOCKS), "INVALID_PARAMS")
+    end
+
+    local ctx, err, code = Context()
+    if not ctx then return make_error(err, code) end
+
+    local changed, failed = 0, {}
+    for y = fromY, toY do
+        for x = fromX, toX do
+            for z = fromZ, toZ do
+                local ok
+                if isClear then
+                    ok = RemoveBlock(ctx, x, y, z, false)
+                else
+                    ok = WriteBlock(ctx, x, y, z, blockId, data)
+                end
+                if ok then
+                    changed = changed + 1
+                else
+                    if #failed < FAILURE_SAMPLES then
+                        failed[#failed + 1] = { x = x, y = y, z = z }
+                    end
+                end
+            end
+        end
+    end
+
+    return make_success({
+        world_id = ctx.world_id,
+        from = { x = fromX, y = fromY, z = fromZ },
+        to = { x = toX, y = toY, z = toZ },
+        volume = volume,
+        block_id = blockId,
+        block_name = isClear and "air" or BlockName(blockId),
+        data = data,
+        cleared = isClear and changed or 0,
+        placed = isClear and 0 or changed,
+        failed = volume - changed,
+        sample_failures = JsonArray(failed),
+        max_blocks = limit,
+    })
+end)
 
 end
 

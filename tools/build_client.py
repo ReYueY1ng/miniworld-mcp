@@ -34,7 +34,7 @@ OUTPUT = PLUGIN_DIR / "client.lua"
 # Keep compiler invocations bounded: a hung luac/lupa must not hang hot reload.
 VALIDATION_TIMEOUT_SECONDS = 10
 
-# Dependency order: 00 → 01 → 02 → 10..18 → 30..37 (fgui runtime) → 19 (fgui tools) → 21
+# Dependency order: 00 → 01 → 02 → 10..18 → 30..37 (fgui runtime) → 19 (fgui tools) → 21 → 22
 MODULE_ORDER = [
     "00_util.lua",
     "01_registry.lua",
@@ -62,9 +62,10 @@ MODULE_ORDER = [
     "37_ui_screen.lua",
     "38_ui_key.lua",
     "19_tools_fgui.lua",
-    "20_tools_trigger.lua",
+    "20_tools_visualcode.lua",
     "21_tool_contract.lua",
     "21_bridge_dispatch.lua",
+    "22_tools_world_block.lua",
 ]
 
 HEADER = """\

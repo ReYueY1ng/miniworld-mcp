@@ -4,7 +4,7 @@
 
 ## 工具面（3.2.0）
 
-3.2.0 的 `tools/list` 总计 **44 个工具**：30 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **76 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.2.0 的 `tools/list` 总计 **45 个工具**：31 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **88 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -105,7 +105,7 @@ end
 
 ---
 
-## 原生工具列表（76 个）
+## 原生工具列表（88 个）
 
 ### 1. 查询工具（5 个）
 
@@ -1949,47 +1949,74 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | `owid` | int | 可选 | 所属地图 id |
 | `libdir` | string | 可选 | 显式 AI 库目录 |
 
-### 17. 触发器编辑工具（7 个）
+### 17. 3.0 VisualCode 组件触发器工具（15 个 handler / 17 个 action）
 
-门面 `trigger` 用 `action` 选择下列 handler；它们直接读写 VisualCode 工作区的
-触发器积木图（`workspace.topBlockDB`），并在编辑页打开时重建页面。
-修改默认只在内存里，`action=save` 才落盘（与“在编辑器里改完再保存”一致）。
+门面 `visualcode` 用 `action` 选择下列 handler。它只编辑 **3.0 组件车道**
+（`ActorType > 999`）；2.0 旧触发器会被拒绝，避免混用 `CodeBlockConfig` 与
+`CmpCodeBlockConfig`。修改写入 workspace 模型，编辑页打开时重建页面；默认只在内存里，
+`action=save`（或 `save=true`）才落盘。
 
 | action | handler | 作用 |
 |--------|---------|------|
-| `list` | `list_triggers` | 列出一个画布上的触发器及其事件/条件/动作和参数值 |
-| `catalog` | `list_trigger_blocks` | 分页浏览积木定义（事件/条件/动作），给 `add` 选 `def_id`/`block_type` |
-| `create` | `create_trigger` | 新建空触发器；没有画布时自动建一个 |
-| `add` | `add_trigger_block` | 新建积木并插到指定分支；`params` 按顺序填 message 1 的参数 |
-| `set` | `set_trigger_block` | 改名、启停或写某个参数（option 参数存枚举名 + 数字 id） |
-| `remove` | `remove_trigger` | 删除一个块；删触发器会连同事件/条件/动作一起删 |
-| `save` | `save_trigger` | 保存 workspace.db、trigger.db、actor.db 与生成的 Lua，然后刷新页面 |
+| `projects` | `visualcode_list_projects` | 列出 3.0 触发器组件工程 |
+| `list` | `visualcode_get_workspace` | 读当前画布的触发器摘要 |
+| `get` | `visualcode_get_workspace` | 读 `detail=triggers|tree|flat|code|all` |
+| `catalog` | `visualcode_list_blocks` | 浏览 `CmpCodeBlockConfig`，按分支/文本分页 |
+| `describe` | `visualcode_describe` | 查积木/事件/枚举/参数元数据 |
+| `create` | `visualcode_create_trigger` | 新建空触发器；无画布时自动建一个 |
+| `add` | `visualcode_add_block` | 预处理定义、建块、插入分支并填参数 |
+| `set` | `visualcode_set_block_param` | 改名、启停、移动或写参数 |
+| `remove` | `visualcode_remove_block` | 先拔插再删除；删触发器级联三条分支，需 `confirm=true` |
+| `generate` | `visualcode_generate_code` | 只预览 3.0 `Component` Lua，不落盘 |
+| `save` | `visualcode_save_workspace` | 保存 actor/workspace/trigger 并重新生成组件 Lua |
+| `validate` | `visualcode_validate` | 查悬空引用、失效积木、空槽和分支类型不匹配 |
+| `workspaces` | `visualcode_workspace` | `op=list` 列出画布 |
+| `workspace` | `visualcode_workspace` | `op=list|create|copy|rename|delete|activate|select` |
+| `comments` | `visualcode_comments` | `op=list|add|update|delete` 画布注释 |
+| `open` | `visualcode_open_editor` | 在游戏内打开组件工程 |
+| `symbols` | `visualcode_symbols` | 列出变量、自定义消息、自定义函数 |
 
 **参数要点：**
 
-- `uiid`：触发器组件 id。编辑页打开时可省略，默认用当前打开组件；编辑页关闭时必须提供。
-- `actor_type`：编辑页关闭时必填，用 `create_component kind=trigger` 返回的 `actorType`
-  （ObjType + 1000，世界作用域是 1003）。headless 保存会用它在
-  `RuleMgr:GetSelectType` 处重算组件作用域，猜错会改坏组件。
-- `workspace_id`：画布 id，默认用编辑页当前画布，否则用最近修改的画布。
-- `add` 的积木引用三选一：`def_id`（定义 id）、`block_type`（如 `EventClickBlock`）、`message`（面板文本片段，如 `当游戏创建`）。
-- `params`：按位置填 message 1 的参数；每项可以是裸值，也可以是 `{index, value, valuetype, message}`。
-- `set`：`value` + `arg_index` 写参数，`name` 改触发器名，`enabled` 切换分支启用位。
+- `uiid`：3.0 组件 id；编辑页打开时可省略，关闭时必须提供。
+- `actor_type`：`ObjType + 1000`（世界作用域 1003）；关闭编辑器时必填，`<=999` 会被拒绝。
+- `workspace_id`：画布 id；默认当前附加画布，否则最近修改的画布。
+- `add` 用 `def_id`（推荐）、`block_type` 或 `message` 选定义；`params` 支持裸值或
+  `{index, message, value, enumid, valuetype}`。
+- option 参数（`valuetype=5`）必须给数字枚举 id；工具写入“显示文本 + 数字 id”。
+- `remove`、`workspace op=delete`、`comments op=delete` 需要 `confirm=true`。
+- 删除插入的积木先 `UnPlugFromTrigger` 再 `DeleteBlockById`；运行时的
+  `DeleteBlockById` 不会清 trigger 的 children 槽，直接删会留下 `(none)` 幽灵。
+- 新增积木走 `VisualCodeDataManager:ChangeCfgDefBeforeCreate`，与编辑器
+  `VisualCodeCmdAddBlock` 一致。
+- 编辑页打开时用 `RESET_WORKSPACE` + `forceBlockId` 重建；返回 `refreshed`/`refresh_error`。
 
-**实时刷新：** 每次修改后，若编辑页开着（`MiniUIManager:IsShown("VisualCodeMainViewAutoGen")`），
-就用 `VisualCodeMsgHandler:dispatcher(VisualCodeDef.msg.RESET_WORKSPACE, {forceBlockId=...})`
-触发主视图 `ResetWorkSpace`：舞台区按模型全量重建，事件列表同步刷新，并滚动到新块。
-结果是 `refreshed=true/false` 与 `refresh_error`；编辑页没开时修改仍然生效，只是不刷新。
+### 18. 世界方块工具（4 个）
 
-**错误：** 未知/歧义积木引用、分支不匹配、参数越界 → `INVALID_PARAMS`；
-未知 block_id/触发器/画布 → `NOT_FOUND`；VisualCode 运行时未加载 → `SESSION_UNAVAILABLE`。
-编辑器开着另一个触发器组件时，带不同 `uiid` 的调用会被拒绝，避免把页面切走。
+门面 `world_block` 用 `action` 选择下列 handler；它们读写**当前世界**（场景编辑器里打开的地图，或正在运行的游戏）的方块，与 prefab 节点无关。
+
+| action | handler | 作用 |
+|--------|---------|------|
+| `get` | `get_block` | 读一个方块的 id、定义名、data 和 solid/liquid/air 标记 |
+| `set` | `set_block` | 写一个方块；`block_id=0` 清空该格并需要 `confirm=true` |
+| `destroy` | `destroy_block` | 删除一个方块（可 `drop=true` 掉落物品），需要 `confirm=true` |
+| `fill` | `fill_blocks` | 用同一个方块填满闭区间长方体；`block_id=0` 清空；需要 `confirm=true` |
+
+**参数要点：**
+
+- `x/y/z`、`x1..z2`：方块坐标（世界坐标除以 `BLOCK_SIZE` 后向下取整）；`fill` 的两个角点任意顺序，内部会归一化。
+- `block_id`：整数方块 id，或 `get` 对自定义方块返回的 asset id 字符串。
+- `fill` 的体积上限由 `max_blocks` 给出（默认 4096，硬上限 16384）；超出返回 `INVALID_PARAMS`，调用方应拆分区域。
+
+**写入路径：** 优先用 UGC 框架服务 `Service.Block:SetBlockAll/DestroyBlock(x, y, z, ..., worldId, true)`（与编辑器自带的 AI 建造执行器相同，负责两格方块、脚本可用性检查与 `WorldArchiveMgr:OnBlockChangedByManual()` 通知）；框架服务不可用时退回 `CurWorld` 的 `setBlockAll(..., 3)` / `setBlockEx` / `destroyBlockEx`，并手动补通知。
+
+**副作用：** 修改立即生效，不进编辑器撤销栈；需要界面刷新或落盘时按编辑器常规操作保存/退出。
 
 ---
 
 ## 原生工具统计
 
-这张表只统计底层原生 handler，所以合计是 76。底层 handler 共 144 个（76 原生加 68 桥接）；对外 `tools/list` 暴露 44 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
+这张表只统计底层原生 handler，所以合计是 88。底层 handler 共 156 个（88 原生加 68 桥接）；对外 `tools/list` 暴露 45 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
 
 | 分类 | 工具数 |
 |------|--------|
@@ -2008,9 +2035,10 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 蓝图 | 2 |
 | 代码执行 | 2 |
 | 触发器编辑 | 7 |
+| 世界方块 | 4 |
 | 导入导出 | 3 |
 | 其他 | 1 |
-| **原生工具总计** | **76** |
+| **原生工具总计** | **88** |
 
 ---
 

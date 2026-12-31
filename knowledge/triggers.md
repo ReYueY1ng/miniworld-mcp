@@ -1,141 +1,73 @@
-# 触发器系统 (Trigger System)
+# 3.0 VisualCode 组件触发器
 
-## 触发器概念
+`visualcode` 门面只编辑 **3.0 创作工具**的组件触发器（`ActorType > 999`）。
+2.0 旧触发器车道（`ActorType <= 999`）会被明确拒绝；它使用另一套
+`CodeBlockConfig`/`VisualCodeApiProxy`/`VCGenerateCode`，本工具不混用两套表。
 
-迷你世界 UGC 触发器采用 **事件→条件→动作 (Event→Condition→Action)** 模式。当游戏内发生特定事件时，系统检查是否满足预设条件，然后执行对应的回调动作。
+## 模型
 
-```
-事件发生 → 条件判断 → 执行动作
-   ↓           ↓          ↓
-Player.Join  队伍==红方   给予武器
-```
+- 一个触发器是 `VCTriggerBlock`，`children.event/condition/action` 三列；
+- 每个子项是 `{activate=boolean, block=VCBlock}`；
+- 积木参数是 `block.messages[i].args[j]`，参数自身也有 `id`、`paramid`、`valuetype`、`check`、`value`、`enumid`；
+- 3.0 保存由 `VCActor:Save()` 完成：actor/function/trigger DB、workspace.db，再走
+  `ToComponentCode()` → `UGCMapResourceMgr:SaveContent` → `ComponentsMgr:ReLoadMapComponent`。
 
-触发器是 UGC 模组的核心机制，让创作者无需编写代码即可实现复杂的游戏逻辑。触发器编辑器生成的可视化积木最终会被转换为 Lua 脚本执行。
-
-## 触发器编辑器使用方式
-
-触发器编辑器是迷你世界编辑器内置的可视化编程工具，位于编辑器工具栏的"触发器"面板。
-
-| 步骤 | 操作 | 说明 |
-|------|------|------|
-| 1 | 打开触发器面板 | 点击编辑器顶部"触发器"按钮 |
-| 2 | 新建触发器 | 点击"+"创建空白触发器 |
-| 3 | 添加事件 | 从事件列表选择触发条件 |
-| 4 | 添加条件 | 设置额外判断（可选） |
-| 5 | 添加动作 | 选择要执行的操作 |
-| 6 | 保存测试 | 保存后进入游戏模式测试 |
-
-编辑器将可视化积木自动编译为 Lua 代码，运行在 GameVM 沙箱中。
-
-## 常用触发器事件类型
-
-| 事件分类 | 事件名 | 参数 | 说明 |
-|----------|--------|------|------|
-| 游戏流程 | `Game.Load` | 无 | 游戏加载完成 |
-| 游戏流程 | `Game.Start` | 无 | 游戏开始 |
-| 游戏流程 | `Game.End` | 无 | 游戏结束 |
-| 游戏流程 | `Game.TimeOver` | 无 | 游戏时间结束 |
-| 玩家 | `Player.Init` | objid | 玩家初始化完成 |
-| 玩家 | `Player.Die` | objid | 玩家死亡 |
-| 玩家 | `Player.Revive` | objid | 玩家复活 |
-| 玩家 | `Player.JoinTeam` | objid, teamid | 玩家加入队伍 |
-| 玩家 | `Game.AnyPlayer.EnterGame` | uin | 任意玩家进入 |
-| 玩家 | `Game.AnyPlayer.LeaveGame` | uin | 任意玩家离开 |
-| 方块 | `Block.Add` | blockid, x, y, z | 方块被添加 |
-| 方块 | `Block.Remove` | blockid, x, y, z | 方块被移除 |
-| 方块 | `Block.PlaceBy` | blockid, objid | 玩家放置方块 |
-| 方块 | `Block.DestroyBy` | blockid, objid | 玩家破坏方块 |
-| 物品 | `Player.AddItem` | objid, itemid | 获得物品 |
-| 生物 | `Actor.Die` | objid | 生物死亡 |
-| UI | `CustomUI.Click` | uielement | 自定义界面点击 |
-
-> 完整事件列表请参考 events.md。
-
-## 触发器与脚本的关系
-
-触发器是脚本的上层抽象。编辑器中的可视化积木最终生成 Lua 代码，通过 GameVM 沙箱执行。
-
-```
-触发器编辑器 → Lua 脚本 → GameVM 沙箱 → Trigger 系统 → API 层
-```
-
-**关键点：**
-- 触发器生成的代码运行在沙箱环境中，不能访问系统 API
-- 每个触发器对应一个事件监听器，多个触发器可以监听同一事件
-- 触发器支持条件分支，条件不满足时不会执行动作
-- 生成的代码通过 `registerEvent_NoSSMod()` 注册到事件系统
-
-## Lua 注册触发器
-
-触发器系统底层通过 `ScriptSupportEvent` 类注册事件监听。以下是手动注册触发器的 Lua 代码示例：
-
-```lua
--- 获取事件系统实例
-local SSEvent = GameVM.ScriptSupportEvent
-
--- 注册简单事件（无条件）
-SSEvent:registerEvent_NoSSMod("Player.Die", function(param)
-    local objid = param.objid
-    print("玩家 " .. objid .. " 死亡了")
-    GameVM.Player:reviveToPos(objid, 0, 0, 0)
-end)
-
--- 注册带条件的方块事件（按方块ID过滤）
-SSEvent:registerEvent_NoSSMod("Block.PlaceBy", function(param)
-    local objid = param.objid
-    local blockid = param.blockid
-    print("玩家 " .. objid .. " 放置了方块 " .. blockid)
-end, {1, 2, 3})  -- 条件：只监听方块ID为1,2,3
-
--- 批量注册
-local events = {
-    event_player_dead = function(param) print("玩家死亡") end,
-    event_player_revived = function(param) print("玩家复活") end,
-}
-SSEvent:register(events)
-```
-
-**事件参数结构：**
-| 参数名 | 类型 | 说明 |
-|--------|------|------|
-| `objid` | number | 对象ID |
-| `blockid` | number | 方块类型ID |
-| `x, y, z` | number | 坐标位置 |
-| `uin` | string | 玩家唯一标识 |
-| `teamid` | number | 队伍ID |
-| `itemid` | number | 物品ID |
-
-## 通过 MCP 操作触发器
-
-触发器**积木图本身**可以通过 `trigger` 门面直接编辑，不需要点开面板拖积木：
+## 门面动作
 
 | action | 作用 |
 |--------|------|
-| `list` | 读取画布上的触发器：名称、启停、事件/条件/动作及其参数值 |
-| `catalog` | 分页浏览积木定义（`branch=event/condition/action`，`query` 匹配文本） |
-| `create` | 新建空触发器（没有画布时自动建一个） |
-| `add` | 给触发器加事件/条件/动作，`params` 按位置填参数 |
-| `set` | 改名、启停、写参数 |
-| `remove` | 删除积木；删触发器会连同三条分支一起删 |
-| `save` | 落盘 workspace.db / trigger.db / actor.db 并重新生成 Lua |
+| `projects` | 列出已知的 3.0 触发器组件工程 |
+| `list` | 读当前画布的触发器摘要（事件/条件/动作及参数） |
+| `get` | 读 `detail=triggers|tree|flat|code|all` |
+| `catalog` | 分页浏览 3.0 `CmpCodeBlockConfig`；`branch` 取 event/condition/action |
+| `describe` | 查 `kind=block|event|enum|param` 的 id/默认值/参数说明 |
+| `create` | 新建空触发器；没有画布时可自动建一个 |
+| `add` | 预处理定义 → 建块 → 插入分支 → 填参数；失败会先拔插再回滚 |
+| `set` | 改名、启停、移动、写一个或多个参数 |
+| `remove` | 先拔插再删除；删触发器会级联删除三条分支（需 `confirm=true`） |
+| `generate` | 只预览 3.0 `Component` Lua，不落盘 |
+| `save` | 保存 actor/workspace/trigger 并重新生成组件 Lua |
+| `validate` | 查悬空引用、失效积木、空槽和分支类型不匹配 |
+| `workspaces` / `workspace` | 列出/新建/复制/改名/激活/选择/删除画布 |
+| `comments` | 列出/添加/修改/删除画布注释 |
+| `open` | 在游戏内打开指定组件工程的 VisualCode 编辑器 |
+| `symbols` | 列出变量、自定义消息和自定义函数，供选参数 |
 
-修改默认留在内存里（等同“在编辑器里改完但还没保存”）；打开着的触发器编辑页会在
-每次修改后自动重建（`RESET_WORKSPACE` 全量重绘舞台并刷新事件列表），返回体里
-`refreshed` 表示这一步是否真的刷了页面。
+## 参数要点
 
-底层仍然落成原来的结构：一个触发器是 `VCTriggerBlock`，三个分支
-（`children.event/condition/action`）挂事件、布尔条件与动作积木，参数是挂在
-积木 `messages[1].args` 上的参数块（`paramid` + `valuetype` + `value`）。
-与 `registerEvent_NoSSMod()` 的动态注册是两条路径：后者是运行时脚本，前者是
-编辑器里可见、可继续手动修改的积木。
+- `uiid`：3.0 组件 id。编辑页打开时可省略；关闭时必须提供。
+- `actor_type`：`ObjType + 1000`（世界作用域 `1003`），关闭编辑器时必填。工具会拒绝
+  `<= 999` 的值，避免误写 2.0。
+- `workspace_id`：画布 id；默认用当前附加画布，否则用最近修改的画布。
+- `add` 的定义选择：`def_id`（推荐）、`block_type` 或 `message`（面板文本片段）。
+- `params`：按 message/arg 位置写值；每项可为裸值或
+  `{index, message, value, enumid, valuetype}`。
+- option 参数（`valuetype=5`）必须给数字枚举 id；工具会写入编辑器约定的
+  “显示文本 + 数字 id”，只写裸文本会让代码生成出坏语句。
+- `remove`、`workspace op=delete`、`comments op=delete` 都需要 `confirm=true`。
+- 修改默认只在内存中；`save=true` 或 `action=save` 才落盘。
 
-**其它方式：**
+## 安全边界
 
-**1. 生成触发器代码**
-MCP 也可以直接生成 Lua 代码，通过 `exec_lua` 注入游戏执行（不进入积木图）。
+- 删除已插入的积木时必须先 `UnPlugFromTrigger` 再 `DeleteBlockById`；
+  运行时 `DeleteBlockById` 不会自动清掉 trigger 的 children 槽，否则会留下
+  `(none)` 幽灵并生成 `World:SetHours()` 之类的坏代码。
+- 新增积木必须走 `VisualCodeDataManager:ChangeCfgDefBeforeCreate`，与编辑器
+  `VisualCodeCmdAddBlock` 一致；直接 `CreateTopBlock` 可能保留未声明的变量/消息引用。
+- 编辑页打开时用 `VisualCodeMsgHandler:dispatcher(RESET_WORKSPACE, {forceBlockId=...})`
+  重建舞台；结果里的 `refreshed`/`refresh_error` 表示是否真的刷新。
+- 模型级编辑不进 `VisualCodeCmdManager` 撤销栈；需要撤销时在编辑器内手动操作。
+- 真机操作应短暂、非阻塞；大范围扫描或阻塞调用会把游戏主线程拖到心跳超时。
 
-**2. 查询运行状态**
-运行期是否触发、触发了什么，用 `read_debug_log` 查 VisualCode 调试缓存。
+## 典型流程
 
-**3. 与可视化积木协同**
-积木图与手写脚本共享同一个事件分发系统；积木保存后由编辑器生成 Lua 并持久化。
+```text
+visualcode action=create uiid=<id> actor_type=<type> name=<name>
+visualcode action=add trigger_id=<trigger> branch=event def_id=1001
+visualcode action=add trigger_id=<trigger> branch=action def_id=2001 params=["hello"]
+visualcode action=generate uiid=<id> actor_type=<type>
+visualcode action=save uiid=<id> actor_type=<type>
+```
+
+生成结果以 `local Component = {}` 开头；保存后可用
+`component_code action=get component_id=<id>` 检查落盘 Lua。

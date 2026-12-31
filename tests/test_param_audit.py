@@ -77,6 +77,13 @@ def _load_tool_defs(path: Path = TOOL_DEFS_PATH) -> dict[str, list[str]]:
                         and elt.value.func.id == "_node_selector_params"
                     ):
                         params.extend(["node_uuid", "node_path", "node_index", "node_name"])
+                    elif (
+                        isinstance(elt, ast.Starred)
+                        and isinstance(elt.value, ast.Call)
+                        and isinstance(elt.value.func, ast.Name)
+                        and elt.value.func.id == "_visualcode_context_params"
+                    ):
+                        params.extend(["uiid", "actor_type", "workspace_id"])
         if name:
             tools[name] = params
     return tools

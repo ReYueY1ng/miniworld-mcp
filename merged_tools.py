@@ -1,6 +1,6 @@
 """Merged MCP surface: one advertised tool per entity + lifecycle.
 
-The underlying registry keeps its 70 native and 68 bridged handlers (138 in
+The underlying registry keeps its 88 native and 68 bridged handlers (156 in
 total), so the Lua dispatcher and the official-parity tests still see every
 original tool.  This module only decides what an MCP client can *see*: a facade
 tool selects an underlying target through an ``action``/``kind``/``section``
@@ -612,26 +612,64 @@ FACADES: tuple[Facade, ...] = (
         read_only=False,
     ),
     Facade(
-        name="trigger",
+        name="visualcode",
         description=(
-            "VisualCode trigger editing (event/condition/action graph): "
-            "action=list|catalog|create|add|set|remove|save. Edits write the workspace "
-            "model and rebuild the open trigger editor page; they stay in memory until "
-            "action=save. Additions pick a definition through def_id, block_type or the "
-            "palette message text; catalog lists them with paging."
+            "3.0 VisualCode component trigger editing. action=projects|list|get|catalog|"
+            "describe|create|add|set|remove|generate|save|validate|workspaces|workspace|"
+            "comments|open|symbols. The legacy 2.0 lane is rejected. Edits write the "
+            "workspace model and rebuild the open editor page; they stay in memory until "
+            "action=save. Optional save=true persists after a mutation.\n"
+            "- add: trigger_id, branch; params fills the block args\n"
+            "- set: block_id; params or arg_index/value writes args; option args need enumid\n"
+            "- remove: block_id, confirm\n"
+            "- workspace: op; delete needs confirm\n"
+            "- comments: op; delete needs confirm"
         ),
         selector="action",
         targets=(
-            ("list", Target("list_triggers")),
-            ("catalog", Target("list_trigger_blocks")),
-            ("create", Target("create_trigger")),
-            ("add", Target("add_trigger_block")),
-            ("set", Target("set_trigger_block")),
-            ("remove", Target("remove_trigger")),
-            ("save", Target("save_trigger")),
+            ("projects", Target("visualcode_list_projects")),
+            ("list", Target("visualcode_get_workspace", inject=(("detail", "triggers"),))),
+            ("get", Target("visualcode_get_workspace")),
+            ("catalog", Target("visualcode_list_blocks")),
+            ("describe", Target("visualcode_describe")),
+            ("create", Target("visualcode_create_trigger")),
+            ("add", Target("visualcode_add_block")),
+            ("set", Target("visualcode_set_block_param")),
+            ("remove", Target("visualcode_remove_block")),
+            ("generate", Target("visualcode_generate_code")),
+            ("save", Target("visualcode_save_workspace")),
+            ("validate", Target("visualcode_validate")),
+            ("workspaces", Target("visualcode_workspace", inject=(("op", "list"),))),
+            ("workspace", Target("visualcode_workspace")),
+            ("comments", Target("visualcode_comments")),
+            ("open", Target("visualcode_open_editor")),
+            ("symbols", Target("visualcode_symbols")),
         ),
         timeout=60,
         read_only=False,
+        destructive=True,
+    ),
+    Facade(
+        name="world_block",
+        description=(
+            "Read or edit map blocks in the current world: action=get|set|destroy|fill. "
+            "Coordinates are block coordinates (floored world position). get returns the "
+            "block id/name/data plus solid/liquid/air flags. set writes one block "
+            "(block_id=0 clears and needs confirm); destroy removes one block; fill writes "
+            "or clears an inclusive axis-aligned box (confirm plus a max_blocks volume cap). "
+            "Writes apply immediately, fire the usual block-change notification and are not "
+            "recorded on the editor undo stack."
+        ),
+        selector="action",
+        targets=(
+            ("get", Target("get_block")),
+            ("set", Target("set_block")),
+            ("destroy", Target("destroy_block")),
+            ("fill", Target("fill_blocks")),
+        ),
+        timeout=60,
+        read_only=False,
+        destructive=True,
     ),
 )
 
@@ -852,6 +890,19 @@ def build_facades(
                         "AIDefine.VarDatacfg key (1005=number, 1010=string, 1014=bool) "
                         "or a type name (number, string, bool, ...)."
                     ),
+                }
+            if (
+                facade.name == "world_block"
+                and selector in {"set", "fill"}
+                and isinstance(props.get("block_id"), dict)
+            ):
+                # Native Param has no union type; advertise the integer|string
+                # block id the Lua side accepts instead of an untyped property.
+                props = dict(props)
+                block_id_spec = props["block_id"]
+                props["block_id"] = {
+                    "anyOf": [{"type": "integer"}, {"type": "string"}],
+                    "description": str(block_id_spec.get("description") or ""),
                 }
             resolved[selector] = {
                 "target": target.tool,
