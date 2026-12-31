@@ -12,6 +12,7 @@ NAME = "MCP_VISUALCODE_EDGE"
 async def main() -> int:
     out = {"uiid": UIID, "actor_type": ACTOR_TYPE, "checks": {}}
     async with Client(BASE, timeout=120) as client:
+
         async def call(**args):
             result = await client.call_tool("visualcode", args)
             return result.structured_content or {}
@@ -23,7 +24,9 @@ async def main() -> int:
         trigger_id = created["result"]["trigger"]["id"]
         out["trigger_id"] = trigger_id
 
-        event = await call(action="add", trigger_id=trigger_id, branch="event", def_id=1020001, **base)
+        event = await call(
+            action="add", trigger_id=trigger_id, branch="event", def_id=1020001, **base
+        )
         assert event.get("success"), event
 
         bad = await call(
@@ -79,7 +82,9 @@ async def main() -> int:
         ws_created = await call(action="workspace", op="create", name="MCP_VC_WS", **base)
         assert ws_created.get("success"), ws_created
         ws_id = ws_created["result"]["workspace"]["id"]
-        ws_renamed = await call(action="workspace", op="rename", workspace_id=ws_id, name="MCP_VC_WS_RENAMED", **base)
+        ws_renamed = await call(
+            action="workspace", op="rename", workspace_id=ws_id, name="MCP_VC_WS_RENAMED", **base
+        )
         ws_selected = await call(action="workspace", op="select", workspace_id=ws_id, **base)
         ws_list = await call(action="workspace", op="list", **base)
         out["checks"]["workspace"] = {
@@ -89,7 +94,9 @@ async def main() -> int:
             "list_total": ws_list.get("result", {}).get("total"),
         }
 
-        comment = await call(action="comments", op="add", comment_id="MCP_VC_COMMENT", text="edge", **base)
+        comment = await call(
+            action="comments", op="add", comment_id="MCP_VC_COMMENT", text="edge", **base
+        )
         comments = await call(action="comments", op="list", **base)
         deleted_comment = await call(
             action="comments", op="delete", comment_id="MCP_VC_COMMENT", confirm=True, **base
@@ -103,7 +110,9 @@ async def main() -> int:
         valid = await call(action="validate", **base)
         out["checks"]["validate"] = valid.get("result")
 
-        ws_deleted = await call(action="workspace", op="delete", workspace_id=ws_id, confirm=True, **base)
+        ws_deleted = await call(
+            action="workspace", op="delete", workspace_id=ws_id, confirm=True, **base
+        )
         out["checks"]["workspace"]["deleted"] = ws_deleted.get("result")
         final_ws = await call(action="workspace", op="list", **base)
         out["checks"]["workspace"]["final_total"] = final_ws.get("result", {}).get("total")

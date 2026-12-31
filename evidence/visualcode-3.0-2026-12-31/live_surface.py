@@ -11,6 +11,7 @@ ACTOR_TYPE = 1003
 async def main() -> int:
     out = {}
     async with Client(BASE, timeout=120) as client:
+
         async def call(tool, args):
             result = await client.call_tool(tool, args)
             return result.structured_content or {}
@@ -24,8 +25,10 @@ async def main() -> int:
         out["workspace"] = await call("visualcode", {"action": "workspace", "op": "list", **base})
         out["comments"] = await call("visualcode", {"action": "comments", "op": "list", **base})
         out["validate"] = await call("visualcode", {"action": "validate", **base})
-        out["component_code"] = await call("component_code", {"action": "get", "component_id": UIID})
-        code = (out["component_code"].get("result") or "")
+        out["component_code"] = await call(
+            "component_code", {"action": "get", "component_id": UIID}
+        )
+        code = out["component_code"].get("result") or ""
         out["component_code_checks"] = {
             "has_mcp_marker": "MCP_" in code,
             "has_none_ghost": "(none)" in code,

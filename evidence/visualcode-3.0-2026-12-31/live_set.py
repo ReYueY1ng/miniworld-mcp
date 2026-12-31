@@ -12,6 +12,7 @@ NAME = "MCP_VISUALCODE_SET"
 async def main() -> int:
     out = {"checks": {}}
     async with Client(BASE, timeout=120) as client:
+
         async def call(**args):
             result = await client.call_tool("visualcode", args)
             return result.structured_content or {}

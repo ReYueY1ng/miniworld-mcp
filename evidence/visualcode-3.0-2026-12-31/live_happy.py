@@ -12,6 +12,7 @@ NAME = "MCP_VISUALCODE_E2E"
 async def main() -> int:
     out = {"uiid": UIID, "actor_type": ACTOR_TYPE, "steps": []}
     async with Client(BASE, timeout=120) as client:
+
         async def call(**args):
             result = await client.call_tool("visualcode", args)
             payload = result.structured_content or {}
@@ -29,7 +30,9 @@ async def main() -> int:
         trigger_id = created["result"]["trigger"]["id"]
         out["trigger_id"] = trigger_id
 
-        event = await call(action="add", trigger_id=trigger_id, branch="event", def_id=1020001, **base)
+        event = await call(
+            action="add", trigger_id=trigger_id, branch="event", def_id=1020001, **base
+        )
         if not event:
             return 1
         action = await call(
@@ -56,7 +59,12 @@ async def main() -> int:
         if not condition:
             return 1
         time_action = await call(
-            action="add", trigger_id=trigger_id, branch="action", def_id=3010002, params=[7], **base,
+            action="add",
+            trigger_id=trigger_id,
+            branch="action",
+            def_id=3010002,
+            params=[7],
+            **base,
         )
         if not time_action:
             return 1
