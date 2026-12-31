@@ -1,0 +1,81 @@
+{
+  "open": {
+    "success": true,
+    "result": {
+      "lane": "3.0",
+      "uiid": "s77199794506372125579328",
+      "already_open": false,
+      "actor_type": 1003,
+      "opened": true
+    },
+    "action": "open",
+    "target_tool": "visualcode_open_editor"
+  },
+  "create": {
+    "success": true,
+    "result": {
+      "editor_open": true,
+      "refreshed": true,
+      "trigger": {
+        "enabled": true,
+        "events": [],
+        "conditions": [],
+        "id": "v179873425410093",
+        "name": "MCP_VC_REFRESH",
+        "x": 0,
+        "y": 40,
+        "actions": []
+      },
+      "workspace": {
+        "activate": true,
+        "id": "c179744778510001",
+        "name": "触发器组 1",
+        "modify_time": 1798734184,
+        "visible": true,
+        "attached": true
+      },
+      "uiid": "s77199794506372125579328",
+      "lane": "3.0",
+      "note": "in-memory until visualcode action=save; the editor page was rebuilt"
+    },
+    "action": "create",
+    "target_tool": "visualcode_create_trigger"
+  },
+  "remove": {
+    "success": true,
+    "result": {
+      "editor_open": true,
+      "workspace": {
+        "activate": true,
+        "id": "c179744778510001",
+        "name": "触发器组 1",
+        "modify_time": 1798734184,
+        "visible": true,
+        "attached": true
+      },
+      "uiid": "s77199794506372125579328",
+      "removed": {
+        "block_id": "v179873425410093",
+        "blocks": [],
+        "trigger": true
+      },
+      "refreshed": true,
+      "lane": "3.0"
+    },
+    "action": "remove",
+    "target_tool": "visualcode_remove_block"
+  },
+  "close": {
+    "success": true,
+    "result": {
+      "returns": [
+        {
+          "ok": true,
+          "err": "nil"
+        }
+      ]
+    },
+    "action": "global",
+    "target_tool": "exec_code"
+  }
+}
