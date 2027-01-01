@@ -213,23 +213,23 @@ Details: `knowledge/ui-agent/`, served over MCP as
 
 ## Tool surface
 
-The live registry advertises **46 tools**. Under them sit the same
-**97 native** plugin handlers plus **68 tools bridged** from the official Mini
-World MCP catalog; those 165 handlers remain registered in the game for
+The live registry advertises **47 tools**. Under them sit the same
+**106 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 174 handlers remain registered in the game for
 dispatch, while an MCP client sees one facade per entity and lifecycle, plus
-two host-side tools (`workspace_file`, `asset_io`). No name is registered twice.
+three host-side tools (`workspace_file`, `asset_io`, `resource`). No name is registered twice.
 The 14 folded official names are never advertised, but a call using the old name
 is routed to its replacement (for example
 `set_transform` → `prefab_node(action="update")`), so official-name clients
 keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
-(97) and `BRIDGED_TOOL_DEFS` (68, loaded from
-`contract/official_catalog.json`); `merged_tools.py` defines the 32 facades and
-the retired names; `host_tools.py` defines the 2 host tools.
-`tests/test_contract.py` asserts the 165-handler union,
+(106) and `BRIDGED_TOOL_DEFS` (68, loaded from
+`contract/official_catalog.json`); `merged_tools.py` defines the 33 facades and
+the retired names; `host_tools.py` defines the 2 host tools; the `resource` facade lives in `merged_tools.py`.
+`tests/test_contract.py` asserts the 174-handler union,
 `tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
-the 46-tool advertised surface.
+the 47-tool advertised surface.
 
 A facade takes a selector (`action`, `kind`, `section`, `target`, `source`,
 `detail`, `domain` or `mode`) and forwards only that target's parameters. The
@@ -279,7 +279,7 @@ family stay standalone:
 `ping`, `list_prefabs`, `list_resources`, `get_prefab_tree`,
 `get_prefab_dependencies`, `get_ui_tree`, `array_op`, `create_table_var`,
 `list_blueprints`, `place_blueprint`, `read_debug_log`, `get_cur_map_mods`,
-`workspace_file` and `asset_io`.
+`workspace_file`, `asset_io` and `resource`.
 The old per-operation names are no longer advertised; the mapping is in
 [`knowledge/compat-map.md`](knowledge/compat-map.md).
 
@@ -296,6 +296,10 @@ Host-side tools run in the plugin process and only touch paths inside
   output_file=..., confirm=true)` writes the fetched Lua source to disk and
   returns `output_file`/`bytes`/`sha256`; `exec_lua(mode=..., file=...)` reads
   the chunk from a host file instead of `code`.
+- `resource(action=maps|map_resources|cloud_resources|local|map|cloud|upload|status, ...)`
+  imports host files (image/audio/model via `file`/`files`, chunked from
+  `file_roots`), resources from another map, or cloud resources into the
+  current map, uploads map resources to cloud resources, and polls async jobs.
 - `asset_io(action=export|import, kind=prefab|ui_project|ai_tree, file=...,
   confirm=true)` writes or reads a JSON bundle (`format`
   `miniworld-mcp-asset`, `version` 1). Export snapshots the asset; import
@@ -391,7 +395,7 @@ manual acceptance steps, not part of `tools/check.sh`.
 - [ ] `/pm load miniworld-mcp` logs `MCP server running on 127.0.0.1:11460`,
       and `/cpm load miniworld-mcp` sends the client bundle to the game.
 - [ ] An MCP client connected to `http://127.0.0.1:11460/mcp` sees exactly
-      46 tools in `tools/list`.
+      47 tools in `tools/list`.
 - [ ] Call `status` with `detail="world"`; it returns the current player and
       world context. `status` with `detail="bridge"` returns the bridge/session
       state.

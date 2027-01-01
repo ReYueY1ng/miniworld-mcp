@@ -68,6 +68,7 @@ MODULE_ORDER = [
     "22_block_core.lua",
     "22_tools_world_block.lua",
     "23_tools_world_edit.lua",
+    "24_tools_resource_io.lua",
 ]
 
 HEADER = """\

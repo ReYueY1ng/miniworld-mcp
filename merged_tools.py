@@ -1,6 +1,6 @@
 """Merged MCP surface: one advertised tool per entity + lifecycle.
 
-The underlying registry keeps its 88 native and 68 bridged handlers (156 in
+The underlying registry keeps its 106 native and 68 bridged handlers (174 in
 total), so the Lua dispatcher and the official-parity tests still see every
 original tool.  This module only decides what an MCP client can *see*: a facade
 tool selects an underlying target through an ``action``/``kind``/``section``
@@ -87,6 +87,7 @@ class Facade:
 RETIRED: frozenset[str] = frozenset(
     {
         "screenshot_prefab",
+        "resource_transfer_chunk",
     }
 )
 
@@ -700,6 +701,52 @@ FACADES: tuple[Facade, ...] = (
         read_only=False,
         destructive=True,
     ),
+    Facade(
+        name="resource",
+        description=(
+            "Import resources into the current map and upload map resources to cloud resources. "
+            "action=maps lists other maps; action=map_resources lists one source map's resources; "
+            "action=cloud_resources lists cloud resources; action=local imports host files "
+            "(file or files; images/audio/models) and uploads them to cloud; action=map imports "
+            "resources from another map; action=cloud imports cloud resources into the current "
+            "map; action=upload uploads current-map resources to cloud; action=status inspects "
+            "or waits for an import/upload job."
+        ),
+        selector="action",
+        targets=(
+            ("maps", Target("list_resource_sources")),
+            ("map_resources", Target("list_resource_source_items")),
+            ("cloud_resources", Target("list_cloud_resources")),
+            ("local", Target("import_local_resource", drop=("file", "files"))),
+            ("map", Target("import_resource_from_map")),
+            ("cloud", Target("import_resource_from_cloud")),
+            ("upload", Target("upload_resource_to_cloud")),
+            ("status", Target("resource_job_status")),
+        ),
+        extra=(
+            (
+                "file",
+                {
+                    "type": "string",
+                    "description": ("action=local: host file path inside file_roots to import."),
+                },
+            ),
+            (
+                "files",
+                {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "action=local: host file paths inside file_roots to import (max 20)."
+                    ),
+                },
+            ),
+        ),
+        timeout=120,
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+    ),
 )
 
 
@@ -1073,6 +1120,40 @@ def _workspace() -> Any:
     return _workspace_cache
 
 
+RESOURCE_FILE_MAX_BYTES = 64 * 1024 * 1024
+RESOURCE_CHUNK_BYTES = 256 * 1024
+RESOURCE_MAX_FILES = 20
+_RESOURCE_KIND_BY_EXT = {
+    "png": "image",
+    "jpg": "image",
+    "jpeg": "image",
+    "gif": "image",
+    "bmp": "image",
+    "tga": "image",
+    "webp": "image",
+    "fbx": "model",
+    "obj": "model",
+    "glb": "model",
+    "gltf": "model",
+    "bbmodel": "model",
+    "mp3": "audio",
+    "ogg": "audio",
+    "wav": "audio",
+    "m4a": "audio",
+    "aac": "audio",
+    "flac": "audio",
+    "mid": "audio",
+    "midi": "audio",
+    "skel": "spine",
+    "atlas": "spine",
+}
+
+
+def _detect_resource_kind(file_name: str) -> str:
+    suffix = Path(file_name).suffix.lower().lstrip(".")
+    return _RESOURCE_KIND_BY_EXT.get(suffix, "auto")
+
+
 def _json_kind(value: Any) -> str:
     if value is None:
         return "null"
@@ -1406,6 +1487,137 @@ def make_handler(facade: Facade, rm: Any, finish: Any) -> Any:
                     "content_bytes": loaded["bytes"],
                     "content_sha256": loaded["sha256"],
                 }
+
+        if facade.name == "resource" and selector == "local":
+            import base64
+            import time as _time_mod
+            import uuid
+
+            workspace = _workspace()
+            kwargs = dict(kwargs)
+            file_arg = kwargs.get("file")
+            files_arg = kwargs.get("files")
+            if file_arg is not None and files_arg is not None:
+                return _refuse(
+                    finish,
+                    rm,
+                    facade,
+                    {facade.selector: selector, **kwargs},
+                    "pass either file or files, not both",
+                )
+            if files_arg is not None:
+                if not isinstance(files_arg, (list, tuple)) or not files_arg:
+                    return _refuse(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        "files must be a non-empty array",
+                    )
+                paths = list(files_arg)
+            elif file_arg is not None:
+                paths = [file_arg]
+            else:
+                return _refuse(
+                    finish,
+                    rm,
+                    facade,
+                    {facade.selector: selector, **kwargs},
+                    "file or files is required for action=local",
+                )
+            if len(paths) > RESOURCE_MAX_FILES:
+                return _refuse(
+                    finish,
+                    rm,
+                    facade,
+                    {facade.selector: selector, **kwargs},
+                    f"too many files; max {RESOURCE_MAX_FILES}",
+                )
+            requested_kind = str(kwargs.get("asset_kind") or "auto").strip().lower()
+            uploads: list[dict[str, Any]] = []
+            for index, raw_path in enumerate(paths):
+                try:
+                    loaded = workspace.read_bytes(raw_path, limit=RESOURCE_FILE_MAX_BYTES)
+                except workspace.WorkspaceError as exc:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        exc.code,
+                        exc.message,
+                    )
+                file_name = Path(loaded["path"]).name
+                kind = requested_kind
+                if kind in {"", "auto"}:
+                    kind = _detect_resource_kind(file_name)
+                transfer_id = (
+                    f"resxfer_{int(_time_mod.time() * 1000)}_{index}_{uuid.uuid4().hex[:8]}"
+                )
+                data = loaded["data"]
+                total = max(1, (len(data) + RESOURCE_CHUNK_BYTES - 1) // RESOURCE_CHUNK_BYTES)
+                staged_path: str | None = None
+                staged_md5: str | None = None
+                for chunk_index in range(1, total + 1):
+                    start = (chunk_index - 1) * RESOURCE_CHUNK_BYTES
+                    part = data[start : start + RESOURCE_CHUNK_BYTES]
+                    envelope = await rm.send_event(
+                        "resource_transfer_chunk",
+                        {
+                            "transfer_id": transfer_id,
+                            "index": chunk_index,
+                            "total": total,
+                            "data": base64.b64encode(part).decode("ascii"),
+                            "file_name": file_name,
+                            "asset_kind": kind,
+                        },
+                        timeout=60.0,
+                        mutating=True,
+                    )
+                    if not (isinstance(envelope, dict) and envelope.get("success") is True):
+                        error = envelope.get("error") if isinstance(envelope, dict) else None
+                        error = error if isinstance(error, dict) else {}
+                        code = str(error.get("code") or "EXEC_FAILED")
+                        message = str(
+                            error.get("message")
+                            or (envelope.get("result") if isinstance(envelope, dict) else None)
+                            or "resource_transfer_chunk failed"
+                        )
+                        return _fail(
+                            finish,
+                            rm,
+                            facade,
+                            {facade.selector: selector, **kwargs},
+                            code,
+                            message,
+                        )
+                    body = envelope.get("result") if isinstance(envelope, dict) else None
+                    body = body if isinstance(body, dict) else {}
+                    if chunk_index == total:
+                        staged_path = body.get("path")
+                        staged_md5 = body.get("md5")
+                if not isinstance(staged_path, str) or not staged_path:
+                    return _fail(
+                        finish,
+                        rm,
+                        facade,
+                        {facade.selector: selector, **kwargs},
+                        "EXEC_FAILED",
+                        "chunk transfer returned no staged path",
+                    )
+                uploads.append(
+                    {
+                        "path": staged_path,
+                        "file_name": file_name,
+                        "asset_kind": kind,
+                        "size": loaded["bytes"],
+                        "md5": staged_md5,
+                    }
+                )
+            kwargs.pop("file", None)
+            kwargs.pop("files", None)
+            kwargs["uploads"] = uploads
+            file_meta = {"source_files": [upload["file_name"] for upload in uploads]}
 
         for key, value in kwargs.items():
             if value is not None and key not in entry["drop"]:

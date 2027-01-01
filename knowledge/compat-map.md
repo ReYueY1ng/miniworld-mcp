@@ -3,9 +3,9 @@
 Version: `3.3.0`.
 
 This file is the migration contract for the public MCP surface. The 3.3.0
-server advertises exactly **46** tools: 32 facades plus 14 standalone tools
+server advertises exactly **47** tools: 33 facades plus 14 standalone tools
 (12 game-backed plus the 2 host tools `workspace_file` and `asset_io`).
-Under them it keeps **97 native** plugin handlers and **68 tools bridged** from
+Under them it keeps **106 native** plugin handlers and **68 tools bridged** from
 the official Mini World MCP catalog, so the old per-operation names remain
 dispatchable through a facade. The **14** official names in the table below
 are adapter-only and never advertised; the **New name** column names the
@@ -175,7 +175,7 @@ These rules hold for every advertised tool, before, during and after a call.
 - Optional parameters are advertised by omission (`required` lists only the
   mandatory ones) instead of a `T | null` union, because the wire never
   carries `null`: an omitted argument and an explicit `null` mean the same
-  thing, and the shorter form keeps the 46-tool advertised surface within a
+  thing, and the shorter form keeps the 47-tool advertised surface within a
   workable context budget.
 - The game's own `error` object is forwarded unchanged: `code`, `message`,
   `outcome` and `retryable` survive the bridge, and the original code is also

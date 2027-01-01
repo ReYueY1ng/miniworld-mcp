@@ -4,7 +4,7 @@
 
 ## 工具面（3.3.0）
 
-3.3.0 的 `tools/list` 总计 **46 个工具**：32 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **97 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.3.0 的 `tools/list` 总计 **47 个工具**：33 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **106 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -105,7 +105,7 @@ end
 
 ---
 
-## 原生工具列表（97 个）
+## 原生工具列表（106 个）
 
 ### 1. 查询工具（5 个）
 
@@ -2033,7 +2033,7 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 
 ## 原生工具统计
 
-这张表只统计底层原生 handler，所以合计是 97。底层 handler 共 165 个（97 原生加 68 桥接）；对外 `tools/list` 暴露 46 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
+这张表只统计底层原生 handler，所以合计是 106。底层 handler 共 174 个（106 原生加 68 桥接）；对外 `tools/list` 暴露 47 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
 
 | 分类 | 工具数 |
 |------|--------|
@@ -2045,7 +2045,7 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 资源创建 | 3 |
 | 组件资源 | 2 |
 | 编辑器项目 | 3 |
-| 资源管理 | 3 |
+| 资源管理 | 12 |
 | 预设 | 4 |
 | 验证 | 1 |
 | 验收 | 1 |
@@ -2055,7 +2055,7 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 世界方块 | 13 |
 | 导入导出 | 3 |
 | 其他 | 1 |
-| **原生工具总计** | **97** |
+| **原生工具总计** | **106** |
 
 ---
 

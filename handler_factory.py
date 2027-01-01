@@ -553,7 +553,7 @@ def native_schema(td: Any, unset: Any, script_source_type: type[Enum]) -> dict[s
 
     FastMCP renders every ``Optional[T]`` parameter as
     ``anyOf: [T, null]`` plus ``default: null``. That costs roughly forty
-    characters per optional parameter on the 45-tool advertised surface, and it advertises
+    characters per optional parameter on the 47-tool advertised surface, and it advertises
     a value the transport cannot carry: ``None`` is stripped from the outbound
     payload, so ``null`` only ever means "omitted". Declaring the bare type and
     keeping the parameter out of ``required`` says the same thing in less

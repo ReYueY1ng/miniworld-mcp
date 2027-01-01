@@ -209,6 +209,35 @@ def write_text(raw: Any, content: Any) -> dict[str, Any]:
     }
 
 
+def read_bytes(raw: Any, limit: int | None = None) -> dict[str, Any]:
+    """Read a binary file inside the allowed roots (resource imports)."""
+    path = resolve_path(raw)
+    if not path.exists():
+        raise WorkspaceError("NOT_FOUND", f"file not found: {path}")
+    if not path.is_file():
+        raise WorkspaceError("INVALID_PARAMS", f"not a regular file: {path}")
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise WorkspaceError("EXEC_FAILED", f"cannot stat {path}: {exc}") from exc
+    ceiling = limit if limit is not None and limit > 0 else max_bytes()
+    if size > ceiling:
+        raise WorkspaceError(
+            "INVALID_PARAMS",
+            f"file is {size} bytes; limit is {ceiling}",
+        )
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise WorkspaceError("EXEC_FAILED", f"cannot read {path}: {exc}") from exc
+    return {
+        "path": str(path),
+        "bytes": len(data),
+        "sha256": _sha256(data),
+        "data": data,
+    }
+
+
 def read_json(raw: Any) -> dict[str, Any]:
     """Read and parse a JSON file inside the allowed roots."""
     loaded = read_text(raw)

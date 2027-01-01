@@ -1,10 +1,10 @@
 """Declarative tool definitions for the Mini World MCP server.
 
-``TOOL_DEFS`` holds the 88 native tools; each maps 1:1 to an entry in
+``TOOL_DEFS`` holds the 106 native tools; each maps 1:1 to an entry in
 ``tests/tool_snapshot.json``.  The 68 bridged tools are read verbatim from
 ``contract/official_catalog.json`` by ``load_bridged_tool_defs`` so their
 official ``inputSchema`` is the only source for their parameters.  Together
-they are 156 registered handlers behind the 45 advertised tools.  The 14
+they are 174 registered handlers behind the 47 advertised tools.  The 14
 folded official names are adapter rows in ``knowledge/compat-map.md`` and are
 never advertised.
 
@@ -196,7 +196,7 @@ def _visualcode_context_params() -> tuple[Param, ...]:
 
 
 # ---------------------------------------------------------------------------
-# TOOL_DEFS — 88 native tools, one entry per snapshot key
+# TOOL_DEFS — 106 native tools, one entry per snapshot key
 # ---------------------------------------------------------------------------
 
 TOOL_DEFS: tuple[ToolDef, ...] = (
@@ -3012,6 +3012,357 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("list", "bool", default=False, description="Only list the journal."),
         ),
         timeout=120,
+    ),
+    ToolDef(
+        name="list_resource_sources",
+        read_only=True,
+        idempotent=True,
+        event="list_resource_sources",
+        description=(
+            "List other maps available as import sources (3.0 tool maps, or the "
+            "owned map list as fallback) with per-kind resource counts."
+        ),
+        params=(
+            Param(
+                "asset_kind",
+                "str",
+                default="all",
+                description="Filter: model|image|audio|spine|material|effect|prefab|all.",
+            ),
+            Param(
+                "name_contains",
+                "str",
+                default=_UNSET,
+                description="Case-insensitive map name filter.",
+            ),
+            Param("include_counts", "bool", default=True, description="Count resources per kind."),
+            Param("limit", "int", default=100, description="Max maps to return (1-500)."),
+            Param("offset", "int", default=0, description="Zero-based result offset."),
+        ),
+        timeout=30,
+    ),
+    ToolDef(
+        name="list_resource_source_items",
+        read_only=True,
+        idempotent=True,
+        event="list_resource_source_items",
+        description=(
+            "List resources of another map for import. Filters owned, unmodified "
+            "resources by default, matching the import-from-map dialog."
+        ),
+        params=(
+            Param("owid", "int", required=True, description="Source map owid."),
+            Param(
+                "asset_kind",
+                "str",
+                default="all",
+                description="Filter: model|image|audio|spine|prefab|... or all.",
+            ),
+            Param(
+                "name_contains",
+                "str",
+                default=_UNSET,
+                description="Case-insensitive resource name filter.",
+            ),
+            Param(
+                "include_non_owner",
+                "bool",
+                default=False,
+                description="Include non-owned resources.",
+            ),
+            Param(
+                "include_modified",
+                "bool",
+                default=False,
+                description="Include locally modified resources.",
+            ),
+            Param("limit", "int", default=100, description="Max resources to return (1-500)."),
+            Param("offset", "int", default=0, description="Zero-based result offset."),
+        ),
+        timeout=60,
+    ),
+    ToolDef(
+        name="list_cloud_resources",
+        read_only=True,
+        idempotent=True,
+        event="list_cloud_resources",
+        description=(
+            "List the account's cloud resources (models, images, audio, materials, "
+            "effects, spine, packages). Pulls cloud folder data when not cached."
+        ),
+        params=(
+            Param(
+                "asset_kind",
+                "str",
+                default="all",
+                description="Filter: model|image|audio|spine|material|effect|all.",
+            ),
+            Param(
+                "name_contains", "str", default=_UNSET, description="Case-insensitive name filter."
+            ),
+            Param(
+                "refresh",
+                "bool",
+                default=False,
+                description="Re-pull cloud folder data before listing.",
+            ),
+            Param(
+                "wait_seconds", "int", default=15, description="Max seconds to wait for cloud pull."
+            ),
+            Param("limit", "int", default=100, description="Max resources to return (1-500)."),
+            Param("offset", "int", default=0, description="Zero-based result offset."),
+        ),
+        timeout=60,
+    ),
+    ToolDef(
+        name="import_local_resource",
+        read_only=False,
+        idempotent=False,
+        event="import_local_resource",
+        description=(
+            "Import staged host files into the current map (image/audio/model). "
+            "Normally called through resource action=local with file/files; uploads "
+            "each resource to cloud and adds the map resource."
+        ),
+        params=(
+            Param(
+                "uploads",
+                "list",
+                required=True,
+                description="Staged upload entries (path/file_name/asset_kind).",
+            ),
+            Param(
+                "folderIdx", "int", default=_UNSET, description="Target map resource folder index."
+            ),
+            Param("asset_kind", "str", default="auto", description="auto|image|audio|model."),
+            Param("name", "str", default=_UNSET, description="Display name (single file)."),
+            Param(
+                "name_prefix",
+                "str",
+                default=_UNSET,
+                description="Name prefix for multi-file imports.",
+            ),
+            Param("desc", "str", default="", description="Resource description."),
+            Param(
+                "texture_type",
+                "int",
+                default=_UNSET,
+                description="1=block texture (128/256), 2=cubemap (1024x512).",
+            ),
+            Param(
+                "model_type",
+                "str",
+                default=_UNSET,
+                description="fbx|obj|glb|bbmodel override for model imports.",
+            ),
+            Param(
+                "wait",
+                "bool",
+                default=True,
+                description="Wait for upload completion before returning.",
+            ),
+            Param(
+                "wait_seconds", "int", default=30, description="Max seconds to wait when wait=true."
+            ),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="import_resource_from_map",
+        read_only=False,
+        idempotent=False,
+        event="import_resource_from_map",
+        description=(
+            "Import resources from another map into the current map, expanding "
+            "dependencies through ResourceFunction:ImportFromMapV3 (falling back "
+            "to UGCMapResourceMgr:ImportFromMap)."
+        ),
+        params=(
+            Param("source_owid", "int", required=True, description="Source map owid."),
+            Param(
+                "ids",
+                "list",
+                default=_UNSET,
+                description="Resource ids from list_resource_source_items.",
+            ),
+            Param(
+                "asset_kind",
+                "str",
+                default="all",
+                description="Selection kind when ids is omitted.",
+            ),
+            Param(
+                "name_contains",
+                "str",
+                default=_UNSET,
+                description="Selection name filter when ids is omitted.",
+            ),
+            Param(
+                "folderIdx",
+                "int",
+                default=_UNSET,
+                description="Target folder index in the current map.",
+            ),
+            Param(
+                "include_dependencies",
+                "bool",
+                default=True,
+                description="Expand and import dependencies.",
+            ),
+            Param(
+                "limit",
+                "int",
+                default=100,
+                description="Max resources to select without ids (1-500).",
+            ),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="import_resource_from_cloud",
+        read_only=False,
+        idempotent=False,
+        event="import_resource_from_cloud",
+        description=(
+            "Import cloud resources into the current map through "
+            "ResourceCloudData:ImportResToMap, grouped by resource classify."
+        ),
+        params=(
+            Param(
+                "ids",
+                "list",
+                default=_UNSET,
+                description="Cloud resource ids (c_<id> or numeric server id).",
+            ),
+            Param(
+                "asset_kind",
+                "str",
+                default="all",
+                description="Selection kind when ids is omitted.",
+            ),
+            Param(
+                "name_contains",
+                "str",
+                default=_UNSET,
+                description="Selection name filter when ids is omitted.",
+            ),
+            Param(
+                "folderIdx",
+                "int",
+                default=_UNSET,
+                description="Target folder index in the current map.",
+            ),
+            Param(
+                "limit",
+                "int",
+                default=100,
+                description="Max resources to select without ids (1-500).",
+            ),
+            Param(
+                "refresh",
+                "bool",
+                default=False,
+                description="Re-pull cloud folder data before importing.",
+            ),
+            Param(
+                "wait_seconds", "int", default=15, description="Max seconds to wait for cloud pull."
+            ),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="upload_resource_to_cloud",
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        event="upload_resource_to_cloud",
+        description=(
+            "Upload current-map resources to cloud resources. Material/effect "
+            "packages use UGCMapResourceUpload:UpdateResouceListV3; local-only "
+            "resources use UGCResourceServer:UploadResource; already cloud-backed "
+            "resources are reported as already_uploaded."
+        ),
+        params=(
+            Param("ids", "list", default=_UNSET, description="Map resource ids to upload."),
+            Param(
+                "asset_kind",
+                "str",
+                default="all",
+                description="Selection kind when ids is omitted.",
+            ),
+            Param("name_contains", "str", default=_UNSET, description="Selection name filter."),
+            Param("name_prefix", "str", default=_UNSET, description="Selection name prefix."),
+            Param(
+                "modified_only",
+                "bool",
+                default=False,
+                description="Only resources flagged as modified.",
+            ),
+            Param(
+                "limit",
+                "int",
+                default=100,
+                description="Max resources to select without ids (1-500).",
+            ),
+            Param(
+                "wait",
+                "bool",
+                default=True,
+                description="Wait for upload completion before returning.",
+            ),
+            Param(
+                "wait_seconds", "int", default=30, description="Max seconds to wait when wait=true."
+            ),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="resource_job_status",
+        read_only=True,
+        idempotent=True,
+        event="resource_job_status",
+        description=(
+            "Inspect or wait for a resource import/upload job. Omit job_id to list "
+            "recent jobs; pass wait_seconds to wait for a running job."
+        ),
+        params=(
+            Param(
+                "job_id", "str", default=_UNSET, description="Job id from an import/upload call."
+            ),
+            Param(
+                "wait_seconds", "int", default=0, description="Max seconds to wait for completion."
+            ),
+            Param(
+                "limit", "int", default=20, description="Max recent jobs when job_id is omitted."
+            ),
+        ),
+        timeout=60,
+    ),
+    ToolDef(
+        name="resource_transfer_chunk",
+        read_only=False,
+        idempotent=False,
+        event="resource_transfer_chunk",
+        description=(
+            "Internal host-file transfer chunk for resource action=local. "
+            "Assembles base64 chunks into a staged game temp file."
+        ),
+        params=(
+            Param(
+                "transfer_id", "str", required=True, description="Transfer id shared by all chunks."
+            ),
+            Param("index", "int", required=True, description="1-based chunk index."),
+            Param("total", "int", required=True, description="Total chunk count."),
+            Param("data", "str", required=True, description="Base64 chunk bytes."),
+            Param("file_name", "str", default=_UNSET, description="Original host file name."),
+            Param(
+                "asset_kind",
+                "str",
+                default=_UNSET,
+                description="Detected asset kind for staging directory.",
+            ),
+        ),
+        timeout=30,
     ),
 )
 
