@@ -4,21 +4,16 @@ version = "3.3.0"
 description = "Mini World MCP plugin - bridges external AI tools to Mini World via MCP protocol"
 requires-python = ">=3.11"
 dependencies = [
-    "fastmcp==3.4.11",
-    "lupa==2.8",
-    "loguru==0.7.3",
-    "mcp==1.30.0",
-    "websockets==17.4",
-    "watchdog==6.0.0",
+  "fastmcp>=3.4.11",
+  "lupa>=2.8",
+  "loguru>=0.7.3",
+  "mcp>=1.30.0",
+  "websockets>=17.4",
+  "watchdog>=6.0.0",
 ]
 
 [dependency-groups]
-dev = [
-    "mwrc-console",
-    "pytest==9.2.0",
-    "pytest-asyncio==1.4.1",
-    "ruff==0.17.3",
-]
+dev = ["mwrc-console", "pytest>=9.2.0", "pytest-asyncio>=1.4.1", "ruff>=0.17.3"]
 
 [tool.uv.sources]
 # mwrc-console is the host package; the plugin itself only imports it through
