@@ -131,8 +131,8 @@ def test_initialize_reports_the_manifest_version(advertised: tuple[Any, list[Any
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     pyproject = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
 
-    assert manifest["version"] == "3.2.0"
-    assert pyproject["project"]["version"] == "3.2.0"
+    assert manifest["version"] == "3.3.0"
+    assert pyproject["project"]["version"] == "3.3.0"
     assert initialize.serverInfo.version == manifest["version"]
 
 

@@ -1,11 +1,11 @@
 # Mini World MCP 3.x compatibility map
 
-Version: `3.2.0`.
+Version: `3.3.0`.
 
-This file is the migration contract for the public MCP surface. The 3.2.0
-server advertises exactly **45** tools: 31 facades plus 14 standalone tools
+This file is the migration contract for the public MCP surface. The 3.3.0
+server advertises exactly **46** tools: 32 facades plus 14 standalone tools
 (12 game-backed plus the 2 host tools `workspace_file` and `asset_io`).
-Under them it keeps **88 native** plugin handlers and **68 tools bridged** from
+Under them it keeps **97 native** plugin handlers and **68 tools bridged** from
 the official Mini World MCP catalog, so the old per-operation names remain
 dispatchable through a facade. The **14** official names in the table below
 are adapter-only and never advertised; the **New name** column names the
@@ -77,7 +77,8 @@ only its parameters.
 | Assets/components | `create_asset` / `create_component` | `kind` = skybox, filter, emitter, material, effect / script, trigger |
 | Presets/resources | `preset` | `action` = list, get, create, batch, asset |
 | Live UI control | `fgui` | `action` = session, snapshot, find, hit, act, wait, shot, events, screen, probe, key |
-| World blocks | `world_block` | `action` = get, set, destroy, fill |
+| World blocks (read) | `world_block` | `action` = get, region, find, catalog, icon |
+| World blocks (edit) | `world_edit` | `action` = set, fill, replace, clear, clone, apply, undo, status |
 
 ## Behavior: business failures stay results, transport failures are errors
 
@@ -118,7 +119,7 @@ and `default_error_code` is the code used when no more specific one applies.
 
 ```json
 {
-  "version": "3.2.0",
+  "version": "3.3.0",
   "behavior_change": {
     "business_failure": {"success": false, "isError": false},
     "transport_failure": {"success": false, "isError": true},
@@ -174,14 +175,15 @@ These rules hold for every advertised tool, before, during and after a call.
 - Optional parameters are advertised by omission (`required` lists only the
   mandatory ones) instead of a `T | null` union, because the wire never
   carries `null`: an omitted argument and an explicit `null` mean the same
-  thing, and the shorter form keeps the 45-tool advertised surface within a
+  thing, and the shorter form keeps the 46-tool advertised surface within a
   workable context budget.
 - The game's own `error` object is forwarded unchanged: `code`, `message`,
   `outcome` and `retryable` survive the bridge, and the original code is also
   kept in `upstream_code`.
 - Destructive operations require `confirm: true`: `delete_asset` for every
-  kind, `world_block` destroy/fill (and `set` with `block_id=0`), plus guarded
-  `fgui` actions (guarded words and dangerous invoke methods).
+  kind, plus guarded `fgui` actions (guarded words and dangerous invoke
+  methods). Block edits take no `confirm`: they snapshot their cells for
+  `world_edit(action="undo")` instead.
 - `status` with `detail="world"` returns `owid`; `ping` reports the game
   client's `os.time()`.
 - `node_component` with `action="set"` on a `SceneDataArray` property is

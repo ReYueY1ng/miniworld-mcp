@@ -65,7 +65,9 @@ MODULE_ORDER = [
     "20_tools_visualcode.lua",
     "21_tool_contract.lua",
     "21_bridge_dispatch.lua",
+    "22_block_core.lua",
     "22_tools_world_block.lua",
+    "23_tools_world_edit.lua",
 ]
 
 HEADER = """\

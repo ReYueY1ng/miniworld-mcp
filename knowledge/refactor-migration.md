@@ -1,10 +1,10 @@
 # miniworld-mcp 2.0 迁移说明
 
-本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程，2.1.0 的参数对齐见「2.1.0 变更」，3.0.0 的门面合并见「3.0.0 变更」，3.1.0 的表面修复与安全加固见「3.1.0 变更」，3.2.0 的错误语义与大结果收敛见「3.2.0 变更」。完整的工具面兼容契约见 `knowledge/compat-map.md`。
+本文档记录 2.0.0 相对旧版 MCP 协议的破坏性变更、架构变化和开发流程，2.1.0 的参数对齐见「2.1.0 变更」，3.0.0 的门面合并见「3.0.0 变更」，3.1.0 的表面修复与安全加固见「3.1.0 变更」，3.2.0 的错误语义与大结果收敛见「3.2.0 变更」，3.3.0 的方块工具重写见「3.3.0 变更」。完整的工具面兼容契约见 `knowledge/compat-map.md`。
 
 ## 2.0 工具面
 
-3.0.0 的 `tools/list` 总计 **45 个工具**：31 个门面加 14 个独立工具（含 2 个宿主侧文件工具）。底层仍注册 **88 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目），由 `merged_tools.py` 按选择器转发。
+3.0.0 的 `tools/list` 总计 **46 个工具**：32 个门面加 14 个独立工具（含 2 个宿主侧文件工具）。底层仍注册 **97 个原生工具**（`tool_defs.TOOL_DEFS`）和 **68 个桥接工具**（`contract/official_catalog.json` 中 `surface == "bridged"` 的条目），由 `merged_tools.py` 按选择器转发。
 
 另有 **14 个官方名**折叠成适配行。它们保留在兼容映射里，但不会出现在 `tools/list`，调用方需要按 `knowledge/compat-map.md` 换成对应的原生工具。
 
@@ -141,7 +141,7 @@ bash tools/check.sh
 
 ## 工具数量口径
 
-`mcp_tools_design.md` 里的分类统计只统计底层原生 handler，所以合计是 88。底层 handler 面是 156，等于 88 个原生工具加 68 个桥接工具；对外 `tools/list` 是 45 个门面/独立工具（含 2 个宿主侧工具）。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。
+`mcp_tools_design.md` 里的分类统计只统计底层原生 handler，所以合计是 97。底层 handler 面是 165，等于 97 个原生工具加 68 个桥接工具；对外 `tools/list` 是 46 个门面/独立工具（含 2 个宿主侧工具）。任何地方要写总数，都以 registry 为准，不再维护第二套手写数字。
 
 ## 2.1.0 变更
 
@@ -152,6 +152,27 @@ bash tools/check.sh
 - `attach_to_world` 与 `template` 通过 `M.official_tool` 委托官方模块，
   官方模块缺失时返回 `TOOL_UNAVAILABLE`。
 - 版本号同步到 `manifest.json`、`pyproject.toml` 与 `uv.lock`。
+
+## 3.3.0 变更
+
+方块工具重写，**破坏性**：
+
+- `world_block` 从「读+写」收窄为只读门面：`action=get|region|find|catalog|icon`。
+  新增区域读取（palette/heightmap/grid）、按 id 找位置、方块目录（含描述与 icon key）
+  与方块图标/形状查询。
+- 新增写入门面 `world_edit`：`action=set|fill|replace|clear|clone|apply|undo|status`。
+  旧的 `world_block(action=set|destroy|fill)` 调用不再有效：`set`/`fill` 改到 `world_edit`，
+  `destroy` 并入 `clear`。
+- 去掉 `confirm`：所有方块写操作都不再要求 `confirm=true`，旧调用里多余的 `confirm`
+  参数会被门面的 unknown-parameter 检查拒绝。
+- 写入路径可选：`path=native`（默认，`CurWorld` 当帧写）、`area`（`AreaManager`
+  区域批量，晚帧生效，用 `settled` 回报回读结果）、`service`（UGC 框架过滤）、
+  `auto`（超过 4096 格选 area）。
+- 新增撤销：`world_edit(action=undo)`，写前快照进日志（8 步 / 262144 格上限），
+  `snapshot=false` 可关闭；不再提供手动 save（区块由游戏保存）。
+- 新增切片任务：大范围写按 `slice_ms`/`max_cells` 分段，`pending` 回 `job_id`，
+  `world_edit(action=status)` 推进，批大小按实测耗时自适应，进度写游戏内提示。
+- 工具面计数：46 个工具（32 门面 + 14 独立）、97 原生 + 68 桥接共 165 handler。
 
 ## 3.2.0 变更
 
@@ -183,7 +204,7 @@ bash tools/check.sh
   必填参数清单。
 - 14 个官方折叠名现在可调用：Lua 分发注册别名（`array_*` 注入对应
   `action`），MCP 中间件把旧名改写为门面/独立工具；`tools/list` 仍只有
-  45 个工具。
+  46 个工具。
 - 安全：`MINIWORLD_MCP_TOKEN` 启用 Bearer 鉴权（旧名 `MWRC_MCP_TOKEN` 兼容）；Host/Origin 防护默认开启；
   非回环绑定无 token 时拒绝启动。`exec_lua mode=global` 默认关闭，需
   `MINIWORLD_MCP_ALLOW_GLOBAL_EXEC=1`（旧名 `MWRC_MCP_ALLOW_GLOBAL_EXEC` 兼容）且 `confirm=true`，注解改为
@@ -199,8 +220,8 @@ bash tools/check.sh
 
 ## 3.0.0 变更
 
-- `tools/list` 从 120 个逐操作工具收窄为 45 个：31 个门面加 14 个独立工具（含 2 个宿主侧工具）。
-  底层 88 原生与 68 桥接 handler 仍注册在游戏内，由门面按
+- `tools/list` 从 120 个逐操作工具收窄为 46 个：32 个门面加 14 个独立工具（含 2 个宿主侧工具）。
+  底层 97 原生与 68 桥接 handler 仍注册在游戏内，由门面按
   `action`/`kind`/`section`/`target`/`source`/`detail`/`domain`/`mode` 转发。
 - 旧工具名不再出现在 `tools/list`；门面映射见 `knowledge/compat-map.md` 的
   Facade map。门面按目标 schema 校验必填与未知参数，并在成功结果回显

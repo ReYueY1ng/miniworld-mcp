@@ -213,9 +213,9 @@ Details: `knowledge/ui-agent/`, served over MCP as
 
 ## Tool surface
 
-The live registry advertises **45 tools**. Under them sit the same
-**88 native** plugin handlers plus **68 tools bridged** from the official Mini
-World MCP catalog; those 156 handlers remain registered in the game for
+The live registry advertises **46 tools**. Under them sit the same
+**97 native** plugin handlers plus **68 tools bridged** from the official Mini
+World MCP catalog; those 165 handlers remain registered in the game for
 dispatch, while an MCP client sees one facade per entity and lifecycle, plus
 two host-side tools (`workspace_file`, `asset_io`). No name is registered twice.
 The 14 folded official names are never advertised, but a call using the old name
@@ -224,12 +224,12 @@ is routed to its replacement (for example
 keep working.
 
 The counts come from the registry itself: `tool_defs.py` defines `TOOL_DEFS`
-(88) and `BRIDGED_TOOL_DEFS` (68, loaded from
-`contract/official_catalog.json`); `merged_tools.py` defines the 31 facades and
+(97) and `BRIDGED_TOOL_DEFS` (68, loaded from
+`contract/official_catalog.json`); `merged_tools.py` defines the 32 facades and
 the retired names; `host_tools.py` defines the 2 host tools.
-`tests/test_contract.py` asserts the 156-handler union,
+`tests/test_contract.py` asserts the 165-handler union,
 `tests/test_surface_completeness.py` and `tests/test_tool_snapshot.py` assert
-the 45-tool advertised surface.
+the 46-tool advertised surface.
 
 A facade takes a selector (`action`, `kind`, `section`, `target`, `source`,
 `detail`, `domain` or `mode`) and forwards only that target's parameters. The
@@ -255,16 +255,25 @@ operation ran. Examples:
   edits a 3.0 component trigger graph, previews or saves its generated `Component` Lua,
   validates references and rebuilds the open editor page after each change; the legacy
   2.0 lane is rejected
-- `world_block(action=get|set|destroy|fill, ...)` reads and edits map blocks in the
-  current world (`destroy`/`fill` and `block_id=0` require `confirm=true`; `fill`
-  is capped by `max_blocks`)
+- `world_block(action=get|region|find|catalog|icon, ...)` reads map blocks in the
+  current world: one block, a region palette/heightmap/symbol grid, block-id
+  positions, the block catalog with descriptions and icon keys, or one block's
+  icon and shape metadata (read-only)
+- `world_edit(action=set|fill|replace|clear|clone|apply|undo|status, ...)` writes map
+  blocks. `path=native` (default) applies on this frame through `CurWorld`, `path=area`
+  uses the `AreaManager` batch call (lands a frame later and reports `settled`),
+  `path=service` goes through the UGC framework filter, `path=auto` picks per volume.
+  Large edits are resumable slices (`pending` + `job_id` advanced by `status`) with
+  adaptive pacing and in-game progress, and every write snapshots its cells so
+  `undo` can restore them; the game saves chunks itself, so there is no save action
 - `validate(target=...)` and `accept(target=...)`
 - `exec_lua(mode=ugc|global, ...)`
 
 The surface covers prefab, node, component, reference, resource and preset
 editing; static validation and batch acceptance; UI projects and nodes; AI
 behaviour trees, skills and timelines; 3.0 VisualCode component triggers; world block
-read/write (get, set, destroy, fill); blueprints,
+read/write (get, region, find, catalog, icon, set, fill, replace, clear, clone, apply,
+undo, status); blueprints,
 debug logs, variables and editor/world state queries. Tools with no natural
 family stay standalone:
 `ping`, `list_prefabs`, `list_resources`, `get_prefab_tree`,
@@ -382,7 +391,7 @@ manual acceptance steps, not part of `tools/check.sh`.
 - [ ] `/pm load miniworld-mcp` logs `MCP server running on 127.0.0.1:11460`,
       and `/cpm load miniworld-mcp` sends the client bundle to the game.
 - [ ] An MCP client connected to `http://127.0.0.1:11460/mcp` sees exactly
-      45 tools in `tools/list`.
+      46 tools in `tools/list`.
 - [ ] Call `status` with `detail="world"`; it returns the current player and
       world context. `status` with `detail="bridge"` returns the bridge/session
       state.

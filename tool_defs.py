@@ -2574,7 +2574,7 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
             Param("from_id", "int", default=1, description="Editor entry source id."),
         ),
     ),
-    # ── world blocks (map block read/write) ────────────────────────────────
+    # ── world blocks: read side (world_block facade) ────────────────────────
     ToolDef(
         name="get_block",
         read_only=True,
@@ -2583,8 +2583,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         open_world=False,
         event="get_block",
         description=(
-            "Read the block at one block coordinate in the current world: id, "
-            "definition name, data and the solid/liquid/air flags."
+            "Read one block: id, definition name and description, data, the "
+            "solid/liquid/air flags, whether scripts may place it, and the "
+            "column top height."
         ),
         params=(
             Param("x", "int", required=True, description="Block X coordinate."),
@@ -2594,6 +2595,138 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         timeout=10,
     ),
     ToolDef(
+        name="read_block_region",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="read_block_region",
+        description=(
+            "Read a box of blocks without one call per cell. view=summary|palette "
+            "returns per-block-id counts (via the AreaManager counter when that "
+            "binding exists, otherwise a sampled scan whose stride is reported); "
+            "view=heightmap returns the top height per column; view=grid returns "
+            "symbol layers plus a legend. scan_complete/cursor report the part of "
+            "the box that was actually read."
+        ),
+        params=(
+            Param("x1", "int", required=True, description="First corner X."),
+            Param("y1", "int", required=True, description="First corner Y."),
+            Param("z1", "int", required=True, description="First corner Z."),
+            Param("x2", "int", required=True, description="Second corner X."),
+            Param("y2", "int", required=True, description="Second corner Y."),
+            Param("z2", "int", required=True, description="Second corner Z."),
+            Param(
+                "view",
+                "str",
+                default="summary",
+                description="summary|palette|heightmap|grid.",
+            ),
+            Param(
+                "limit",
+                "int",
+                default=_UNSET,
+                description="Cells read in this call (default 4096, max 262144).",
+            ),
+            Param(
+                "ids",
+                "list",
+                default=_UNSET,
+                description="Only report these block ids.",
+            ),
+            Param(
+                "cursor",
+                "int",
+                default=_UNSET,
+                description="Resume offset returned by the previous call.",
+            ),
+        ),
+        timeout=30,
+    ),
+    ToolDef(
+        name="find_blocks",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="find_blocks",
+        description=(
+            "Find positions of the given block ids inside a box. Scans up to "
+            "max_scan cells and returns up to limit positions plus the cursor to "
+            "resume from."
+        ),
+        params=(
+            Param("x1", "int", required=True, description="First corner X."),
+            Param("y1", "int", required=True, description="First corner Y."),
+            Param("z1", "int", required=True, description="First corner Z."),
+            Param("x2", "int", required=True, description="Second corner X."),
+            Param("y2", "int", required=True, description="Second corner Y."),
+            Param("z2", "int", required=True, description="Second corner Z."),
+            Param("ids", "list", required=True, description="Block ids to look for."),
+            Param("limit", "int", default=_UNSET, description="Max positions (default 256)."),
+            Param(
+                "max_scan",
+                "int",
+                default=_UNSET,
+                description="Cells scanned in this call (default 65536).",
+            ),
+            Param(
+                "cursor",
+                "int",
+                default=_UNSET,
+                description="Resume offset returned by the previous call.",
+            ),
+        ),
+        timeout=30,
+    ),
+    ToolDef(
+        name="list_blocks",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="list_blocks",
+        description=(
+            "Search the block catalog: id, name, description, icon key, "
+            "script_usable, two_size, multi_grids, size, trigger_type and "
+            "item_group. Paged with offset/limit."
+        ),
+        params=(
+            Param(
+                "query",
+                "str",
+                default=_UNSET,
+                description="Substring of the name/description, or an exact id.",
+            ),
+            Param("offset", "int", default=0, description="Paging offset."),
+            Param("limit", "int", default=50, description="Page size (max 200)."),
+            Param(
+                "script_only",
+                "bool",
+                default=False,
+                description="Only blocks scripts may place.",
+            ),
+        ),
+        timeout=30,
+    ),
+    ToolDef(
+        name="get_block_icon",
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+        event="get_block_icon",
+        description=(
+            "Describe a block's appearance and shape: name, description, the UI "
+            "icon key, two_size/multi_grids/size/mesh_type. The client exposes "
+            "icons as UI keys, not decodable PNG bytes, and the response says so "
+            "in image_note."
+        ),
+        params=(Param("block_id", "any", required=True, description="Block id."),),
+        timeout=10,
+    ),
+    # ── world blocks: write side (world_edit facade) ────────────────────────
+    ToolDef(
         name="set_block",
         read_only=False,
         destructive=True,
@@ -2601,10 +2734,9 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         open_world=False,
         event="set_block",
         description=(
-            "Set one block in the current world by block coordinate. block_id is a "
-            "block id (or a custom block asset id string); block_id=0 clears the cell "
-            "and requires confirm=true. Applies immediately; not recorded on the "
-            "editor undo stack."
+            "Write one block. path=auto|native|area|service; native (default) "
+            "applies on this frame through CurWorld. block_id=0 clears the cell. "
+            "Returns the previous block and whether the write verified."
         ),
         params=(
             Param("x", "int", required=True, description="Block X coordinate."),
@@ -2614,40 +2746,24 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "block_id",
                 "any",
                 required=True,
-                description="Block id (integer, or custom block asset id string); 0 clears.",
+                description="Block id (integer) or custom block asset id string; 0 clears.",
             ),
             Param("data", "int", default=0, description="Block data/state value."),
             Param(
-                "confirm",
-                "bool",
-                default=False,
-                description="Required for destroy/fill and for set with block_id=0.",
+                "path",
+                "str",
+                default="auto",
+                description="auto|native|area|service (see the facade description).",
             ),
-        ),
-    ),
-    ToolDef(
-        name="destroy_block",
-        read_only=False,
-        destructive=True,
-        idempotent=True,
-        open_world=False,
-        event="destroy_block",
-        description=(
-            "Remove the block at one block coordinate in the current world, "
-            "optionally dropping its item. Requires confirm=true."
-        ),
-        params=(
-            Param("x", "int", required=True, description="Block X coordinate."),
-            Param("y", "int", required=True, description="Block Y coordinate."),
-            Param("z", "int", required=True, description="Block Z coordinate."),
-            Param("drop", "bool", default=False, description="Drop the block item."),
+            Param("drop", "bool", default=False, description="Drop the block item when clearing."),
             Param(
-                "confirm",
+                "snapshot",
                 "bool",
-                default=False,
-                description="Required for destroy/fill and for set with block_id=0.",
+                default=True,
+                description="Record the previous cells so undo can restore them.",
             ),
         ),
+        timeout=30,
     ),
     ToolDef(
         name="fill_blocks",
@@ -2657,9 +2773,10 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         open_world=False,
         event="fill_blocks",
         description=(
-            "Fill an inclusive axis-aligned box of blocks in the current world with "
-            "one block id (block_id=0 clears the box). Requires confirm=true; the "
-            "box is capped by max_blocks (default 4096, hard ceiling 16384)."
+            "Fill an inclusive box with one block id (0 clears). mode=replace "
+            "writes every cell; mode=keep only fills air. Large boxes run as "
+            "resumable slices: a response with pending=true carries a job_id that "
+            "world_edit(action=status) advances."
         ),
         params=(
             Param("x1", "int", required=True, description="First corner X."),
@@ -2672,23 +2789,229 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
                 "block_id",
                 "any",
                 required=True,
-                description="Block id (integer, or custom block asset id string); 0 clears.",
+                description="Block id (integer) or custom block asset id string; 0 clears.",
             ),
             Param("data", "int", default=0, description="Block data/state value."),
+            Param("mode", "str", default="replace", description="replace|keep."),
             Param(
-                "max_blocks",
-                "int",
-                default=4096,
-                description="Volume cap for this call (1-16384).",
+                "path",
+                "str",
+                default="auto",
+                description="auto|native|area|service.",
+            ),
+            Param("drop", "bool", default=False, description="Drop items when block_id=0."),
+            Param(
+                "snapshot",
+                "bool",
+                default=True,
+                description="Record previous cells for undo (skipped above the journal cap).",
             ),
             Param(
-                "confirm",
+                "max_cells",
+                "int",
+                default=_UNSET,
+                description="Cells per slice; the first batch size before adaptation.",
+            ),
+            Param(
+                "slice_ms",
+                "int",
+                default=_UNSET,
+                description="Milliseconds this call may spend writing (default 8).",
+            ),
+            Param(
+                "show_progress",
                 "bool",
-                default=False,
-                description="Required for destroy/fill and for set with block_id=0.",
+                default=True,
+                description="Publish slice progress to the in-game overlay/log.",
             ),
         ),
-        timeout=60,
+        timeout=120,
+    ),
+    ToolDef(
+        name="replace_blocks",
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="replace_blocks",
+        description=(
+            "Replace blocks matching one or more source ids inside a box with a "
+            "single destination id. in_air controls whether air cells count as a "
+            "source. Slicing and progress behave like fill_blocks."
+        ),
+        params=(
+            Param("x1", "int", required=True, description="First corner X."),
+            Param("y1", "int", required=True, description="First corner Y."),
+            Param("z1", "int", required=True, description="First corner Z."),
+            Param("x2", "int", required=True, description="Second corner X."),
+            Param("y2", "int", required=True, description="Second corner Y."),
+            Param("z2", "int", required=True, description="Second corner Z."),
+            Param("block_id", "any", required=True, description="Replacement block id."),
+            Param("data", "int", default=0, description="Block data/state value."),
+            Param("ids", "list", default=_UNSET, description="Source block ids."),
+            Param(
+                "src_id",
+                "any",
+                default=_UNSET,
+                description="Single source id when ids is omitted.",
+            ),
+            Param(
+                "in_air",
+                "bool",
+                default=True,
+                description="Treat air as a replaceable source.",
+            ),
+            Param("path", "str", default="auto", description="auto|native|area|service."),
+            Param("snapshot", "bool", default=True, description="Record previous cells for undo."),
+            Param("max_cells", "int", default=_UNSET, description="Cells per slice."),
+            Param(
+                "slice_ms", "int", default=_UNSET, description="Milliseconds per call (default 8)."
+            ),
+            Param("show_progress", "bool", default=True, description="Publish slice progress."),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="clear_blocks",
+        read_only=False,
+        destructive=True,
+        idempotent=True,
+        open_world=False,
+        event="clear_blocks",
+        description=(
+            "Remove blocks inside a box, optionally limited to the given ids. "
+            "drop=true spawns the block items. Same slicing and progress as "
+            "fill_blocks."
+        ),
+        params=(
+            Param("x1", "int", required=True, description="First corner X."),
+            Param("y1", "int", required=True, description="First corner Y."),
+            Param("z1", "int", required=True, description="First corner Z."),
+            Param("x2", "int", required=True, description="Second corner X."),
+            Param("y2", "int", required=True, description="Second corner Y."),
+            Param("z2", "int", required=True, description="Second corner Z."),
+            Param("ids", "list", default=_UNSET, description="Only clear these block ids."),
+            Param("drop", "bool", default=False, description="Spawn the removed block items."),
+            Param(
+                "trigger_events",
+                "bool",
+                default=False,
+                description="Fire block trigger events for the area path.",
+            ),
+            Param("path", "str", default="auto", description="auto|native|area|service."),
+            Param("snapshot", "bool", default=True, description="Record previous cells for undo."),
+            Param("max_cells", "int", default=_UNSET, description="Cells per slice."),
+            Param(
+                "slice_ms", "int", default=_UNSET, description="Milliseconds per call (default 8)."
+            ),
+            Param("show_progress", "bool", default=True, description="Publish slice progress."),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="clone_blocks",
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="clone_blocks",
+        description=(
+            "Copy a box to a destination origin (dest_x/y/z). clear_source=true "
+            "turns the copy into a move. The destination box is snapshotted for "
+            "undo before the write."
+        ),
+        params=(
+            Param("x1", "int", required=True, description="First corner X."),
+            Param("y1", "int", required=True, description="First corner Y."),
+            Param("z1", "int", required=True, description="First corner Z."),
+            Param("x2", "int", required=True, description="Second corner X."),
+            Param("y2", "int", required=True, description="Second corner Y."),
+            Param("z2", "int", required=True, description="Second corner Z."),
+            Param("dest_x", "int", required=True, description="Destination origin X."),
+            Param("dest_y", "int", required=True, description="Destination origin Y."),
+            Param("dest_z", "int", required=True, description="Destination origin Z."),
+            Param(
+                "clear_source",
+                "bool",
+                default=False,
+                description="Clear the source box afterwards (move).",
+            ),
+            Param("path", "str", default="auto", description="auto|native|area|service."),
+            Param("snapshot", "bool", default=True, description="Record the destination for undo."),
+            Param("max_cells", "int", default=_UNSET, description="Cells per slice."),
+            Param(
+                "slice_ms", "int", default=_UNSET, description="Milliseconds per call (default 8)."
+            ),
+            Param("show_progress", "bool", default=True, description="Publish slice progress."),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="apply_block_ops",
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="apply_block_ops",
+        description=(
+            "Apply 1-256 rectangle operations in one call. Each op is "
+            "{op: set|fill|replace|clear, ...}: set takes x/y/z, fill/clear take "
+            "x1..z2, replace adds ids or src_id. dry_run reports the volume "
+            "without writing; the batch is snapshotted for one undo entry."
+        ),
+        params=(
+            Param(
+                "ops",
+                "list",
+                required=True,
+                description="Rectangle operations, max 256.",
+            ),
+            Param("dry_run", "bool", default=False, description="Report without writing."),
+            Param("snapshot", "bool", default=True, description="Record previous cells for undo."),
+            Param("max_cells", "int", default=_UNSET, description="Cells per slice."),
+            Param(
+                "slice_ms", "int", default=_UNSET, description="Milliseconds per call (default 8)."
+            ),
+            Param("show_progress", "bool", default=True, description="Publish slice progress."),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="block_edit_status",
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="block_edit_status",
+        description=(
+            "Advance or inspect a sliced block edit. Omit job_id to list active "
+            "jobs; pass job_id to run the next slice (the batch size adapts to the "
+            "measured cost); cancel=true stops it."
+        ),
+        params=(
+            Param("job_id", "str", default=_UNSET, description="Job returned by a pending edit."),
+            Param("cancel", "bool", default=False, description="Stop the job."),
+            Param("slice_ms", "int", default=_UNSET, description="Milliseconds for this slice."),
+        ),
+        timeout=120,
+    ),
+    ToolDef(
+        name="undo_block_edits",
+        read_only=False,
+        destructive=True,
+        idempotent=False,
+        open_world=False,
+        event="undo_block_edits",
+        description=(
+            "Restore the newest journaled block edits (default 1 step, up to 8) "
+            "or list the journal with list=true. Every write snapshots its cells "
+            "unless snapshot=false was passed."
+        ),
+        params=(
+            Param("steps", "int", default=1, description="How many edits to restore."),
+            Param("list", "bool", default=False, description="Only list the journal."),
+        ),
+        timeout=120,
     ),
 )
 

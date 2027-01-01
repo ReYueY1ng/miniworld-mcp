@@ -105,6 +105,9 @@ def test_only_genuinely_untyped_properties_stay_untyped() -> None:
         ("ai_blackboard", "default_value"),
         ("fgui", "data"),
         ("visualcode", "value"),
+        ("world_block", "block_id"),
+        ("world_edit", "block_id"),
+        ("world_edit", "src_id"),
     }
 
 

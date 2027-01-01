@@ -2,9 +2,9 @@
 
 本文档描述 miniworld-mcp 服务器的集成工具设计。
 
-## 工具面（3.2.0）
+## 工具面（3.3.0）
 
-3.2.0 的 `tools/list` 总计 **45 个工具**：31 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **88 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
+3.3.0 的 `tools/list` 总计 **46 个工具**：32 个 action/kind 门面加 14 个独立工具（含 2 个宿主侧文件工具 `workspace_file`、`asset_io`）。底层仍注册 **97 个原生工具** 和 **68 个桥接工具**，桥接工具的 schema 来自 `contract/official_catalog.json`，由 `src/lua/21_tool_contract.lua` 承载，`src/lua/21_bridge_dispatch.lua` 负责分发。另有 **14 个官方名**折叠成适配行，不出现在 `tools/list`，映射见 `knowledge/compat-map.md`。本文以下按底层 handler 说明参数；对外调用方应使用 `merged_tools.py` 的门面与选择器。
 
 ## 架构
 
@@ -105,7 +105,7 @@ end
 
 ---
 
-## 原生工具列表（88 个）
+## 原生工具列表（97 个）
 
 ### 1. 查询工具（5 个）
 
@@ -1991,32 +1991,49 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
   `VisualCodeCmdAddBlock` 一致。
 - 编辑页打开时用 `RESET_WORKSPACE` + `forceBlockId` 重建；返回 `refreshed`/`refresh_error`。
 
-### 18. 世界方块工具（4 个）
+### 18. 世界方块工具（13 个）
 
-门面 `world_block` 用 `action` 选择下列 handler；它们读写**当前世界**（场景编辑器里打开的地图，或正在运行的游戏）的方块，与 prefab 节点无关。
+方块面拆成两个门面：**只读**的 `world_block` 和**写入**的 `world_edit`，读写都是**当前世界**（场景编辑器里打开的地图，或正在运行的游戏）的方块，与 prefab 节点无关。
+
+**读门面 `world_block`：**
 
 | action | handler | 作用 |
 |--------|---------|------|
-| `get` | `get_block` | 读一个方块的 id、定义名、data 和 solid/liquid/air 标记 |
-| `set` | `set_block` | 写一个方块；`block_id=0` 清空该格并需要 `confirm=true` |
-| `destroy` | `destroy_block` | 删除一个方块（可 `drop=true` 掉落物品），需要 `confirm=true` |
-| `fill` | `fill_blocks` | 用同一个方块填满闭区间长方体；`block_id=0` 清空；需要 `confirm=true` |
+| `get` | `get_block` | 单格读：id、定义名、描述、data、solid/liquid/air、脚本可用性、该列地表高度 |
+| `region` | `read_block_region` | 区域读：`view=summary\|palette\|heightmap\|grid`；palette 优先走 `AreaManager:GetBlockIds/GetBlockNum`，否则按 stride 抽样并回报 `step`/`scan_complete` |
+| `find` | `find_blocks` | 在盒内找指定 id 的位置，`limit`/`max_scan`/`cursor` 分页 |
+| `catalog` | `list_blocks` | 方块目录：id、名字、描述、icon key、`script_usable`、两格/多格标记、尺寸、`trigger_type`，`offset`/`limit` 分页 |
+| `icon` | `get_block_icon` | 返回 icon key 与形状字段（two_size/multi_grids/size/mesh_type） |
+
+**写门面 `world_edit`：**
+
+| action | handler | 作用 |
+|--------|---------|------|
+| `set` | `set_block` | 单格写，回 `previous` 与 `verified`；`block_id=0` 清格 |
+| `fill` | `fill_blocks` | 盒填充；`mode=replace\|keep`（keep 只填空气）；`block_id=0` 清空 |
+| `replace` | `replace_blocks` | 把盒内 `ids`（或 `src_id`）换成 `block_id` |
+| `clear` | `clear_blocks` | 清空盒内方块，可按 `ids` 过滤，`drop=true` 掉落 |
+| `clone` | `clone_blocks` | 盒复制到 `dest_x/y/z`，`clear_source=true` 变成移动 |
+| `apply` | `apply_block_ops` | 1–256 个矩形 op（`set\|fill\|replace\|clear`）一次下发，`dry_run` 只估算体积 |
+| `undo` | `undo_block_edits` | 回滚最近 N 次编辑（默认 1，最多 8），`list=true` 只列日志 |
+| `status` | `block_edit_status` | 推进/查看切片任务；省略 `job_id` 列出活跃任务，`cancel=true` 停止 |
 
 **参数要点：**
 
-- `x/y/z`、`x1..z2`：方块坐标（世界坐标除以 `BLOCK_SIZE` 后向下取整）；`fill` 的两个角点任意顺序，内部会归一化。
-- `block_id`：整数方块 id，或 `get` 对自定义方块返回的 asset id 字符串。
-- `fill` 的体积上限由 `max_blocks` 给出（默认 4096，硬上限 16384）；超出返回 `INVALID_PARAMS`，调用方应拆分区域。
+- `x/y/z`、`x1..z2`：方块坐标（世界坐标除以 `BLOCK_SIZE` 后向下取整）；两个角点任意顺序，内部会归一化。
+- `block_id`：整数方块 id，或自定义方块的 asset id 字符串；**不接收语义名**。
+- `path=auto|native|area|service`：`native`（默认）直接走 `CurWorld`，当帧生效；`area` 走 `AreaManager` 的区域批量调用，会晚一帧或更多帧生效，因此响应里用 `settled` 回报回读校验结果；`service` 走 UGC 框架服务（受 `CheckItemScriptUse` 限制，用于自定义 asset id 与两格方块）；`auto` 在体积超过 4096 格时选 `area`，否则 `native`。
+- `max_cells`/`slice_ms`/`show_progress`：写操作按切片执行，每次调用最多花 `slice_ms`（默认 8ms）或 `max_cells` 格；没做完就返回 `pending=true` 与 `job_id`，由 `status` 继续推进。切片大小按实测每格耗时自适应，进度写到 GRoot 文本（拿不到就退回 MWRC 控制台标签）。
+- `snapshot`：默认开，写前把受影响格快照进撤销日志（上限 8 步、262144 格）；超出预算时响应标 `undoable=false` 并给出原因。
 
-**写入路径：** 优先用 UGC 框架服务 `Service.Block:SetBlockAll/DestroyBlock(x, y, z, ..., worldId, true)`（与编辑器自带的 AI 建造执行器相同，负责两格方块、脚本可用性检查与 `WorldArchiveMgr:OnBlockChangedByManual()` 通知）；框架服务不可用时退回 `CurWorld` 的 `setBlockAll(..., 3)` / `setBlockEx` / `destroyBlockEx`，并手动补通知。
+**写入路径：** 默认 `native`：两格方块走 `CurWorld:setBlockEx`，其余 `CurWorld:setBlockAll(..., 3)`（flags 1|2 = 通知 + 标脏），删除走 `destroyBlockEx`；写完用 `CurWorld:markBlockForUpdate(WCoord, WCoord, true)` 标脏矩形。`area` 走 `AreaManager:FillAreaRangeByBlock / ReplaceAreaRangeBlock / ClearAllBlockAreaRange / DestroyBlockAreaRange / CopyAllBlockAreaRangeToArea`。`service` 走 `Service.Block:SetBlockAll/DestroyBlock(..., worldId, true)`，负责脚本可用性检查与 `WorldArchiveMgr:OnBlockChangedByManual()` 通知。
 
-**副作用：** 修改立即生效，不进编辑器撤销栈；需要界面刷新或落盘时按编辑器常规操作保存/退出。
-
+**副作用：** 修改不进编辑器撤销栈，回滚靠 `world_edit(action=undo)`；区块由游戏自己保存，不提供手动 save。
 ---
 
 ## 原生工具统计
 
-这张表只统计底层原生 handler，所以合计是 88。底层 handler 共 156 个（88 原生加 68 桥接）；对外 `tools/list` 暴露 45 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
+这张表只统计底层原生 handler，所以合计是 97。底层 handler 共 165 个（97 原生加 68 桥接）；对外 `tools/list` 暴露 46 个门面/独立工具。桥接工具按官方目录分组，不进入这张表。
 
 | 分类 | 工具数 |
 |------|--------|
@@ -2035,10 +2052,10 @@ UGCBluePrintMgrIns:BuildBluePrintByKeyForTrigger(
 | 蓝图 | 2 |
 | 代码执行 | 2 |
 | 触发器编辑 | 7 |
-| 世界方块 | 4 |
+| 世界方块 | 13 |
 | 导入导出 | 3 |
 | 其他 | 1 |
-| **原生工具总计** | **88** |
+| **原生工具总计** | **97** |
 
 ---
 

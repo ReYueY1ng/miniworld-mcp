@@ -652,22 +652,51 @@ FACADES: tuple[Facade, ...] = (
     Facade(
         name="world_block",
         description=(
-            "Read or edit map blocks in the current world: action=get|set|destroy|fill. "
-            "Coordinates are block coordinates (floored world position). get returns the "
-            "block id/name/data plus solid/liquid/air flags. set writes one block "
-            "(block_id=0 clears and needs confirm); destroy removes one block; fill writes "
-            "or clears an inclusive axis-aligned box (confirm plus a max_blocks volume cap). "
-            "Writes apply immediately, fire the usual block-change notification and are not "
-            "recorded on the editor undo stack."
+            "Inspect map blocks in the current world (read-only). "
+            "action=get reads one block; action=region reads a box as a palette, "
+            "heightmap or symbol grid; action=find locates block ids; "
+            "action=catalog searches block definitions; action=icon describes a "
+            "block's appearance and shape. Coordinates are block coordinates "
+            "(floored world position)."
         ),
         selector="action",
         targets=(
             ("get", Target("get_block")),
-            ("set", Target("set_block")),
-            ("destroy", Target("destroy_block")),
-            ("fill", Target("fill_blocks")),
+            ("region", Target("read_block_region")),
+            ("find", Target("find_blocks")),
+            ("catalog", Target("list_blocks")),
+            ("icon", Target("get_block_icon")),
         ),
-        timeout=60,
+        timeout=30,
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+    ),
+    Facade(
+        name="world_edit",
+        description=(
+            "Edit map blocks in the current world. "
+            "action=set|fill|replace|clear|clone|apply|undo|status. "
+            "path picks the write binding: native (default, applies on this frame "
+            "through CurWorld), area (AreaManager batch call, lands a frame or more "
+            "later and reports settled), service (UGC framework, filters blocks "
+            "scripts may not place) or auto (area above 4096 cells, native below). "
+            "Large edits run as resumable slices: pending=true returns a job_id that "
+            "action=status advances, and every write snapshots its cells for "
+            "action=undo unless snapshot=false."
+        ),
+        selector="action",
+        targets=(
+            ("set", Target("set_block")),
+            ("fill", Target("fill_blocks")),
+            ("replace", Target("replace_blocks")),
+            ("clear", Target("clear_blocks")),
+            ("clone", Target("clone_blocks")),
+            ("apply", Target("apply_block_ops")),
+            ("undo", Target("undo_block_edits")),
+            ("status", Target("block_edit_status")),
+        ),
+        timeout=120,
         read_only=False,
         destructive=True,
     ),
