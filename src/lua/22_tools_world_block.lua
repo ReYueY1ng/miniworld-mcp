@@ -33,11 +33,11 @@ local function block_entry(blockId)
         icon_id = icon.icon_id,
         script_usable = core.Placeable(blockId),
         two_size = core.IsTwoSize(blockId),
-        multi_grids = type(def) == "table" and def.MultiGridsBlockType == true or false,
-        size = type(def) == "table" and def.sMultiSize or nil,
-        trigger_type = type(def) == "table" and def.TriggerType or nil,
-        item_group = type(def) == "table" and def.ItemGroup or nil,
-        mesh_type = type(def) == "table" and def.MeshType or nil,
+        multi_grids = core.IsObject(def) and def.MultiGridsBlockType == true or false,
+        size = core.IsObject(def) and def.sMultiSize or nil,
+        trigger_type = core.IsObject(def) and def.TriggerType or nil,
+        item_group = core.IsObject(def) and def.ItemGroup or nil,
+        mesh_type = core.IsObject(def) and def.MeshType or nil,
     }
 end
 
@@ -71,12 +71,12 @@ local function catalog_entries()
     if catalog_cache ~= nil then return catalog_cache end
     local csv = rawget(_G, "BlockDefCsv")
     local entries = {}
-    if type(csv) == "table" and type(csv.getNum) == "function" and type(csv.get) == "function" then
+    if core.IsObject(csv) and type(csv.getNum) == "function" and type(csv.get) == "function" then
         local ok, count = pcall(csv.getNum, csv)
         if ok and tonumber(count) then
             for index = 1, tonumber(count) do
                 local okDef, def = pcall(csv.get, csv, index - 1, false)
-                if okDef and type(def) == "table" and tonumber(def.ID) then
+                if okDef and core.IsObject(def) and tonumber(def.ID) then
                     entries[#entries + 1] = block_entry(tonumber(def.ID))
                 end
             end

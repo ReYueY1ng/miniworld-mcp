@@ -153,6 +153,13 @@ end
 
 -- ── block identity ─────────────────────────────────────────────────────────
 
+--- tolua hands engine objects over as userdata, so a ``type(x) == "table"``
+--- check silently hides BlockDefCsv, DefMgr and CustomUI in the running game.
+function core.IsObject(value)
+    local kind = type(value)
+    return kind == "table" or kind == "userdata"
+end
+
 function core.BlockIdArg(value)
     if IsFiniteNumber(tonumber(value)) then
         local id = math.floor(tonumber(value))
@@ -165,9 +172,9 @@ end
 
 function core.BlockDef(blockId)
     local csv = rawget(_G, "BlockDefCsv")
-    if type(csv) == "table" and type(csv.get) == "function" then
+    if core.IsObject(csv) and type(csv.get) == "function" then
         local ok, def = pcall(csv.get, csv, tonumber(blockId) or blockId, false)
-        if ok and type(def) == "table" then return def end
+        if ok and core.IsObject(def) then return def end
     end
     return nil
 end
@@ -183,23 +190,41 @@ function core.BlockName(blockId)
         if ok and type(name) == "string" and name ~= "" then return name end
     end
     local def = core.BlockDef(blockId)
-    if def and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
+    if core.IsObject(def) and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
     return nil
+end
+
+--- Game descriptions carry colour markup (#rrggbbaa) and item references
+--- (@item_102#); an agent reading them wants the plain sentence.
+local function plain_text(value)
+    if type(value) ~= "string" then return value end
+    local text = value:gsub("#[rn]", "\n")
+    text = text:gsub("#%x+", "")
+    text = text:gsub("@[%w_]+#", "")
+    return (text:gsub("\n%s*", "\n"))
 end
 
 function core.BlockDesc(blockId)
     local numeric = tonumber(blockId)
     if numeric then
         local defMgr = rawget(_G, "DefMgr")
-        if type(defMgr) == "table" and type(defMgr.getItemDef) == "function" then
+        if core.IsObject(defMgr) and type(defMgr.getItemDef) == "function" then
             local ok, def = pcall(defMgr.getItemDef, defMgr, numeric, false)
-            if ok and type(def) == "table" and type(def.Desc) == "string" and def.Desc ~= "" then
-                return def.Desc
+            if ok and core.IsObject(def) and type(def.Desc) == "string" and def.Desc ~= "" then
+                return plain_text(def.Desc)
             end
         end
     end
     local def = core.BlockDef(blockId)
-    if def and type(def.Desc) == "string" and def.Desc ~= "" then return def.Desc end
+    if core.IsObject(def) and type(def.Desc) == "string" and def.Desc ~= "" then
+        return plain_text(def.Desc)
+    end
+    local service = ServiceTable()
+    if type(service) == "table" and core.IsObject(service.Block)
+        and type(service.Block.GetBlockDefDesc) == "function" then
+        local ok, desc = pcall(service.Block.GetBlockDefDesc, service.Block, numeric or blockId)
+        if ok and type(desc) == "string" and desc ~= "" then return plain_text(desc) end
+    end
     return nil
 end
 
@@ -208,7 +233,7 @@ function core.IsTwoSize(blockId)
     local id = tonumber(blockId)
     if not id then return false end
     local def = core.BlockDef(id)
-    if def then
+    if core.IsObject(def) then
         if def.MultiGridsBlockType then return true end
         if tonumber(def.sMultiSize) and tonumber(def.sMultiSize) > 0 then return true end
     end
@@ -235,7 +260,7 @@ end
 function core.IconInfo(blockId)
     local info = { icon_key = nil, icon_id = nil }
     local service = ServiceTable()
-    if type(service) == "table" and type(service.CustomUI) == "table" then
+    if type(service) == "table" and core.IsObject(service.CustomUI) then
         local custom = service.CustomUI
         if type(custom.GetBlockIcon) == "function" then
             local ok, value = pcall(function() return custom:GetBlockIcon(tonumber(blockId) or blockId) end)
