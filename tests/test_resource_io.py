@@ -506,12 +506,13 @@ function F.install(tmp)
     F.upload_mgr = {
         UpdateResouceListV3 = function(self, ids, finish_cb, calc_cb, progress_cb, owid, just_modify)
             F.record("update_resource_list_v3", { ids = ids, owid = owid, justModify = just_modify })
-            if calc_cb then calc_cb(#ids) end
-            if progress_cb then progress_cb(#ids, #ids) end
+            local total = #ids + (F.package_extra_deps or 0)
+            if calc_cb then calc_cb(total) end
+            if progress_cb then progress_cb(total, total) end
             if F.package_fail then
-                if finish_cb then finish_cb(0, #ids, ids, {}) end
+                if finish_cb then finish_cb(0, total, ids, {}) end
             else
-                if finish_cb then finish_cb(#ids, #ids, {}, ids) end
+                if finish_cb then finish_cb(total, total, {}, ids) end
             end
         end,
         WantUploadResouceV3 = function(self) F.record("want_upload", true) end,
@@ -772,6 +773,13 @@ def test_upload_resource_to_cloud_paths(client) -> None:
     assert failed["state"] == "failed"
     assert failed["errors"][0]["id"] == "s_local_mat"
     client.fix.package_fail = False
+
+    client.fix.package_extra_deps = 2
+    with_deps = _call(client, "upload_resource_to_cloud", {"ids": ["s_local_mat"]})
+    assert with_deps["state"] == "completed"
+    assert with_deps["succeeded"] == 1
+    assert with_deps["meta"]["upload_total"] == 3
+    client.fix.package_extra_deps = 0
 
 
 def test_local_import_image_audio_and_model(client) -> None:

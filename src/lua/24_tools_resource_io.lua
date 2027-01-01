@@ -541,7 +541,11 @@ local function entry_from_resbase(map_res, res_base)
             resourceStatus = safe_number(res_base, "GetStatus"),
         }
     end
-    return entry_from_libdef(info, { owid = map_res and (map_res.owid or map_res.fromOwid) or nil })
+    return entry_from_libdef(info, {
+        owid = map_res and (map_res.owid or map_res.fromOwid) or nil,
+        server_id = safe_string(res_base, "GetServerId"),
+        upload_version = safe_number(res_base, "GetUploadVersion"),
+    })
 end
 
 local function collect_map_entries(map_res, kind)
@@ -1971,8 +1975,8 @@ MiniWorldMCP.register('upload_resource_to_cloud', function(args)
                             end
                         end
                     end, function(total_num)
-                        local extra = math.max(0, (tonumber(total_num) or 0) - #pkg_ids)
-                        job.total = job.total + extra
+                        job.meta = job.meta or {}
+                        job.meta.upload_total = tonumber(total_num) or #pkg_ids
                         if type(upload_mgr.WantUploadResouceV3) == "function" then
                             pcall(function() upload_mgr:WantUploadResouceV3() end)
                         end
