@@ -299,7 +299,10 @@ Host-side tools run in the plugin process and only touch paths inside
 - `resource(action=maps|map_resources|cloud_resources|local|map|cloud|upload|status, ...)`
   imports host files (image/audio/model via `file`/`files`, chunked from
   `file_roots`), resources from another map, or cloud resources into the
-  current map, uploads map resources to cloud resources, and polls async jobs.
+  current map, uploads map resources to cloud resources (material/effect
+  packages through `UpdateResouceListV3`; already cloud-backed resources report
+  `already_uploaded`; other local-only kinds return `TOOL_UNAVAILABLE`), and
+  polls async jobs through `action=status`.
 - `asset_io(action=export|import, kind=prefab|ui_project|ai_tree, file=...,
   confirm=true)` writes or reads a JSON bundle (`format`
   `miniworld-mcp-asset`, `version` 1). Export snapshots the asset; import

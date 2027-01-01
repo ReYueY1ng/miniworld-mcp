@@ -242,6 +242,18 @@ function F.install(tmp)
             }
         end,
     }
+    _G.UIActorBodyManager = {
+        getUgcTempModelBody = function(self, path, asset_type, whitelist, compress)
+            F.record("temp_model_body", { path = path, assetType = asset_type })
+            local body = { path = path }
+            function body:isLoadModelFinished() return true end
+            function body:getModel() return body end
+            function body:ModelImport_SetPackageName(name)
+                F.record("model_pkg_name", name)
+            end
+            return body
+        end,
+    }
     _G.threadpool = {
         work = function(self, fn)
             fn()
@@ -743,17 +755,17 @@ def test_upload_resource_to_cloud_paths(client) -> None:
         "upload_resource_to_cloud",
         {"ids": ["s_local_mat", "s_worldObject_edit", "s_cloud_tex"]},
     )
-    assert result["state"] == "completed"
-    assert result["succeeded"] == 3
+    assert result["state"] == "partial"
+    assert result["succeeded"] == 2
+    assert result["failed"] == 1
     items = {item["id"]: item for item in result["items"]}
     assert items["s_local_mat"]["status"] == "updated_package"
-    assert items["s_worldObject_edit"]["status"] == "uploaded"
+    assert items["s_worldObject_edit"]["status"] == "unsupported"
+    assert items["s_worldObject_edit"]["error_code"] == "TOOL_UNAVAILABLE"
     assert items["s_cloud_tex"]["status"] == "already_uploaded"
     pkg_calls = [to_py(item) for item in client.fix.calls["update_resource_list_v3"].values()]
     assert pkg_calls[0]["ids"] == ["s_local_mat"]
-    legacy_calls = [to_py(item) for item in client.fix.calls["legacy_upload"].values()]
-    assert legacy_calls[0]["logicId"] == "s_worldObject_edit"
-    assert client.fix.map_res_server_id("s_worldObject_edit") == "AssetId://777&v=1"
+    assert "legacy_upload" not in client.fix.calls
 
     client.fix.package_fail = True
     failed = _call(client, "upload_resource_to_cloud", {"ids": ["s_local_mat"]})

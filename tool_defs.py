@@ -3278,9 +3278,10 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
         event="upload_resource_to_cloud",
         description=(
             "Upload current-map resources to cloud resources. Material/effect "
-            "packages use UGCMapResourceUpload:UpdateResouceListV3; local-only "
-            "resources use UGCResourceServer:UploadResource; already cloud-backed "
-            "resources are reported as already_uploaded."
+            "packages use UGCMapResourceUpload:UpdateResouceListV3; already "
+            "cloud-backed resources are reported as already_uploaded; other "
+            "local-only kinds have no safe cloud upload path in the 3.0 lane and "
+            "are reported as TOOL_UNAVAILABLE."
         ),
         params=(
             Param("ids", "list", default=_UNSET, description="Map resource ids to upload."),

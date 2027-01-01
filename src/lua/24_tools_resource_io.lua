@@ -460,11 +460,9 @@ local function respond_when_done(job, seconds, build_result)
     return {
         __deferred = function(reply)
             local ok_start, started, start_error = pcall(pool.work, pool, function()
-                local iterations = math.max(1, math.floor(wait / 0.05))
-                local count = 0
-                while job.state == "running" and count < iterations do
+                local deadline = os.time() + math.max(1, wait)
+                while job.state == "running" and os.time() < deadline do
                     pool.wait(pool, 0.05)
-                    count = count + 1
                 end
                 reply(make_success(build_result(job)))
             end)
@@ -637,7 +635,7 @@ local function find_source_map(mgr, owid, cur_owid)
         if ok and value then return value end
     end
     if type(mgr.LoadTool3Map) == "function" then
-        local ok, maps = pcall(function() return mgr:LoadTool3Map(cur_owid) end)
+        local ok, maps = pcall(function() return mgr:LoadTool3Map(tonumber(cur_owid) or cur_owid) end)
         if ok and type(maps) == "table" then
             local value = maps[key] or maps[owid] or maps[tostring(owid)]
             if value then return value end
@@ -844,13 +842,16 @@ end
 
 local function run_after_cloud_pull(cloud, refresh, wait_seconds, build_fn)
     local uin = AccountManager and AccountManager:getUin() or 0
+    local function is_pulling()
+        return cloud._pullCloudDataRequestingUin == uin and uin ~= 0
+    end
     local pulled = cloud._hasPulledUin == uin and cloud._hasPulledUin ~= 0
     if not pulled or refresh then
         local ok, err = pcall(function() cloud:PullCloudData(refresh == true, false) end)
         if not ok then
             return make_error("cloud pull failed: " .. tostring(err), "EXEC_FAILED")
         end
-        pulled = cloud._hasPulledUin == uin and cloud._hasPulledUin ~= 0
+        pulled = (not is_pulling()) and cloud._hasPulledUin == uin and cloud._hasPulledUin ~= 0
     end
     if pulled then
         return build_fn()
@@ -865,14 +866,13 @@ local function run_after_cloud_pull(cloud, refresh, wait_seconds, build_fn)
         __deferred = function(reply)
             local ok_start, started = pcall(pool.work, pool, function()
                 local wait = tonumber(wait_seconds) or 15
-                local iterations = math.max(1, math.floor(wait / 0.05))
-                local count = 0
+                local deadline = os.time() + math.max(1, wait)
                 local want_uin = AccountManager and AccountManager:getUin() or 0
-                while count < iterations and cloud._hasPulledUin ~= want_uin do
+                while os.time() < deadline and (cloud._pullCloudDataRequestingUin == want_uin
+                    or cloud._hasPulledUin ~= want_uin) do
                     pool.wait(pool, 0.05)
-                    count = count + 1
                 end
-                for _ = 1, 4 do pool.wait(pool, 0.05) end
+                for _ = 1, 6 do pool.wait(pool, 0.05) end
                 local ok_build, result = pcall(build_fn)
                 if ok_build then
                     reply(result)
@@ -906,7 +906,7 @@ MiniWorldMCP.register('list_resource_sources', function(args)
     local maps = nil
     local source = "tool3"
     if type(mgr.LoadTool3Map) == "function" then
-        local ok, result = pcall(function() return mgr:LoadTool3Map(cur_owid) end)
+        local ok, result = pcall(function() return mgr:LoadTool3Map(tonumber(cur_owid) or cur_owid) end)
         if ok and type(result) == "table" then maps = result end
     end
     if maps == nil or next(maps) == nil then
@@ -1409,6 +1409,31 @@ MiniWorldMCP.register('import_local_resource', function(args)
                 task.resId = dest_path
                 task.filePath = dest_path
             end
+            local actor_body = nil
+            local model_full_path = nil
+            if kind == "model" then
+                local body_mgr = rawget(_G, "UIActorBodyManager")
+                if body_mgr == nil or type(body_mgr.getUgcTempModelBody) ~= "function" then
+                    return fail_item("TOOL_UNAVAILABLE", "UIActorBodyManager.getUgcTempModelBody not available")
+                end
+                model_full_path = stdio_root() .. dest_path
+                local ok_body, body = pcall(function()
+                    return body_mgr:getUgcTempModelBody(model_full_path, asset_type, false, true)
+                end)
+                if not ok_body or body == nil then
+                    return fail_item("EXEC_FAILED", "model preview actor body failed: " .. tostring(body))
+                end
+                actor_body = body
+                if type(actor_body.ModelImport_SetPackageName) == "function" then
+                    pcall(function() actor_body:ModelImport_SetPackageName(display_name) end)
+                end
+                if type(actor_body.ModelImport_SetPackageDesc) == "function" then
+                    pcall(function() actor_body:ModelImport_SetPackageDesc(upload.desc or args.desc or "") end)
+                end
+                task.logicId = model_full_path
+                task.resId = model_full_path
+                task.filePath = model_full_path
+            end
             task.callBack = function(info, success, error_msg)
                 local item = {
                     index = index,
@@ -1441,13 +1466,84 @@ MiniWorldMCP.register('import_local_resource', function(args)
                 end
                 finish_item(job, index, item)
             end
-            local ok_call, call_err = pcall(function() server:UploadFile(task) end)
-            if not ok_call then
+            local function cleanup_temp()
                 if type(gFunc_isStdioFileExist) == "function" and gFunc_isStdioFileExist(dest_path)
                     and type(gFunc_deleteStdioFile) == "function" then
                     pcall(gFunc_deleteStdioFile, dest_path)
                 end
-                return fail_item("EXEC_FAILED", "UploadFile failed: " .. tostring(call_err))
+            end
+            local function start_upload()
+                local ok_call, call_err = pcall(function() server:UploadFile(task, actor_body) end)
+                if not ok_call then
+                    cleanup_temp()
+                    finish_item(job, index, {
+                        index = index,
+                        id = upload.file_name or logic_id,
+                        name = display_name,
+                        file = upload.file_name,
+                        asset_kind = kind,
+                        asset_type = asset_type_name(asset_type),
+                        success = false,
+                        status = "failed",
+                        error = "UploadFile failed: " .. tostring(call_err),
+                        error_code = "EXEC_FAILED",
+                    })
+                end
+            end
+            local function model_ready()
+                if actor_body == nil then return true end
+                if type(actor_body.isLoadModelFinished) == "function" then
+                    local ok_lf, value = pcall(function() return actor_body:isLoadModelFinished() end)
+                    if not (ok_lf and value == true) then return false end
+                end
+                if type(actor_body.getModel) == "function" then
+                    local ok_m, model = pcall(function() return actor_body:getModel() end)
+                    if not (ok_m and model ~= nil) then return false end
+                end
+                return true
+            end
+            local load_finished = model_ready()
+            if load_finished then
+                start_upload()
+            else
+                local pool = rawget(_G, "threadpool")
+                if type(pool) ~= "table" or type(pool.work) ~= "function"
+                    or type(pool.wait) ~= "function" then
+                    start_upload()
+                else
+                    task.actorBody = actor_body
+                    local ok_work = pcall(pool.work, pool, function()
+                        local deadline = os.time() + 10
+                        local finished = false
+                        while os.time() < deadline do
+                            if model_ready() then
+                                finished = true
+                                break
+                            end
+                            pool.wait(pool, 0.05)
+                        end
+                        if not finished then
+                            cleanup_temp()
+                            finish_item(job, index, {
+                                index = index,
+                                id = upload.file_name or logic_id,
+                                name = display_name,
+                                file = upload.file_name,
+                                asset_kind = kind,
+                                asset_type = asset_type_name(asset_type),
+                                success = false,
+                                status = "failed",
+                                error = "model preview load timed out",
+                                error_code = "EXEC_FAILED",
+                            })
+                            return
+                        end
+                        start_upload()
+                    end)
+                    if not ok_work then
+                        start_upload()
+                    end
+                end
             end
         end)
         if not ok_run then
@@ -1904,7 +2000,6 @@ MiniWorldMCP.register('upload_resource_to_cloud', function(args)
             end
         end
     end
-    local legacy = get_inst("UGCResourceServer")
     for _, item in ipairs(other_items) do
         local idx = item.index
         local entry = item.entry
@@ -1920,7 +2015,7 @@ MiniWorldMCP.register('upload_resource_to_cloud', function(args)
                 server_id = entry.server_id,
                 upload_version = entry.upload_version,
             })
-        elseif legacy == nil or type(legacy.UploadResource) ~= "function" then
+        else
             finish_item(job, idx, {
                 index = idx,
                 id = entry.resource_id,
@@ -1928,57 +2023,12 @@ MiniWorldMCP.register('upload_resource_to_cloud', function(args)
                 asset_kind = entry.asset_kind,
                 asset_type = entry.asset_type,
                 success = false,
-                error = "UGCResourceServer not available",
+                status = "unsupported",
+                error = "no safe cloud upload path for " .. tostring(entry.asset_kind)
+                    .. " map resources; only material/effect packages sync to cloud "
+                    .. "(local imports upload to cloud at creation)",
                 error_code = "TOOL_UNAVAILABLE",
             })
-        elseif entry.file_path == nil or entry.file_path == ""
-            or (type(gFunc_isStdioFileExist) == "function" and not gFunc_isStdioFileExist(entry.file_path)) then
-            finish_item(job, idx, {
-                index = idx,
-                id = entry.resource_id,
-                name = entry.name,
-                asset_kind = entry.asset_kind,
-                asset_type = entry.asset_type,
-                success = false,
-                error = "local file not found: " .. tostring(entry.file_path),
-                error_code = "NOT_FOUND",
-            })
-        else
-            local ok_call, call_err = pcall(function()
-                legacy:UploadResource(entry.resource_id, owid, function(is_succ, task)
-                    local res_base = cur_map:GetResourceInfo(entry.resource_id)
-                    local result = {
-                        index = idx,
-                        id = entry.resource_id,
-                        name = entry.name,
-                        asset_kind = entry.asset_kind,
-                        asset_type = entry.asset_type,
-                        success = is_succ == true,
-                        status = is_succ and "uploaded" or "failed",
-                        server_id = (task and task.serverId)
-                            or (res_base and safe_string(res_base, "GetServerId") or nil),
-                        upload_version = (task and task.version)
-                            or (res_base and safe_number(res_base, "GetUploadVersion") or nil),
-                    }
-                    if not result.success then
-                        result.error = "UploadResource failed"
-                        result.error_code = "EXEC_FAILED"
-                    end
-                    finish_item(job, idx, result)
-                end)
-            end)
-            if not ok_call then
-                finish_item(job, idx, {
-                    index = idx,
-                    id = entry.resource_id,
-                    name = entry.name,
-                    asset_kind = entry.asset_kind,
-                    asset_type = entry.asset_type,
-                    success = false,
-                    error = "UploadResource failed: " .. tostring(call_err),
-                    error_code = "EXEC_FAILED",
-                })
-            end
         end
     end
     local wait = args.wait ~= false
