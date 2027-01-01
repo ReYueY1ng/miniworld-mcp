@@ -24729,6 +24729,32 @@ local function block_entry(blockId)
     }
 end
 
+-- The client service is the only block catalog in the running game: the
+-- BlockDefCsv table the editor sandbox uses is not reachable from the plugin
+-- VM, so ids are found by asking the service for a name and skipping misses.
+local PROBE_MAX = 2048
+local PROBE_GAP = 48
+
+local function service_catalog()
+    local service = rawget(_G, "Service")
+    if type(service) ~= "table" or type(service.Block) ~= "table"
+        or type(service.Block.GetBlockDefName) ~= "function" then
+        return nil
+    end
+    local entries, gap = {}, 0
+    for id = 1, PROBE_MAX do
+        local name = core.BlockName(id)
+        if type(name) == "string" and name ~= "" then
+            entries[#entries + 1] = { block_id = id, name = name }
+            gap = 0
+        else
+            gap = gap + 1
+            if id > 1200 and gap >= PROBE_GAP then break end
+        end
+    end
+    return entries
+end
+
 local function catalog_entries()
     if catalog_cache ~= nil then return catalog_cache end
     local csv = rawget(_G, "BlockDefCsv")
@@ -24743,6 +24769,8 @@ local function catalog_entries()
                 end
             end
         end
+    else
+        entries = service_catalog() or {}
     end
     catalog_cache = entries
     return entries
@@ -24763,6 +24791,7 @@ local function scan_cells(box, start, step, limit, visit)
                         visited = visited + 1
                         if visit(x, y, z) == true then return false, index + 1, visited end
                         if visited >= limit then
+                            if index + 1 >= box.volume then return true, nil, visited end
                             next_cursor = index + 1
                             return false, next_cursor, visited
                         end
@@ -24881,8 +24910,7 @@ MiniWorldMCP.register('read_block_region', function(args)
         return make_success(result)
     end
 
-    if view == "grid" then
-        if box.volume > limit then
+    if view == "grid" then        if box.volume > limit then
             return make_error(string.format(
                 "grid view needs one cell per slot: %d cells over limit=%d; raise limit or shrink the box",
                 box.volume, limit), "INVALID_PARAMS")
@@ -24917,7 +24945,7 @@ MiniWorldMCP.register('read_block_region', function(args)
 
     local counts, air = {}, 0
     local areaIds = core.AreaIds(ctx, box)
-    if areaIds ~= nil and cursor == 0 then
+    if areaIds ~= nil and #areaIds > 0 and cursor == 0 then
         for _, id in ipairs(areaIds) do
             local value = core.AreaCount(ctx, box, id)
             if value ~= nil then
@@ -25025,16 +25053,26 @@ MiniWorldMCP.register('list_blocks', function(args)
         elseif query ~= nil and tostring(query) ~= "" then
             local needle = tostring(query):lower()
             ok = (entry.name and entry.name:lower():find(needle, 1, true) ~= nil)
-                or (entry.description and entry.description:lower():find(needle, 1, true) ~= nil)
                 or tostring(entry.block_id) == tostring(query)
+            if not ok and entry.description ~= nil then
+                ok = entry.description:lower():find(needle, 1, true) ~= nil
+            end
+            if not ok then
+                local detail = block_entry(entry.block_id)
+                ok = detail.description ~= nil
+                    and detail.description:lower():find(needle, 1, true) ~= nil
+            end
         end
-        if ok and scriptOnly and entry.script_usable == false then ok = false end
+        if ok and scriptOnly then
+            local detail = block_entry(entry.block_id)
+            if detail.script_usable == false then ok = false end
+        end
         if ok then matched[#matched + 1] = entry end
     end
 
     local page = {}
     for index = offset + 1, math.min(#matched, offset + limit) do
-        page[#page + 1] = matched[index]
+        page[#page + 1] = block_entry(matched[index].block_id)
     end
     local nextOffset = offset + #page < #matched and (offset + #page) or nil
     return make_success({

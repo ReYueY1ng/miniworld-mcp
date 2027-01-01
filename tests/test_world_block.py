@@ -105,6 +105,7 @@ function World:markBlockForUpdate(a, b, flag)
 end
 
 local ServiceBlock = {}
+local Blocks
 function ServiceBlock:GetBlockID(x, y, z) return F.blocks[key(x, y, z)] or 0 end
 function ServiceBlock:GetBlockData(x, y, z) return F.datas[key(x, y, z)] or 0 end
 function ServiceBlock:SetBlockAll(x, y, z, id, data, worldId, btrigger)
@@ -127,7 +128,7 @@ end
 local CustomUI = {}
 function CustomUI:GetBlockIcon(id) return "block_" .. tostring(id) .. "|quality_block" end
 
-local Blocks = {}
+Blocks = {} -- the forward declaration above owns this table
 function Blocks:getNum() return 20 end
 function Blocks:get(id)
     local numeric = tonumber(id) or 0
@@ -530,6 +531,16 @@ def test_list_blocks_returns_description_and_pages(client) -> None:
     assert everything["next_offset"] == 5
     second = _call(client, "list_blocks", {"limit": 5, "offset": 5})
     assert second["items"][1]["block_id"] != everything["items"][1]["block_id"]
+
+
+def test_list_blocks_falls_back_to_the_block_service(client) -> None:
+    client.fix.install()
+    client.lua.execute("_G.BlockDefCsv = nil")
+    page = _call(client, "list_blocks", {"query": "stony"})
+    items = as_list(page["items"])
+    assert page["total"] == 1
+    assert items[0]["block_id"] == 7
+    assert items[0]["name"] == "stony rock"
 
 
 def test_get_block_icon_reports_shape_and_no_png(client) -> None:
